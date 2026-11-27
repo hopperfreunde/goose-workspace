@@ -5,7 +5,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 
 export type Entry = { name: string; start: number; end: number; model: string; host: string; rpm: string; keyEnv: string; order: number | null; apiBase: string };
-const DEFAULT_DIR = 'C:\\Users\\dschu\\Downloads\\Cowork\\litellm-librechat';
+const DEFAULT_DIR = process.platform === 'win32' ? 'C:\\Users\\dschu\\Downloads\\Cowork\\litellm-librechat' : (process.env.HOME || '') + '/litellm';
 export const LITELLM_URL = 'http://127.0.0.1:4000';
 
 export function parseConfig(text: string) {

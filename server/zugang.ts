@@ -87,7 +87,8 @@ export function fuer(rolle: string, auswahl: Record<string, string>): Zugang | n
 // Zustand der Claude CLI: installiert und angemeldet
 export function claudeStatus(): Promise<{ installiert: boolean; angemeldet: boolean; version: string; text: string }> {
   const run = (args: string[]) => new Promise<{ ok: boolean; out: string }>((resolve) => {
-    execFile('cmd', ['/c', 'claude', ...args], { timeout: 20000, windowsHide: true, maxBuffer: 1 << 20 }, (e, out, err) => resolve({ ok: !e, out: String(out || '') + String(err || '') }));
+    const win = process.platform === 'win32';
+    execFile(win ? 'cmd' : 'claude', win ? ['/c', 'claude', ...args] : args, { timeout: 20000, windowsHide: true, maxBuffer: 1 << 20 }, (e, out, err) => resolve({ ok: !e, out: String(out || '') + String(err || '') }));
   });
   return (async () => {
     const v = await run(['--version']);

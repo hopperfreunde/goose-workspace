@@ -171,7 +171,7 @@ fs.mkdirSync(BILDER, { recursive: true });
 
 const PORT = Number(process.env.PORT || 4777);
 const db = new Db(path.join(DATA, 'app.db'));
-const GOOSE_BIN = process.env.GOOSE_BIN || db.getSetting('gooseBin') || 'D:\\Programme\\Goose\\resources\\bin\\goose.exe';
+const GOOSE_BIN = process.env.GOOSE_BIN || db.getSetting('gooseBin') || (process.platform === 'win32' ? 'D:\\Programme\\Goose\\resources\\bin\\goose.exe' : path.join(os.homedir(), '.local', 'bin', 'goose'));
 let LOOSE_FOLDER = db.getSetting('looseFolder') || path.join(os.homedir(), 'GooseProjekte', '_lose');
 fs.mkdirSync(LOOSE_FOLDER, { recursive: true });
 const DEFAULT_BASE = path.join(os.homedir(), 'GooseProjekte');
@@ -271,7 +271,7 @@ async function aboVerbunden(): Promise<{ claude: boolean; copilot: boolean; gemi
 // Im Studentenplan ist laut GitHub nur die automatische Modellwahl mÃ¶glich (Free und Student, seit 24.06.2026), im Plan Pro stehen die Modelle des Katalogs zur Wahl.
 const copilotTarif = (): 'student' | 'pro' => (db.getSetting('copilotTarif') === 'pro' ? 'pro' : 'student');
 const copilotIds = (alle: string[]): string[] => copilotTarif() === 'student' ? ['auto'] : alle.filter((x) => !/embedding|ada-002|^gpt-3\.5|^gpt-4(-|$)|search|preview/.test(x));
-const rollenDirs = () => [profile.EINGEBAUT, path.join(os.homedir(), 'AppData', 'Roaming', 'Block', 'goose', 'config', 'recipes'), templatePath(), ...db.projects().flatMap((p) => [path.join(p.folder, '.goose-agents'), path.join(p.folder, 'plan', 'rezepte')])];
+const rollenDirs = () => [profile.EINGEBAUT, (process.platform === 'win32' ? path.join(os.homedir(), 'AppData', 'Roaming', 'Block', 'goose', 'config', 'recipes') : path.join(os.homedir(), '.config', 'goose', 'recipes')), templatePath(), ...db.projects().flatMap((p) => [path.join(p.folder, '.goose-agents'), path.join(p.folder, 'plan', 'rezepte')])];
 const rollenRegister = (names: string[]) => rollen.register(names, { dirs: rollenDirs(), getSetting: (k) => db.getSetting(k), aboRollen: zugang.ROLLEN, aboAuswahl: zugang.parse(db.getSetting('zugang')), aboPos: zugang.parsePos(db.getSetting('zugangPos')), aboName: (id) => zugang.ANGEBOTE.find((a) => a.id === id)?.name.replace(/ \(ungetestet\)/, '') || (id.startsWith('copilot:') ? 'GitHub Copilot, ' + id.slice(8) : id) });
 // Rollen, denen mit den Ã„nderungen der letzte Zugang genommen wird (ohne dass die Rolle selbst entfernt wird): sie bleiben als Entwurf bestehen
 const geleerteRollen = (vorher: string, nachher: string, ops: any[]): string[] => {
@@ -1411,7 +1411,7 @@ async function raeumeArbeitsordner(repo: string, wt: string) {
   } catch { /* Eintrag schon weg */ }
   if (!fs.existsSync(wt)) return;
   for (let i = 0; i < 3; i++) { try { fs.rmSync(wt, { recursive: true, force: true, maxRetries: 5, retryDelay: 120 }); } catch { /* gesperrt */ } if (!fs.existsSync(wt)) return; }
-  try { spawnSync('cmd', ['/c', 'rmdir', '/s', '/q', wt], { windowsHide: true, timeout: 120000 }); } catch { /* */ }
+  try { if (process.platform === 'win32') spawnSync('cmd', ['/c', 'rmdir', '/s', '/q', wt], { windowsHide: true, timeout: 120000 }); else fs.rmSync(wt, { recursive: true, force: true }); } catch { /* */ }
   if (fs.existsSync(wt)) throw new Error('Der alte Arbeitsordner ' + wt + ' liess sich nicht entfernen. Bitte ihn schliessen (Editor, Explorer, Terminal) und erneut starten.');
 }
 // Liegen gebliebene Arbeitsordner eines Projekts aufraeumen: Ordner unter <projekt>.wt, die Git nicht mehr als

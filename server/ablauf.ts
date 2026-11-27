@@ -37,7 +37,7 @@ export function kill(p: ChildProcess) {
 export function agentsDir(repo: string, template: string): { dir: string; agentctl: string } | null {
   const cands = [
     path.join(repo, '.goose-agents'),
-    path.join(os.homedir(), 'AppData', 'Roaming', 'Block', 'goose', 'config', 'recipes', 'agentensystem_v2'),
+    path.join((process.platform === 'win32' ? path.join(os.homedir(), 'AppData', 'Roaming', 'Block', 'goose', 'config', 'recipes') : path.join(os.homedir(), '.config', 'goose', 'recipes')), 'agentensystem_v2'),
     template,
   ];
   for (const d of cands) {
