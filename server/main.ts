@@ -393,6 +393,8 @@ const PRIVAT = /^(?:localhost|127\.\d{1,3}\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3
 const ORIGINS = new Set([`http://127.0.0.1:${PORT}`, `http://localhost:${PORT}`]);
 const HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
 const adresseErlaubt = (h: string) => { const m = /^(\[[^\]]+\]|[^:]+):(\d+)$/.exec(h || ''); if (!m || Number(m[2]) !== PORT) return false; return PRIVAT.test(m[1].replace(/^\[|\]$/g, '')); };
+// Zus?tzliche Namen, etwa der Tailscale Name hinter ?tailscale serve? (HTTPS ohne Portangabe). Nur exakt genannte Namen.
+for (const n of (process.env.GOOSE_HOSTS || '').toLowerCase().split(',').map((x) => x.trim()).filter(Boolean)) { HOSTS.add(n); ORIGINS.add('https://' + n); }
 const hostErlaubt = (h: string) => HOSTS.has(h) || adresseErlaubt(h);
 const originErlaubt = (o: string) => ORIGINS.has(o) || (o.startsWith('http://') && adresseErlaubt(o.slice(7)));
 const lanAdressen = () => Object.values(os.networkInterfaces()).reduce<string[]>((alle, liste) => { for (const a of liste || []) if (a.family === 'IPv4' && !a.internal) alle.push(a.address); return alle; }, []);
