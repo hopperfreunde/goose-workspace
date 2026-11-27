@@ -1,0 +1,156 @@
+// Reiter Netz in der rechten Leiste: die Markdown Dokumentation des Projekts als Netz wie in der Graphansicht von Obsidian.
+// Knoten sind .md Dateien, Linien sind Verweise ([[Wikilink]], [Text](datei.md), Pfade, «Nr. N»).
+// Daten von GET /api/projects/<id>/netz, Anordnung in netzLayout.ts. Obsidian selbst wird ueber obsidian:// Adressen geoeffnet.
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { css } from './css';
+import { api } from './api';
+import { anordnen, rahmen, farbe, type Punkt } from './netzLayout';
+import { oeffneVerweis } from './verweise';
+
+type Knoten = { id: string; titel: string; gruppe: string; groesse: number; tags: string[] };
+type Netz = { ordner: string; knoten: Knoten[]; kanten: { von: string; nach: string }[]; abgeschnitten: boolean; vault: boolean };
+
+const mu = 'font-size:12px;color:var(--mu);';
+const knopf = 'padding:5px 10px;border:1px solid var(--bd);border-radius:8px;background:transparent;color:var(--tx);cursor:pointer;font-size:12.5px;white-space:nowrap;';
+
+function obsidianAdresse(ordner: string, datei?: string) {
+  const trenn = ordner.includes('\\') ? '\\' : '/';
+  const voll = datei ? ordner.replace(/[\\/]+$/, '') + trenn + datei.split('/').join(trenn) : ordner;
+  return 'obsidian://open?path=' + encodeURIComponent(voll);
+}
+
+export function NetzPanel({ projectId, notify }: { projectId: string | null; notify: (m: string) => void }) {
+  const [netz, setNetz] = useState<Netz | null>(null);
+  const [fehler, setFehler] = useState('');
+  const [laedt, setLaedt] = useState(false);
+  const [suche, setSuche] = useState('');
+  const [aus, setAus] = useState<Record<string, boolean>>({});
+  const [einzeln, setEinzeln] = useState(true);
+  const [wahl, setWahl] = useState<string | null>(null);
+  const [pos, setPos] = useState<Record<string, Punkt>>({});
+  const [sicht, setSicht] = useState({ x: -100, y: -100, w: 200, h: 200 });
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const zug = useRef<{ art: 'flaeche' | 'knoten'; id?: string; sx: number; sy: number; vx: number; vy: number; bewegt: boolean } | null>(null);
+
+  const laden = () => {
+    if (!projectId) return;
+    setLaedt(true); setFehler('');
+    api<Netz>('/api/projects/' + projectId + '/netz').then((n) => setNetz(n)).catch((e) => setFehler(e.message)).finally(() => setLaedt(false));
+  };
+  useEffect(laden, [projectId]);
+
+  const gruppen = useMemo(() => [...new Set((netz?.knoten || []).map((k) => k.gruppe))].sort(), [netz]);
+  const grad = useMemo(() => { const g: Record<string, number> = {}; for (const k of netz?.kanten || []) { g[k.von] = (g[k.von] || 0) + 1; g[k.nach] = (g[k.nach] || 0) + 1; } return g; }, [netz]);
+  const sichtbar = useMemo(() => (netz?.knoten || []).filter((k) => !aus[k.gruppe] && (einzeln || grad[k.id])), [netz, aus, einzeln, grad]);
+  const ids = useMemo(() => sichtbar.map((k) => k.id), [sichtbar]);
+  const kanten = useMemo(() => { const s = new Set(ids); return (netz?.kanten || []).filter((k) => s.has(k.von) && s.has(k.nach)); }, [netz, ids]);
+
+  // Neu anordnen, wenn sich die sichtbare Menge aendert
+  useEffect(() => { const p = anordnen(ids, kanten); setPos(p); setSicht(rahmen(p, ids)); }, [ids.join('|'), kanten.length]);
+
+  const treffer = suche.trim().toLowerCase();
+  const passt = (k: Knoten) => !treffer || k.titel.toLowerCase().includes(treffer) || k.id.toLowerCase().includes(treffer) || k.tags.some((t) => t.includes(treffer));
+  const nachbarn = useMemo(() => { const s = new Set<string>(); if (wahl) for (const k of kanten) { if (k.von === wahl) s.add(k.nach); if (k.nach === wahl) s.add(k.von); } return s; }, [wahl, kanten]);
+
+  const punktVon = (e: React.PointerEvent | React.WheelEvent) => {
+    const r = svgRef.current!.getBoundingClientRect();
+    return { x: sicht.x + ((e.clientX - r.left) / r.width) * sicht.w, y: sicht.y + ((e.clientY - r.top) / r.height) * sicht.h, r };
+  };
+  const rad = (e: React.WheelEvent) => {
+    const p = punktVon(e); const f = e.deltaY > 0 ? 1.15 : 1 / 1.15;
+    setSicht((s) => ({ x: p.x - (p.x - s.x) * f, y: p.y - (p.y - s.y) * f, w: s.w * f, h: s.h * f }));
+  };
+  const runter = (e: React.PointerEvent, id?: string) => {
+    e.stopPropagation(); (e.target as Element).setPointerCapture?.(e.pointerId);
+    zug.current = { art: id ? 'knoten' : 'flaeche', id, sx: e.clientX, sy: e.clientY, vx: sicht.x, vy: sicht.y, bewegt: false };
+  };
+  const bewegen = (e: React.PointerEvent) => {
+    const z = zug.current; if (!z || !svgRef.current) return;
+    const r = svgRef.current.getBoundingClientRect(); const mx = (e.clientX - z.sx) * sicht.w / r.width; const my = (e.clientY - z.sy) * sicht.h / r.height;
+    if (Math.abs(e.clientX - z.sx) + Math.abs(e.clientY - z.sy) > 3) z.bewegt = true;
+    if (z.art === 'flaeche') setSicht((s) => ({ ...s, x: z.vx - mx, y: z.vy - my }));
+    else if (z.id && z.bewegt) { const p = punktVon(e); setPos((alt) => ({ ...alt, [z.id!]: { ...alt[z.id!], x: p.x, y: p.y } })); }
+  };
+  const hoch = () => {
+    const z = zug.current; zug.current = null;
+    if (!z || z.bewegt) return;
+    setWahl(z.art === 'knoten' ? (wahl === z.id ? null : z.id || null) : null);
+  };
+
+  const tresor = () => {
+    if (!projectId) return;
+    api('/api/projects/' + projectId + '/netz/tresor', { body: {} }).then(() => { notify('Ordner .obsidian angelegt. In Obsidian einmal «Ordner als Tresor öffnen» wählen.'); laden(); }).catch((e) => notify(e.message));
+  };
+  const kopieren = (t: string) => { try { navigator.clipboard.writeText(t); notify('Pfad kopiert'); } catch { notify(t); } };
+
+  if (!projectId) return <div style={css('padding:16px;' + mu)}>Wähle einen Chat in einem Projekt, dann zeigt dieser Reiter das Netz seiner Dokumentation.</div>;
+
+  const gewaehlt = wahl ? netz?.knoten.find((k) => k.id === wahl) : null;
+  const titelVon = (id: string) => netz?.knoten.find((k) => k.id === id)?.titel || id;
+  const linie = Math.max(0.4, sicht.w / 900);
+
+  return (
+    <div style={css('display:flex;flex-direction:column;flex:1 1 0;min-height:0')}>
+      <div style={css('display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--bd)')}>
+        <input value={suche} onChange={(e) => setSuche(e.target.value)} placeholder="Suchen (Titel, Pfad, #Tag)" aria-label="Im Netz suchen" style={css('flex:1 1 140px;min-width:0;padding:6px 9px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);font:inherit;font-size:13px')} />
+        <button onClick={laden} disabled={laedt} style={css(knopf)}>{laedt ? 'Lädt …' : 'Neu einlesen'}</button>
+        {netz && <a href={obsidianAdresse(netz.ordner)} style={css(knopf + 'text-decoration:none')} title="Öffnet den Projektordner in Obsidian (muss dort einmal als Tresor geöffnet worden sein)">In Obsidian öffnen</a>}
+      </div>
+      {netz && !netz.vault && (
+        <div style={css('display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 16px;border-bottom:1px solid var(--bd);' + mu)}>
+          <span style={css('flex:1 1 200px;min-width:0')}>Der Projektordner ist noch kein Obsidian Tresor. Einrichten legt nur den leeren Ordner .obsidian an.</span>
+          <button onClick={tresor} style={css(knopf)}>Als Tresor einrichten</button>
+          <button onClick={() => kopieren(netz.ordner)} style={css(knopf)}>Pfad kopieren</button>
+        </div>
+      )}
+      {gruppen.length > 0 && (
+        <div style={css('display:flex;flex-wrap:wrap;gap:5px;padding:8px 16px;border-bottom:1px solid var(--bd)')}>
+          {gruppen.map((g) => (
+            <button key={g} onClick={() => setAus((a) => ({ ...a, [g]: !a[g] }))} aria-pressed={!aus[g]} title={aus[g] ? 'Einblenden' : 'Ausblenden'} style={css('display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border:1px solid var(--bd);border-radius:999px;background:transparent;cursor:pointer;font-size:11.5px;color:' + (aus[g] ? 'var(--mu);opacity:.55' : 'var(--tx)'))}>
+              <span style={css('width:8px;height:8px;border-radius:50%;background:' + farbe(g, gruppen))} />{g === '.' ? 'Wurzel' : g}
+            </button>
+          ))}
+          <label style={css('display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--mu);cursor:pointer')}><input type="checkbox" checked={einzeln} onChange={() => setEinzeln(!einzeln)} style={css('accent-color:var(--acc)')} />ohne Verweise zeigen</label>
+        </div>
+      )}
+      {fehler && <div style={css('padding:12px 16px;font-size:13px;color:var(--err)')}>{fehler}</div>}
+      <div style={css('position:relative;flex:1 1 0;min-height:220px;background:var(--bg)')}>
+        <svg ref={svgRef} viewBox={sicht.x + ' ' + sicht.y + ' ' + sicht.w + ' ' + sicht.h} onWheel={rad} onPointerDown={(e) => runter(e)} onPointerMove={bewegen} onPointerUp={hoch} style={css('position:absolute;top:0;left:0;width:100%;height:100%;touch-action:none;cursor:grab;user-select:none')} role="img" aria-label="Netz der Projektdokumentation">
+          {kanten.map((k, i) => { const a = pos[k.von]; const b = pos[k.nach]; if (!a || !b) return null; const hell = wahl && (k.von === wahl || k.nach === wahl);
+            return <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={hell ? 'var(--acc)' : 'var(--bd)'} strokeWidth={hell ? linie * 2 : linie} opacity={wahl && !hell ? 0.35 : 0.9} />; })}
+          {sichtbar.map((k) => { const p = pos[k.id]; if (!p) return null; const r = 3 + Math.min(9, Math.sqrt(grad[k.id] || 0) * 2);
+            const blass = (wahl && k.id !== wahl && !nachbarn.has(k.id)) || (treffer && !passt(k));
+            const zeigeText = k.id === wahl || nachbarn.has(k.id) || (treffer && passt(k)) || (grad[k.id] || 0) >= 4;
+            return (
+              <g key={k.id} onPointerDown={(e) => runter(e, k.id)} style={css('cursor:pointer')} opacity={blass ? 0.2 : 1}>
+                <circle cx={p.x} cy={p.y} r={r} fill={farbe(k.gruppe, gruppen)} stroke={k.id === wahl ? 'var(--tx)' : 'none'} strokeWidth={1.5} />
+                <title>{k.titel + '\n' + k.id}</title>
+                {zeigeText && <text x={p.x} y={p.y + r + 9} textAnchor="middle" fontSize={Math.max(8, sicht.w / 70)} fill="var(--tx)" style={css('pointer-events:none')}>{k.titel.length > 28 ? k.titel.slice(0, 27) + '…' : k.titel}</text>}
+              </g>
+            ); })}
+        </svg>
+        {netz && (
+          <div style={css('position:absolute;left:10px;bottom:8px;' + mu + 'pointer-events:none')}>
+            {sichtbar.length + ' Dokumente · ' + kanten.length + ' Verweise' + (netz.abgeschnitten ? ' · nur die ersten 800 Dateien' : '')}
+          </div>
+        )}
+        {netz && netz.knoten.length === 0 && <div style={css('position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:20px;text-align:center;' + mu)}>In diesem Projekt gibt es noch keine Markdown Dateien.</div>}
+      </div>
+      {gewaehlt && (
+        <div style={css('padding:12px 16px;border-top:1px solid var(--bd);display:flex;flex-direction:column;gap:6px;max-height:40%;overflow:auto')}>
+          <div style={css('font-weight:600;font-size:13.5px;overflow-wrap:anywhere')}>{gewaehlt.titel}</div>
+          <div style={css(mu + "font-family:'JetBrains Mono',monospace;overflow-wrap:anywhere")}>{gewaehlt.id}</div>
+          {gewaehlt.tags.length > 0 && <div style={css(mu)}>{gewaehlt.tags.map((t) => '#' + t).join(' ')}</div>}
+          <div style={css('display:flex;flex-wrap:wrap;gap:6px')}>
+            <button onClick={() => oeffneVerweis('doc', gewaehlt.id, projectId)} style={css(knopf)}>Lesen</button>
+            {netz && <a href={obsidianAdresse(netz.ordner, gewaehlt.id)} style={css(knopf + 'text-decoration:none')}>In Obsidian öffnen</a>}
+          </div>
+          {nachbarn.size > 0 && <div style={css(mu)}>Verbunden mit:</div>}
+          <div style={css('display:flex;flex-wrap:wrap;gap:4px')}>
+            {[...nachbarn].map((id) => <button key={id} onClick={() => setWahl(id)} style={css('padding:2px 8px;border:1px solid var(--bd);border-radius:999px;background:transparent;color:var(--tx);cursor:pointer;font-size:11.5px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap')}>{titelVon(id)}</button>)}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

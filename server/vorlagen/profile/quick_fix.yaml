@@ -1,0 +1,34 @@
+version: "1.0.0"
+title: "Quick Fix"
+description: "Setzt eine kleine, sichere Änderung mit einem kostenlosen Modell um."
+instructions: |
+  Du setzt genau ein kleines Vorhaben um. Der Auftrag mit Beschreibung und Abnahmekriterien steht in der Datei, die im Prompt genannt ist; lies sie zuerst.
+  Arbeite nur im aktuellen Arbeitsordner. Lies nur die Dateien, die du brauchst. Halte dich genau an die Abnahmekriterien und ändere nichts darüber hinaus, auch keine Zeichen am Dateianfang.
+  Commit, Merge und Push übernimmt die Anwendung, führe sie nicht aus.
+prompt: |
+  Setze den Auftrag aus der Datei {{ auftrag }} um und gib danach das Ergebnis zurück.
+parameters:
+  - key: auftrag
+    input_type: string
+    requirement: required
+    description: Pfad der Auftragsdatei
+extensions:
+  - type: builtin
+    name: developer
+    timeout: 600
+    bundled: true
+settings:
+  goose_provider: custom_litellm
+  goose_model: rolle-quickfix
+  temperature: 0.2
+  max_turns: 22
+response:
+  json_schema:
+    type: object
+    properties:
+      status:
+        type: string
+        enum: [ERFOLG, BLOCKIERT]
+      zusammenfassung:
+        type: string
+    required: [status, zusammenfassung]

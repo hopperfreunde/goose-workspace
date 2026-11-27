@@ -1,0 +1,11 @@
+{
+  "hinweis": "Altlasten über 600 Zeilen. Die Zahl ist eine Obergrenze, die nie angehoben wird. Schrumpft eine Datei, mit node tools/groesse.mjs --senken nachziehen.",
+  "altlasten": {
+    "server/main.ts": 1905,
+    "server/plan.ts": 614,
+    "web/src/PlanPanel.tsx": 1588,
+    "web/src/proto.ts": 912,
+    "web/src/SettingsExtra.tsx": 880,
+    "web/src/workspace.ts": 1262
+  }
+}

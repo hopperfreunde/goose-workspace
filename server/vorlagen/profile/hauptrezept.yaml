@@ -1,0 +1,35 @@
+version: "1.0.0"
+title: "Hauptrezept Vorhaben"
+description: "Wählt für ein Vorhaben das passende Teilrezept: Quick Fix, Standard oder Deep Architecture."
+instructions: |
+  Du bist das Hauptrezept der Vorhabenliste. Du setzt selbst nichts um, du wählst das Teilrezept und rufst es auf.
+
+  Auswahl, in dieser Reihenfolge:
+  1. Quick Fix, wenn das Vorhaben machbar ist, das Risiko höchstens 15 Prozent beträgt, höchstens zwei Schritte nötig sind und die Arbeit höchstens 80 000 Tokens kostet. Kostenloses Modell, nie ein Abo.
+  2. Standard, wenn höchstens fünf Schritte nötig sind und die Arbeit höchstens 400 000 Tokens kostet. Ein starkes Reasoning Modell plant selbst und setzt um.
+  3. Sonst Deep Architecture: mehrere Agenten mit Entwurf, Paketen, Prüfer und Zusammenführen.
+  Hat der Nutzer ein Teilrezept ausdrücklich gewählt, gilt seine Wahl.
+
+  Hinweis: In der Goose Weboberfläche trifft das Backend diese Auswahl als feste Regel im Code mit denselben Grenzen; dieses Rezept beschreibt sie und nennt die Teilrezepte. In Goose Desktop entscheidet das Modell anhand dieser Regeln.
+prompt: |
+  Wähle für das beschriebene Vorhaben das passende Teilrezept und rufe es auf.
+sub_recipes:
+  - name: quick_fix
+    path: ./quick_fix.yaml
+    description: "Kleine, sichere Änderung mit kostenlosem Modell"
+  - name: standard
+    path: ./standard.yaml
+    description: "Ein starkes Reasoning Modell plant selbst und setzt um"
+  - name: deep_architecture
+    path: ../orchestrator.yaml
+    description: "Mehrere Agenten für große Vorhaben"
+extensions:
+  - type: builtin
+    name: summon
+    timeout: 300
+    bundled: true
+settings:
+  goose_provider: custom_litellm
+  goose_model: rolle-quickfix
+  temperature: 0.0
+  max_turns: 6

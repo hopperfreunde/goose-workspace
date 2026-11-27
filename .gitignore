@@ -1,0 +1,9 @@
+node_modules/
+.runtime/
+.rueckfall/
+data/
+web/dist/
+*.log
+*.tmp
+plan/lauf/
+tools/installer/

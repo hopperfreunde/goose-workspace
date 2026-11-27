@@ -1,0 +1,141 @@
+// Hilfen für den Ablauf als Code: agentctl aufrufen und Teilrezepte mit «goose run» als Kindprozesse ausführen.
+// Die Schrittfolge selbst steht in main.ts (runner), hier nur Prozesse, Rezeptkopien und das Auslesen der Antworten.
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { extractJson } from './planner.ts';
+
+export type Res = { code: number; out: string; err: string; timedOut: boolean; stalled?: boolean };
+// Stillewächter: last() liefert den Zeitpunkt der letzten erkennbaren Aktivität (ms), onTick bekommt alle 10 s die Stille in Sekunden, bei quietKillMs ohne Aktivität wird der Prozess beendet
+export type Watch = { quietKillMs: number; last: () => Promise<number> | number; onTick?: (quietSec: number) => void };
+
+// Zeilenenden: Die Arbeitsordner der Läufe bekommen LF statt CRLF (core.autocrlf=false nur für diese Kindprozesse). Das Edit Werkzeug von Goose vergleicht Text genau; mehrzeilige Ersetzungen mit LF fanden in CRLF Dateien nie eine Stelle (am 21.11. Auslöser der Fehlerkette vor der Endlosschleife).
+// Läuft ein Kindprozess und liefert Ausgabe und Exit Code, ohne bei Code ungleich 0 abzubrechen (agentctl meldet FAIL so)
+export function exec(cmd: string, args: string[], cwd: string, timeoutMs: number, env: Record<string, string> = {}, track?: Set<ChildProcess>, watch?: Watch): Promise<Res> {
+  return new Promise((resolve) => {
+    const p = spawn(cmd, args, { cwd, windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', PYTHONIOENCODING: 'utf-8', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.autocrlf', GIT_CONFIG_VALUE_0: 'false', ...env } });
+    track?.add(p);
+    let out = ''; let err = ''; let timedOut = false; let stalled = false; let busy = false;
+    p.stdout.on('data', (d) => { out += d.toString(); if (out.length > 2_000_000) out = out.slice(-1_000_000); });
+    p.stderr.on('data', (d) => { err += d.toString(); if (err.length > 200_000) err = err.slice(-100_000); });
+    const t = setTimeout(() => { timedOut = true; kill(p); }, timeoutMs);
+    p.on('error', (e) => { err += String(e.message); });
+    const w = watch ? setInterval(async () => {
+      if (busy || stalled) return; busy = true;
+      try { const last = Math.max(0, Number(await watch.last()) || 0); const q = Math.max(0, Math.round((Date.now() - last) / 1000)); watch.onTick?.(q); if (q * 1000 >= watch.quietKillMs) { stalled = true; kill(p); } } catch { /* Wächter darf den Lauf nie stören */ } finally { busy = false; }
+    }, 10000) : null;
+    p.on('close', (code) => { clearTimeout(t); if (w) clearInterval(w); track?.delete(p); resolve({ code: code ?? -1, out, err, timedOut, stalled }); });
+  });
+}
+// Ganzen Prozessbaum beenden (goose startet eigene Unterprozesse)
+export function kill(p: ChildProcess) {
+  try { if (process.platform === 'win32' && p.pid) spawn('taskkill', ['/PID', String(p.pid), '/T', '/F'], { windowsHide: true }); else p.kill('SIGTERM'); } catch { /* schon beendet */ }
+}
+
+// Wo die Agentenbausteine liegen: im Projekt, sonst die installierte Fassung in Goose, sonst die Vorlage der App
+export function agentsDir(repo: string, template: string): { dir: string; agentctl: string } | null {
+  const cands = [
+    path.join(repo, '.goose-agents'),
+    path.join(os.homedir(), 'AppData', 'Roaming', 'Block', 'goose', 'config', 'recipes', 'agentensystem_v2'),
+    template,
+  ];
+  for (const d of cands) {
+    const a = path.join(d, 'scripts', 'agentctl.py');
+    if (fs.existsSync(a)) return { dir: d, agentctl: a };
+  }
+  return null;
+}
+function recipeFile(dir: string, name: string): string | null {
+  for (const f of [path.join(dir, name + '.yaml'), path.join(dir, 'subrecipes', name + '.yaml')]) if (fs.existsSync(f)) return f;
+  return null;
+}
+
+// Kopie des Teilrezepts für die Kommandozeile: Anbieter custom_litellm (litellm scheitert dort ohne Schlüssel), ohne BOM.
+// Liefert Pfad und die im Rezept deklarierten Parameter, damit nur diese übergeben werden.
+export function prepareRecipe(dir: string, name: string, outDir: string, extra = '', maxTurns = 0, zugang?: { provider: string; model: string }, modell?: string): { file: string; keys: string[]; must: string[] } {
+  const src = recipeFile(dir, name); if (!src) throw new Error('Teilrezept ' + name + ' nicht gefunden in ' + dir);
+  let t = fs.readFileSync(src, 'utf8').replace(/^﻿/, '');
+  t = t.replace(/goose_provider:\s*litellm\s*$/m, 'goose_provider: custom_litellm');
+  // Abo über die Claude CLI (Anbieter claude-code) kennt Goose' Werkzeug für strukturierte Antworten nicht und lehnt Rezepte mit response Block ab.
+  // Dann entfällt der Block, und das Ergebnis wird als JSON Zeile am Ende der Ausgabe verlangt (wird unten wie sonst ausgelesen).
+  const antwortBlock = /^response:[ \t]*\r?\n(?:[ \t]+.*(?:\r?\n|$))+/m.exec(t);
+  const cliAbo = !!zugang && /^(claude-code|gemini-cli)$/.test(zugang.provider);
+  if (cliAbo && antwortBlock) {
+    t = t.replace(antwortBlock[0], '');
+    extra = (extra ? extra + '\n\n' : '') + 'ABSCHLUSS: Gib als allerletzte Ausgabe genau ein JSON Objekt in einer einzigen Zeile aus, ohne Codeblock und ohne Text davor oder danach. Die Felder sind (JSON Schema):\n' + antwortBlock[0].replace(/^response:\s*\r?\n/, '').replace(/\r?\n/g, '\n');
+  }
+  const ursprung = antwortBlock ? antwortBlock[0] : '';
+  // Zusatzanweisung vorne in den Block instructions einfügen (goose run erlaubt --system nicht zusammen mit --recipe)
+  if (extra) { const m = /^instructions:\s*[|>][-+]?\s*\r?\n([ \t]+)/m.exec(t); if (m) t = t.slice(0, m.index + m[0].length - m[1].length) + m[1] + extra.split(/\r?\n/).join('\n' + m[1]) + '\n' + m[1] + '\n' + t.slice(m.index + m[0].length - m[1].length); }
+  if (zugang) { t = t.replace(/^(\s*goose_provider:).*$/m, '$1 ' + zugang.provider).replace(/^(\s*goose_model:).*$/m, '$1 ' + zugang.model); } // Abo statt LiteLLM Alias
+  // Eskalationsleiter: eine spaetere Stufe laeuft mit ihrer eigenen Rolle. Ein Abo der Rolle geht weiter vor.
+  else if (modell) t = t.replace(/^(\s*goose_model:).*$/m, '$1 ' + modell);
+  if (maxTurns > 0) t = t.replace(/^(\s*max_turns:\s*)(\d+)/m, (_a, pre, n) => pre + Math.min(Number(n), maxTurns)); // Obergrenze für Modellrunden, damit kein Lauf ausufert
+  const keys = [...t.matchAll(/^\s*-\s*key:\s*([\w-]+)/gm)].map((m) => m[1]);
+  fs.mkdirSync(outDir, { recursive: true });
+  const file = path.join(outDir, name + '.yaml'); fs.writeFileSync(file, t, 'utf8');
+  // Pflichtfelder der strukturierten Antwort, damit das richtige JSON aus der Ausgabe gewählt wird (Werkzeugausgaben enthalten auch JSON)
+  const req = /^response:[\s\S]*?required:\s*\[([^\]]*)\]/m.exec(t) || /required:\s*\[([^\]]*)\]/.exec(ursprung);
+  const must = req ? req[1].split(',').map((x) => x.trim().replace(/['"]/g, '')).filter(Boolean) : [];
+  return { file, keys, must };
+}
+
+// Teilrezept ausführen und die strukturierte Antwort (letztes JSON Objekt auf stdout) zurückgeben
+export async function runRecipe(goose: string, dir: string, name: string, params: Record<string, string>, cwd: string, outDir: string, timeoutMs: number, track: Set<ChildProcess>, watch?: Watch, opts?: { vorspann?: string; maxTurns?: number; zugang?: { provider: string; model: string } | null; modell?: string }): Promise<{ json: any; res: Res }> {
+  const sys = 'Du arbeitest allein, niemand liest Zwischentexte und niemand antwortet. Kündige keine Schritte an, führe sie mit deinen Werkzeugen aus. Gib das strukturierte Ergebnis erst zurück, wenn die Aufgabe vollständig erledigt ist. Rückfragen nur, wenn ohne Antwort keine sinnvolle Arbeit möglich ist, und dann als echte Frage mit Fragezeichen.';
+  const { file, keys, must } = prepareRecipe(dir, name, outDir, sys + (opts?.vorspann ? '\n\n' + opts.vorspann : ''), opts?.maxTurns || 0, opts?.zugang || undefined, opts?.modell || undefined);
+  // Ohne Nutzer neigen Modelle dazu, einen Schritt anzukündigen und dann zu enden; deshalb die Zusatzanweisung im Rezept (siehe prepareRecipe)
+  // --no-profile lädt keine Erweiterungen, auch nicht die im Rezept genannten; die Entwicklererweiterung deshalb ausdrücklich dazu
+  const args = ['run', '--recipe', file, '--no-session', '--no-profile', '--with-builtin', 'developer', '-q'];
+  for (const k of keys) { const v = params[k] ?? ''; args.push('--params', k + '=' + (v === '' ? 'keiner' : v.replace(/\r?\n/g, ' '))); }
+  const res = await exec(goose, args, cwd, timeoutMs, { GOOSE_MODE: 'auto' }, track, watch);
+  // Das Ergebnis ist das letzte JSON Objekt mit den Pflichtfeldern der Antwort; Werkzeugausgaben in stdout können ebenfalls JSON enthalten
+  const fits = (j: any) => j && typeof j === 'object' && !Array.isArray(j) && (!must.length || must.every((k) => k in j));
+  let json: any = null; const ls = (res.out + '\n' + res.err).split(/\r\n|\r|\n/); // das Ergebnis kann je nach Version auf stdout oder stderr stehen
+  for (let k = ls.length - 1; k >= 0 && !json; k--) {
+    const l = ls[k].trim(); if (!l.startsWith('{')) continue;
+    try { const j = JSON.parse(l); if (fits(j)) json = j; } catch { try { const j = extractJson(ls.slice(k).join('\n')); if (fits(j)) json = j; } catch { /* weiter */ } }
+  }
+  return { json, res };
+}
+
+// agentctl next und start geben eine JSON Zeile aus
+export function lastJsonLine(s: string): any { const ls = s.trim().split(/\r\n|\r|\n/).reverse(); for (const l of ls) { try { const j = JSON.parse(l); if (j && typeof j === 'object') return j; } catch { /* weiter */ } } return null; }
+
+// Rezept für den Direktlauf: eine einzelne Umsetzung ohne Planer, Ergebnis als kleines JSON. Der Auftrag steht in einer Datei,
+// der Parameter verweist nur darauf (mehrzeilige Parameter zerbrechen das YAML).
+export function directRecipe(outDir: string, model: string, anweisung?: string): string {
+  const ins = (anweisung || 'Du setzt genau ein kleines Vorhaben um. Der Auftrag mit Beschreibung und Abnahmekriterien steht in der Datei, die im Prompt genannt ist; lies sie zuerst.\nArbeite nur im aktuellen Arbeitsordner. Lies nur die Dateien, die du brauchst. Halte dich genau an die Abnahmekriterien und ändere nichts darüber hinaus, auch keine Zeichen am Dateianfang.\nCommit, Merge und Push übernimmt die Anwendung, führe sie nicht aus.').split('\n').map((l) => '  ' + l).join('\n');
+  const y = `version: 1.0.0
+title: Direktlauf
+description: Setzt ein Vorhaben direkt um
+instructions: |
+${ins}
+prompt: |
+  Setze den Auftrag aus der Datei {{ auftrag }} um und gib danach das Ergebnis zurück.
+parameters:
+  - key: auftrag
+    input_type: string
+    requirement: required
+    description: Pfad der Auftragsdatei
+settings:
+  goose_provider: custom_litellm
+  goose_model: ${model}
+  temperature: 0.2
+  max_turns: 40
+response:
+  json_schema:
+    type: object
+    properties:
+      status:
+        type: string
+        enum: [ERFOLG, BLOCKIERT]
+      zusammenfassung:
+        type: string
+    required: [status, zusammenfassung]
+`;
+  fs.mkdirSync(path.join(outDir, 'direkt'), { recursive: true });
+  fs.writeFileSync(path.join(outDir, 'direkt', 'direkt.yaml'), y, 'utf8');
+  return path.join(outDir, 'direkt');
+}

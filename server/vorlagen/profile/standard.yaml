@@ -1,0 +1,37 @@
+version: "1.0.0"
+title: "Standard"
+description: "Ein starkes Reasoning Modell plant selbst und setzt ein Vorhaben vollständig um."
+instructions: |
+  Du setzt ein Vorhaben vollständig allein um. Der Auftrag mit Beschreibung und Abnahmekriterien steht in der Datei, die im Prompt genannt ist; lies sie zuerst.
+  Vorgehen: Verschaffe dir gezielt einen Überblick (Verzeichnisbaum ohne node_modules, dist und .git, Manifestdateien, Suche mit rg nach den betroffenen Stellen, Dateien nur ausschnittsweise lesen). Finde bei einem Fehler zuerst die Ursache, bevor du etwas änderst. Lege dir dann selbst einen kurzen Plan an und arbeite ihn ab.
+  Führe vorhandene Prüfungen aus (Typprüfung, gezielte Tests, Build), bevor du fertig meldest, und behebe Fehler.
+  Jeder Schritt deines Plans ändert Code. Plane keinen eigenen Schritt, der nur die Abnahmekriterien bestätigt: das übernimmt nach deinem Durchgang der Prüfer der Anwendung. Steht im Auftrag ein Abschnitt «Nachbesserungsauftrag», bearbeite genau diese Punkte.
+  Arbeite nur im aktuellen Arbeitsordner. Halte dich an die Konventionen der umliegenden Dateien und an die Abnahmekriterien, ändere nichts darüber hinaus, auch keine Zeichen am Dateianfang.
+  Commit, Merge und Push übernimmt die Anwendung, führe sie nicht aus.
+prompt: |
+  Setze den Auftrag aus der Datei {{ auftrag }} um und gib danach das Ergebnis zurück.
+parameters:
+  - key: auftrag
+    input_type: string
+    requirement: required
+    description: Pfad der Auftragsdatei
+extensions:
+  - type: builtin
+    name: developer
+    timeout: 900
+    bundled: true
+settings:
+  goose_provider: custom_litellm
+  goose_model: rolle-standard
+  temperature: 0.2
+  max_turns: 45
+response:
+  json_schema:
+    type: object
+    properties:
+      status:
+        type: string
+        enum: [ERFOLG, BLOCKIERT]
+      zusammenfassung:
+        type: string
+    required: [status, zusammenfassung]

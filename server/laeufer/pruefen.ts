@@ -1,0 +1,111 @@
+// Aus server/main.ts ausgelagert (verhaltensgleich, Schritt S4). Gemeinsame Werte von main.ts kommen über haupt.
+import { type RunCur } from './zustand.ts';
+import { type Pruefung, berichtRegler, post } from './verlauf.ts';
+import * as pruefung from '../pruefung.ts';
+import fs from 'node:fs';
+import * as bericht from '../bericht.ts';
+import * as plan from '../plan.ts';
+import * as planner from '../planner.ts';
+import * as lernen from '../lernen.ts';
+import * as usage from '../usage.ts';
+import * as profile from '../profile.ts';
+import * as kriterien from '../kriterien.ts';
+import * as pruefkarte from '../pruefkarte.ts';
+import * as groesse from '../groesse.ts';
+import type { Haupt } from '../main.ts';
+
+let haupt: Haupt;
+export function init(h: Haupt) { haupt = h; }
+
+// Abnahme durch den Prüfer: Abnahmekriterien aus der Beschreibung gegen den Diff des Auftrags, Antwort als JSON
+export async function verify(p: { folder: string }, c: RunCur, st: any, dir?: string, nurMaschine = false, vorPruefer?: () => void): Promise<Pruefung> {
+  // Stufe 1, ohne Modell: Typprüfung und Build im Arbeitsverzeichnis der Umsetzung
+  let maschine = ''; let groessenHinweis = ''; let mr: Awaited<ReturnType<typeof pruefung.laufen>> | null = null;
+  const wdir = dir || (st?.integrations_branch ? await worktreeOf(p.folder, String(st.integrations_branch)) : '');
+  if (wdir && fs.existsSync(wdir)) {
+    try { await pruefung.zeilenenden(wdir, String(st?.basis_commit || '')); } catch { /* nur Komfort */ }
+    const touched = await pruefung.schutzBeruehrt(p.folder, wdir, String(st?.basis_commit || ''));
+    if (touched.length) return { urteil: 'FAIL', text: 'Geschützte Dateien wurden geändert: ' + touched.join(', ') + '. Diese Dateien betreffen das Einspielen und den Rückfall und darf ein Vorhaben nicht ändern. Stelle sie auf den Stand des Ausgangszweigs zurück (git checkout ' + String(st?.basis_commit || '').slice(0, 10) + ' -- <Datei>, neue Dateien löschen) und setze nur den Rest des Auftrags um.' };
+    const enc = await pruefung.kodierungsFehler(wdir, String(st?.basis_commit || ''));
+    if (enc.length) return { urteil: 'FAIL', text: 'Zeichensatzfehler in: ' + enc.join(', ') + '. Die Dateien müssen UTF-8 ohne BOM bleiben. Stelle die betroffenen Dateien auf den Basisstand zurück (git checkout ' + String(st?.basis_commit || '').slice(0, 10) + ' -- <Datei>) und ändere sie nur mit gezielten Ersetzungen im Edit Werkzeug, nie durch komplettes Neuschreiben mit PowerShell.' };
+    mr = await pruefung.laufen(p.folder, wdir);
+    if (!mr.ok) return { urteil: 'FAIL', text: mr.text, info: { mitPruefer: !nurMaschine, kriterien: [], maschine: mr } };
+    if (!mr.uebersprungen) maschine = mr.text + '. ';
+    // Größenwächter für jedes Projekt: über der Sperre fällt der Lauf durch, ab dem Hinweiswert steht es im Bericht
+    const gr = groesse.pruefen(p.folder, wdir, String(st?.basis_commit || ''));
+    if (!gr.ok) return { urteil: 'FAIL', text: gr.text, info: { mitPruefer: !nurMaschine, kriterien: [], maschine: mr, hinweis: gr.text } };
+    groessenHinweis = gr.hinweis;
+  }
+  if (nurMaschine) { karteMerken(p.folder, c.itemId, pruefkarte.ohnePruefer(kriterien.lesen(plan.readDoc(p.folder, c.itemId)).map((k) => k.text), 'PASS')); return { urteil: 'PASS', text: (maschine || 'Keine maschinelle Prüfung möglich. ') + 'Die Abnahmekriterien prüfst du selbst im Zweig.', info: { mitPruefer: false, kriterien: [], maschine: mr, hinweis: groessenHinweis || undefined } }; }
+  vorPruefer?.();
+  const v = await verifyKriterien(p, c, st);
+  karteMerken(p.folder, c.itemId, pruefkarte.ausBericht({ urteil: v.urteil, info: { mitPruefer: true, abgeschnitten: v.abgeschnitten, kriterien: v.kriterien } }));
+  return { urteil: v.urteil, text: maschine + v.text, info: { mitPruefer: true, kriterien: v.kriterien, maschine: mr, abgeschnitten: v.abgeschnitten, hinweis: [v.hinweis, groessenHinweis].filter(Boolean).join(' ') || undefined } };
+}
+// Prüfkarte am Vorhaben ablegen (S10). Sie ist nur ein Merkzettel für die Anzeige: Fehler hier dürfen den Lauf nicht kippen.
+function karteMerken(folder: string, id: string, karte: pruefkarte.Pruefkarte) {
+  try { const pl = plan.loadPlan(folder); pruefkarte.setzen(pl, id, karte); plan.savePlan(folder, pl); } catch { /* Karte verloren, Lauf läuft weiter */ }
+}
+export async function verifyKriterien(p: { folder: string }, c: RunCur, st: any): Promise<{ urteil: 'PASS' | 'FAIL'; text: string; kriterien: bericht.Kriterium[]; hinweis?: string; abgeschnitten?: boolean }> {
+  const doc = plan.readDoc(p.folder, c.itemId);
+  // Gemeinsamer Leser (server/kriterien.ts): dieselben Kriterien wie Zähler und Haken, je mit Kennung K1 …
+  const liste = kriterien.lesen(doc); const crit = kriterien.alsPrueferListe(liste);
+  if (!liste.length) return { urteil: 'PASS', text: 'keine Abnahmekriterien beschrieben, nur die Abnahmekommandos zählten', kriterien: [] };
+  let diff = '';
+  if (st?.basis_commit && st?.integrations_branch) { try { diff = await haupt.git(p.folder, ['diff', st.basis_commit + '..' + st.integrations_branch], 60000); } catch { /* ohne Diff prüfen */ } }
+  if (!diff) return { urteil: 'PASS', text: 'kein Diff verfügbar, nur die Abnahmekommandos zählten', kriterien: [], hinweis: 'Der Prüfer hatte keine Änderungen zum Vergleichen.' };
+  const cx = await haupt.plannerContext(); const planRole = haupt.db.getSetting('planRole') || 'rolle-planer';
+  const msgs = [
+    { role: 'system', content: 'Du bist Prüfer. Du bekommst Abnahmekriterien und den Diff einer Umsetzung. Prüfe jedes Kriterium nur anhand des Diffs. Antworte ausschließlich mit JSON: {"kriterien":[{"id":"K1","kriterium":"...","erfuellt":true oder false,"grund":"ein kurzer Satz","beleg":"diff, browser, maschine oder keiner","fundstelle":"Datei und Stelle"}],"urteil":"PASS" oder "FAIL"}. Genau ein Eintrag je Kennung, id ist die Kennung vor dem Doppelpunkt. FAIL, sobald ein Kriterium nicht erfüllt ist. Die Belegart sagst du ehrlich: «diff», wenn du es nur im Diff gelesen hast, «browser», wenn das Kriterium nur an der Oberfläche prüfbar ist, «keiner», wenn der Diff es nicht hergibt.' },
+    { role: 'user', content: 'Abnahmekriterien:\n' + crit.slice(0, 4000) + '\n\n' + (diff.length > 40000 ? 'Der Diff ist gekürzt, die nicht gezeigten Teile kennst du nicht.\\n' : '') + 'Diff:\n' + diff.slice(0, 40000) },
+  ];
+  // Erst die Prüferrolle, bei leerer oder fehlerhafter Antwort die Planerrolle (manche Denkmodelle liefern den Text nicht im content)
+  let reply = '';
+  for (const role of [...new Set([cx.roles.find((x) => x.name === 'rolle-pruefer') ? 'rolle-pruefer' : '', planRole].filter(Boolean))]) {
+    try { reply = await haupt.plannerChat(cx.key, role, msgs); planner.extractJson(reply); break; } catch (e) { reply = ''; if (role === planRole) throw e; }
+  }
+  const j = planner.extractJson(reply); const roh: any[] = Array.isArray(j?.kriterien) ? j.kriterien : [];
+  // Je Kriterium der Beschreibung genau ein Eintrag: Zuordnung über die Kennung, sonst über die Reihenfolge; fehlt eines, bleibt es offen
+  const ks: any[] = liste.map((k, i) => { const r = roh.find((x) => String(x?.id || '').toUpperCase() === k.id || new RegExp('^' + k.id + '\\b').test(String(x?.kriterium || ''))) ?? (roh.every((x) => !x?.id) ? roh[i] : undefined); return { k: k.id, kriterium: k.id + ' ' + k.text, erfuellt: r?.erfuellt, grund: r ? r.grund : 'vom Prüfer nicht beantwortet', beleg: r?.beleg, fundstelle: r?.fundstelle }; });
+  const urteil = j?.urteil === 'FAIL' || ks.some((k) => k?.erfuellt === false) ? 'FAIL' : 'PASS';
+  const text = ks.map((k) => (k?.erfuellt === false ? '✕ ' : k?.erfuellt === true ? '✓ ' : '· ') + String(k?.kriterium || '').slice(0, 120) + (k?.erfuellt === false && k?.grund ? ': ' + String(k.grund).slice(0, 160) : '')).join(' · ') || (urteil === 'PASS' ? 'bestanden' : 'nicht bestanden');
+  return { urteil, text, abgeschnitten: diff.length > 40000, kriterien: ks.map((k) => ({ k: String(k?.k || ''), kriterium: String(k?.kriterium || '').slice(0, 300), erfuellt: k?.erfuellt === false ? false : k?.erfuellt === true ? true : null, grund: String(k?.grund || '').slice(0, 300), ...(k?.beleg ? { beleg: k.beleg } : {}), ...(k?.fundstelle ? { fundstelle: String(k.fundstelle).slice(0, 300) } : {}) })) };
+}
+// Prüferbericht in den Arbeitsverlauf (nur dorthin, nie in Auftragsdateien). Regler laut Chatverhalten, falls eingeschaltet.
+export async function berichtPosten(pid: string, folder: string, id: string, v: Pruefung, diffVon: string, diffBis: string, abschluss: string) {
+  let dateien: string[] = [];
+  if (diffVon && diffBis) { try { dateien = (await haupt.git(folder, ['diff', '--name-only', diffVon + '..' + diffBis], 30000)).split(/\r?\n/).map((x) => x.trim()).filter(Boolean); } catch { /* ohne Dateiliste */ } }
+  const it = plan.loadPlan(folder).items.find((x) => x.id === id);
+  const r = berichtRegler(); post(pid, bericht.bauen(bericht.daten(id, it, v, plan.readDoc(folder, id), dateien, abschluss), r.fach, r.laenge));
+}
+export function measure(folder: string, c: RunCur, it: plan.Item | null): lernen.Messung {
+  const e = it?.schaetzung; const k = e?.kosten || null; const roh = k?.roh || k;
+  const win = usage.sumWindow(haupt.llDir(), c.start - 2000, Date.now() + 2000, (ts, g) => haupt.fremdePlaner.some((f) => f.group === g && ts >= f.from && ts <= f.to));
+  const sess = c.inTok + c.outTok; const useWin = win.tok > 0; // auch bei gleichzeitigen Chats das LiteLLM Fenster nehmen (dann als Obergrenze, unscharf), sonst bliebe ein Direktlauf bei 0 Tokens
+  const m: lernen.Messung = {
+    id: c.itemId, art: it?.art || 'feature', modus: c.modus || 'orchestrator', profil: it ? profile.effektiv(it) : undefined, at: new Date().toISOString(),
+    schaetzung: roh ? { tokMin: roh.tokensMin || 0, tokMax: roh.tokensMax || 0, tokErw: Math.round(((roh.tokensMin || 0) + (roh.tokensMax || 0)) / 2), usd: roh.erw || 0, secMin: roh.secMin || 0, secMax: roh.secMax || 0, risiko: Number(e.problemrisiko) || 0, planer: String(e.planer || '') } : null,
+    ist: { tok: useWin ? win.tok : sess, usd: useWin ? win.cost : 0, netSec: Math.round(c.netMs / 1000), waitSec: Math.round(c.waitMs / 1000), turns: c.turns, calls: win.req, roles: useWin ? win.roles : {}, quelle: useWin ? 'litellm' : 'sitzung', wer: { abo: (c.wer || []).filter((e) => e.abo).map((e) => ({ rolle: e.rolle, abo: e.abo as string, rueckfall: false, nachZugang: !!e.nachZugang })).concat((c.wer || []).filter((e) => e.rueckfall).map((e) => ({ rolle: e.rolle, abo: '', rueckfall: true, nachZugang: false }))), litellm: useWin ? Object.values(win.modelle) : [] } },
+    angezeigt: k ? { tokMin: k.tokensMin || 0, tokMax: k.tokensMax || 0, secMin: k.secMin || 0, secMax: k.secMax || 0 } : undefined,
+    unscharf: c.other || !useWin, grund: c.other ? 'andere Chats liefen gleichzeitig, gezählt ist alles im Zeitfenster (Obergrenze)' : !useWin ? 'kein Eintrag in usage.jsonl, nur Hauptsitzung gezählt' : win.skipped.req ? win.skipped.req + ' Planeraufrufe des Nutzers (' + win.skipped.tok + ' Tokens) herausgerechnet' : undefined,
+  };
+  try { lernen.append(folder, m); } catch { /* Messung verloren, Lauf trotzdem fertig */ }
+  if (it) { const pl = plan.loadPlan(folder); const x = pl.items.find((y) => y.id === it.id); if (x) { x.schaetzung = { ...(x.schaetzung || {}), ist: m.ist, istUnscharf: m.unscharf }; plan.savePlan(folder, pl); } }
+  return m;
+}
+// Schätzung gegen Messung je Vorhaben (neueste zuerst), für den ausklappbaren Reiter in Vorhabenliste und Dashboard
+export function messungenView(folder: string, pl: plan.Plan) {
+  return lernen.read(folder).slice(-15).reverse().map((m) => {
+    const it = pl.items.find((x) => x.id === m.id); const sp = m.angezeigt || (m.schaetzung ? { tokMin: m.schaetzung.tokMin, tokMax: m.schaetzung.tokMax, secMin: m.schaetzung.secMin, secMax: m.schaetzung.secMax } : null);
+    return { id: m.id, titel: it?.titel || m.id, art: m.art, modus: m.modus || 'orchestrator', at: m.at, unscharf: m.unscharf, verworfen: !!m.verworfen, grund: m.grund || '', schaetzung: sp ? { ...sp, usd: m.schaetzung?.usd || 0 } : null, ist: { tok: m.ist.tok, usd: m.ist.usd, netSec: m.ist.netSec, waitSec: m.ist.waitSec, turns: m.ist.turns, calls: (m.ist as any).calls || 0, quelle: m.ist.quelle, wer: (m.ist as any).wer || null } };
+  });
+}
+// Pfad des Worktrees, in dem ein Zweig ausgecheckt ist (leer, wenn keiner)
+export async function worktreeOf(repo: string, branch: string): Promise<string> {
+  try {
+    const out = await haupt.git(repo, ['worktree', 'list', '--porcelain']);
+    let cur = '';
+    for (const l of out.split(/\r?\n/)) { if (l.startsWith('worktree ')) cur = l.slice(9).trim(); else if (l.trim() === 'branch refs/heads/' + branch) return cur; }
+  } catch { /* kein Worktree */ }
+  return '';
+}

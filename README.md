@@ -1,0 +1,30 @@
+# Goose WebUI, Scheibe 1
+
+Start: `start.bat` doppelklicken. Das Backend läuft auf http://127.0.0.1:4777 und startet selbst `goose acp`.
+
+Voraussetzungen: Node 23.6 oder neuer (führt die TypeScript Dateien des Backends direkt aus), Goose Desktop installiert. Pfad zu goose.exe: Umgebungsvariable `GOOSE_BIN`, sonst `D:\Programme\Goose\resources\bin\goose.exe`.
+
+Aufbau: `server/goose.ts` ist der Adapter zu Goose (einzige Stelle, die das Protokoll kennt), `server/db.ts` die SQLite Datenbank (`data/app.db`), `server/main.ts` HTTP, Ereignisse per Server Sent Events und Sicherheit (nur 127.0.0.1, Zufallstoken, Prüfung von Host und Origin). `web/` ist die React Oberfläche, gebaut nach `web/dist`. Neu bauen nur nach Änderungen an `web/src`: `npm install` und `npm run build`.
+
+Enthalten: Projekte aus vorhandenen Ordnern hinzufügen, lose Chats, Chats mit und ohne Rezept (Parameter fragt Goose ab), Streaming, Aktivitätsleiste, Freigabedialog mit vier Optionen, Stopp, Nachschieben während eines Laufs, Statuspunkte mit Ereignismerker, Modellwahl, Modus, Erweiterungen je Chat, Kontextleiste, Tokenzähler je Chat, Verlauf nach Neustart aus Goose. Nicht enthalten (Scheibe 2 und 3): neue Ordner anlegen, Ordnerauswahl, Umbenennen in der Oberfläche, Verschieben, Archiv, Löschen, Suche, Dashboard.
+
+## Datenhaltung (Architektur-Steckbrief)
+
+Im Projekt gibt es zwei Ablagen, und sie sind klar getrennt. Zentral in SQLite liegt die App-Datenbank `data/app.db`, angelegt und gelesen in `server/db.ts`. Sie hat genau drei Tabellen: `projects` für die Projektliste mit Ordner, Rezept und Sortierung, `chats` für die Chats mit Projektzuordnung `project_id`, Goose-Sitzung, Titel, Rezept, Sortierung, Anheftung, Ergebnis und Token-Zählern und `settings` für Schlüssel-Wert-Paare wie `appToken`, `chatModel.global` oder `planStopLinie.<projektId>`.
+
+Alles rund um die Vorhaben liegt dagegen dateibasiert im Projektordner unter `plan/`, nicht in der Datenbank. `plan/vorhaben.json` hält die Liste, die Reihenfolge, die Priorität und die Arbeitspakete, dazu kommt je Vorhaben `plan/vorhaben/<id>.md` mit Beschreibung und Abnahmekriterien, und `plan/ideen.json` sammelt die Ideen. Eine SQL-Tabelle für Vorhaben gibt es nicht. Wer ein Feld an einem Vorhaben ergänzt, muss es deshalb an vier Stellen tun: im Typ in `server/plan.ts`, in der Whitelist von `loadPlan`, in `view()` und in den Typen von `web/src/PlanPanel.tsx`.
+
+Der Agentenlauf schreibt ebenfalls in Dateien: `plan/state.json` hält die Pakete, `plan/entwurf.json` den Planentwurf, `plan/agentlog.jsonl` und `plan/lauf/<id>.log` das Protokoll, `plan/rezepte/` die Kopien der benutzten Rezepte je Lauf. Die Notizen des Projekts stehen in `plan/gedaechtnis.md`, `plan/entscheidungen.md` und `plan/konzepte/`. Der eingespielte Stand steht in `stand.json`, die Sicherungen liegen in `.rueckfall/`. Der Zustand der Oberfläche (offene Reiter, Filter) lebt nur im Browser im localStorage.
+
+Kurz gesagt: Chats und Projekte in SQLite, Vorhaben und alles, was der Agentenlauf berührt, in JSON- und Markdown-Dateien unter `plan/`.
+## Einspielen aus dem Chat (Einspiel-Karte)
+
+Sagt jemand im Chat „spiel ein“, gibt der Assistent keine Shell-Anweisung aus, sondern schreibt in seine Antwort einen Block:
+
+```einspielen
+Ein bis drei Zeilen, was eingespielt wird.
+```
+
+Die Oberfläche ersetzt diesen Block durch eine Karte mit zwei Stufen. „Prüfen“ ruft `GET /api/projects/<id>/plan/einspielen/pruefen` und zeigt Zweig, letzten Commit und jeden Grund, der gegen ein Einspielen spricht: unsauberer Projektordner, anderer Zweig als `master` oder `main`, laufendes Vorhaben, laufendes Einspielen, fehlender Einspieler in der Installation. „Jetzt einspielen“ wird erst danach aktiv und ruft `POST /api/projects/<id>/plan/einspielen` mit `warten: 45` auf. Der Server startet daraufhin `tools/einspielen-spaeter.mjs`, damit der Neustart die laufende Antwort nicht mitten im Satz abreißt; ohne `warten` startet er `tools/einspielen.mjs` sofort, wie der Reiter „Einspielen“. Die Karte liest danach `.runtime/einspielen.json`, meldet Ergebnis und Grund und lädt die Seite nach dem Neustart selbst neu.
+
+Der Server prüft dieselben Bedingungen noch einmal, bevor er irgendetwas startet: Ein Einspielen ohne bestandene Vorabprüfung ist nicht möglich, auch nicht über einen direkten Aufruf des Endpunkts. Der Reiter „Einspielen“ bleibt der zweite Weg, mit Versionsverlauf und Rückfall auf einen gesicherten Stand.
