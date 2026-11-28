@@ -14,6 +14,26 @@ function git(cwd: string, args: string[]): Promise<string> {
   });
 }
 
+const KODE = /\.(tsx?|mjs|cjs|jsx?|py|go|rs|java|kt|kts|c|h|cc|cpp|hpp|cs|rb|php|sh|bash|lua|swift|dart|sql|css|scss|sass|less|html?|vue|svelte|json|jsonc|ya?ml|toml|ini|cfg|conf|md|txt)$/i;
+const RAUSCH = /(^|\/)(node_modules|vendor|_vendor|dist|build|out|target|coverage|\.venv|venv|__pycache__|\.next|\.cache|\.git|assets|sounds|images|img|icons?|fonts)(\/|$)/i;
+
+// Auswahl der versionierten Dateien für den Code-Kontext: das ganze Repository, nicht nur server, web/src und tools.
+// Klang-, Bild- und Paketordner bleiben draußen. Zuerst bekommt jedes oberste Verzeichnis einen Anteil, damit ein großer
+// Ordner die Übersicht nicht allein füllt; ist danach noch Platz, wird mit den restlichen Dateien aufgefüllt.
+export async function dateiAuswahl(repo: string, max: number): Promise<string[]> {
+  const roh = (await git(repo, ['ls-files', '-z', '--', '.', ...AUS])).split('\0').map((s) => s.trim()).filter(Boolean);
+  const dateien = roh.filter((f) => KODE.test(f) && !RAUSCH.test(f));
+  const jeOrdner = Math.max(4, Math.ceil(max / 6));
+  const zaehler = new Map<string, number>(); const aus: string[] = [];
+  for (const f of dateien) {
+    const oben = f.includes('/') ? f.slice(0, f.indexOf('/')) : '.';
+    const n = zaehler.get(oben) || 0; if (n >= jeOrdner) continue;
+    zaehler.set(oben, n + 1); aus.push(f);
+  }
+  if (aus.length < max) { const drin = new Set(aus); for (const f of dateien) { if (aus.length >= max) break; if (!drin.has(f)) aus.push(f); } }
+  return aus.slice(0, max);
+}
+
 // Begriffe aus einem Text, nach denen sich im Code suchen lässt: Dateinamen, Angeführtes, Punktnamen und CamelCase Bezeichner
 export function begriffe(text: string): { woerter: string[]; dateien: string[] } {
   const w = new Set<string>(); const f = new Set<string>();
@@ -108,13 +128,13 @@ function groessenRegeln(repo: string): string {
 // Planer: Auftrag, Dateiübersicht, Fundstellen zu den im Auftrag genannten Begriffen
 export async function fuerPlaner(repo: string, auftragText: string): Promise<string> {
   const { woerter, dateien } = begriffe(auftragText);
-  const tracked = (await git(repo, ['ls-files', '--', 'server', 'web/src', 'tools'])).split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 140);
+  const tracked = await dateiAuswahl(repo, 140);
   const teile: string[] = [];
   teile.push('VORAB ERMITTELTER KONTEXT (vom Programm gesammelt, ohne Modellaufruf). Er ersetzt die Erkundung, du brauchst keinen Verzeichnisbaum und keine Manifestdateien mehr. Erkunde nur, wenn hier etwas Wesentliches fehlt, und dann mit höchstens 3 Werkzeugaufrufen. Schreibe danach sofort plan/entwurf.json, validiere und gib das Ergebnis zurück. Das ganze Vorhaben soll mit höchstens 8 Werkzeugaufrufen erledigt sein.');
   const sk = steckbrief(repo); if (sk) teile.push('--- Datenhaltung (aus der Wegweiserdatei im Repository) ---\n' + sk);
   teile.push('--- Auftrag ---\n' + auftragText.trim().slice(0, 3500));
   if (tracked.length) teile.push('--- Dateien im Repository (Auswahl) ---\n' + tracked.join('\n'));
-  else teile.push('--- Dateien im Repository (Auswahl) ---\n(LEER: unter server, web/src und tools liegt keine versionierte Datei. Das Repository enthaelt keinen Code. Erfinde keine Dateien und keine Verzeichnisse. Nenne in jedem Paket die vorhandene Datei, die geaendert wird; gibt es keine, brich die Planung mit einer Rueckfrage ab, statt neue Dateien zu erfinden.)');
+  else teile.push('--- Dateien im Repository (Auswahl) ---\n(LEER: im Repository liegt keine versionierte Code- oder Textdatei. Erfinde keine Dateien und keine Verzeichnisse. Nenne in jedem Paket die vorhandene Datei, die geaendert wird; gibt es keine, brich die Planung mit einer Rueckfrage ab, statt neue Dateien zu erfinden.)');
   const gw = groessenRegeln(repo); if (gw) teile.push(gw);
   const tr = await treffer(repo, woerter, [], 2, 90); if (tr) teile.push('--- Fundstellen ---\n' + tr);
   for (const d of dateien) { if (fs.existsSync(path.join(repo, d))) { const g = await gliederung(repo, d); if (g) teile.push(g); } }
@@ -125,13 +145,13 @@ export async function fuerPlaner(repo: string, auftragText: string): Promise<str
 // deshalb bleibt der Vorspann knapp und sagt ausdrücklich, dass die Fundstellen ungeprüft sind (sie gehören in die Sondierung).
 export async function fuerEinschaetzer(repo: string, text: string): Promise<string> {
   const { woerter, dateien } = begriffe(text);
-  const tracked = (await git(repo, ['ls-files', '--', 'server', 'web/src', 'tools'])).split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 120);
+  const tracked = await dateiAuswahl(repo, 120);
   const teile: string[] = [];
   teile.push('CODE KONTEXT DES PROJEKTS (vom Programm gesammelt, ohne Modellaufruf). Er ist ungeprüft und dient nur der Sondierung. Nutze ihn, um Einstiegspunkte zu benennen und die Schichten ehrlich einzuschätzen; erfinde keine Dateien. Was hier nicht steht, kennzeichnest du als Vermutung.');
   if (tracked.length) teile.push('--- Dateien im Repository (Auswahl) ---\n' + tracked.join('\n'));
   const tr = await treffer(repo, woerter, [], 2, 60, 8); if (tr) teile.push('--- Fundstellen zu Begriffen der Beschreibung ---\n' + tr);
   for (const d of dateien) { if (fs.existsSync(path.join(repo, d))) { const g = await gliederung(repo, d, 30); if (g) teile.push(g); } }
-  if (teile.length === 1) teile.push('(Kein Code gefunden. Das Repository enthält unter server, web/src und tools keine versionierte Datei; schätze entsprechend vorsichtig ein.)');
+  if (teile.length === 1) teile.push('(Kein Code gefunden. Im Repository liegt keine versionierte Code- oder Textdatei; schätze entsprechend vorsichtig ein.)');
   return kopf(teile.join('\n\n')).slice(0, 7000);
 }
 
