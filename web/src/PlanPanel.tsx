@@ -11,6 +11,7 @@ import { mische, entferne, naechsteRunde, normiere } from './entwuerfe';
 import { ContextMenu, anchorOf, type MenuAt, type MenuEntry } from './ContextMenu';
 import { pushUndo } from './undo';
 import { Organisator } from './Organisator';
+import { HauptzweigUebernehmen } from './HauptzweigUebernehmen';
 import { PruefKarte } from './PruefKarte';
 import { Laufnotizen, type Laufnotiz } from './Laufnotizen';
 import { Vorhabenkarte, type KarteModus } from './Vorhabenkarte';
@@ -669,10 +670,8 @@ export function PlanPanel({ projectId, chatId, notify, onOpenChat, onOpenDash, o
   };
   const aenderungBeenden = async (id: string) => { setAeBusy(true); try { await api(base + '/items/' + id + '/vorschau', { method: 'DELETE', body: {} }); } catch (e: any) { notify(e.message); } setAeBusy(false); load(); };
   const umgesetzt = items.filter((i) => i.status === 'umgesetzt' && inScope(i));
-  // Vorgemerkt heisst: Zweig geprueft und fuer den Hauptzweig bestimmt; eingespielt heisst: steckt schon in der laufenden App.
-  // Direkt aus dem Chat gemeldete Vorhaben stehen wie jedes andere umgesetzte Vorhaben unter "Umgesetzt, wartet auf dich",
-  // solange sie nicht eingespielt sind. Erst das Einspielen bringt sie in die Liste "Eingespielt, noch nicht geprueft".
-  // Direktvorhaben aus Chats gelten als übernommen und gehen beim Einspielen mit; sie gehören deshalb in diese Liste.
+  // Vorgemerkt heisst: Zweig geprueft und fuer den Hauptzweig bestimmt; eingespielt heisst: steckt schon in der laufenden App. Direkt aus dem Chat gemeldete
+  // Vorhaben stehen wie jedes andere umgesetzte Vorhaben unter "Umgesetzt, wartet auf dich", solange sie nicht eingespielt sind. Sie gelten als übernommen und gehen mit.
   const vorgemerktItems = umgesetzt.filter((i) => !!i.uebernommen && !i.eingespielt);
   const eingespieltItems = umgesetzt.filter((i) => !!i.eingespielt);
   const offenUmgesetzt = umgesetzt.filter((i) => !i.eingespielt && (!i.uebernommen || !!i.direkt));
@@ -951,7 +950,7 @@ export function PlanPanel({ projectId, chatId, notify, onOpenChat, onOpenDash, o
           {vtBusy || !vt ? 'Prüfe, ob die vorgemerkten Zweige zusammenpassen …' : vt.ok ? '✓ Sie lassen sich in einem Zug in den Hauptzweig zusammenführen.' : vt.gruende.join(' ') + ' Nimm ein Vorhaben heraus oder arbeite den Hauptzweig im Zweig ein.'}
         </div>
       )}
-      {!sb && vorgemerktItems.length > 0 && <div style={css(small + 'font-size:11.5px;line-height:1.45')}>Eingespielt in die laufende App wird nur bei einem Entwicklungsstand der Weboberfläche.</div>}
+      {!sb && vorgemerktItems.length > 0 && <HauptzweigUebernehmen base={base} anzahl={vorgemerktItems.length} vt={vt} vtBusy={vtBusy} laeuft={!!lc} notify={notify} onDone={load} />}
     </div>
   );
   // Zweite Box: was schon in der laufenden App steckt und nur noch auf das Passt wartet
@@ -975,7 +974,7 @@ export function PlanPanel({ projectId, chatId, notify, onOpenChat, onOpenDash, o
         {offenUmgesetzt.length === 0 && <div style={css(small + 'font-size:12.5px;line-height:1.5')}>Nichts wartet auf deine Abnahme.</div>}
         {offenUmgesetzt.map((i) => (
           <div key={i.id} style={css('border:1px solid var(--bd);border-radius:9px;padding:5px 8px;background:var(--pan);display:flex;flex-direction:column;gap:2px')}>
-            <PruefKarte base={base} item={i} notify={notify} onDone={load} onRevision={() => openRevision(i.id)} onEinspielen={einspielen ? () => einspielen(false) : undefined} einspielGrund={einspielGrund} onMenu={(el) => setMenu({ ...anchorOf(el), entries: menuFor(i) })} />
+            <PruefKarte base={base} item={i} notify={notify} onDone={load} onRevision={() => openRevision(i.id)} onEinspielen={sb ? () => einspielen(false) : undefined} einspielGrund={einspielGrund} onMenu={(el) => setMenu({ ...anchorOf(el), entries: menuFor(i) })} />
             {sb && <ZweigZeile base={base} id={i.id} notify={notify} />}
           </div>
         ))}
@@ -1355,4 +1354,4 @@ function DraftCard({ d, k, onEdit, onDrop, onTake, onDiscuss, imVerbund, pakete,
     </div>
   );
 }
-
+

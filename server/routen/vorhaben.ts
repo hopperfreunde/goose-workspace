@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import * as plan from '../plan.ts';
 import * as fassungen from '../fassungen.ts';
-import { selbstView, einspielPruefung, vertraeglichkeit, einspielGeplant, setGeplant, sammleEinspielen, starteAusserhalb } from '../einspielen.ts';
+import { selbstView, einspielPruefung, vertraeglichkeit, einspielGeplant, setGeplant, sammleEinspielen, uebernehmeInHauptzweig, starteAusserhalb } from '../einspielen.ts';
 import * as gedaechtnis from '../gedaechtnis.ts';
 import * as ideen from '../ideen.ts';
 import { withWeg, wegOf } from '../laeufer/verlauf.ts';
@@ -188,6 +188,17 @@ export async function routenVorhaben(req: http.IncomingMessage, res: http.Server
         if (parts[4] === 'doppelt' && !parts[5] && m === 'GET') { return haupt.json(res, 200, { paare: aehnlich.paare(pl.items) }); }
         // Vertraeglichkeit der vorgemerkten Vorhaben: passen ihre Zweige zusammen konfliktfrei in den Hauptzweig?
         if (parts[4] === 'vertraeglich' && !parts[5] && m === 'GET') { return haupt.json(res, 200, await vertraeglichkeit(p.folder, pl)); }
+        // Zusammenfuehren ohne Einspielen: die vorgemerkten Zweige in den Hauptzweig, sonst nichts. Fuer ein Projekt,
+        // das nicht die Weboberflaeche selbst ist, ist das der letzte Schritt; danach warten die Vorhaben auf «Passt».
+        if (parts[4] === 'uebernehmen' && !parts[5] && m === 'POST') {
+          if (!plan.vorgemerkt(pl).length) throw haupt.httpError(409, 'Es ist nichts für den Hauptzweig vorgemerkt');
+          if (runner.view(p.id)?.cur) throw haupt.httpError(409, 'Es läuft noch ein Vorhaben. Halte es an oder warte, bis es fertig ist.');
+          const vt = await vertraeglichkeit(p.folder, pl);
+          if (!vt.ok) throw haupt.httpError(409, 'Die vorgemerkten Zweige passen nicht zusammen: ' + vt.gruende.join(' '));
+          const gemacht = await uebernehmeInHauptzweig(p.folder, pl);
+          const frisch = plan.loadPlan(p.folder); pl.items = frisch.items; pl.order = frisch.order; pl.next = frisch.next;
+          return out(200, { uebernommen: gemacht });
+        }
         if (parts[4] === 'einspielen' && !parts[5] && m === 'POST') {
           // Als Allererstes und ohne Wartepunkt davor: ein zweiter Klick im selben Augenblick scheitert hier.
           let letzteEnde: any = null; try { letzteEnde = JSON.parse(fs.readFileSync(path.join(haupt.ROOT, '.runtime', 'einspielen.json'), 'utf8').replace(/^\uFEFF/, '')); } catch { /* noch nie */ }

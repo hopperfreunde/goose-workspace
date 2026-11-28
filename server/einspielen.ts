@@ -72,13 +72,23 @@ export function konfliktDateien(out: string): string[] {
   for (const z of zeilen) { const s = z.trim(); if (!s) break; if (/^CONFLICT|^Auto-merging|^warning/i.test(s)) continue; raus.push(s); }
   return [...new Set(raus)];
 }
+// Der Zweig, aus dem ein vorgemerktes Vorhaben kommt: erst der im Vorhaben eingetragene Zweig (Direktvorhaben aus
+// Chats), dann vorhaben/<id> (Direktlauf) und agent/<id> (Lauf mit Planer und Pruefer). Gibt es keinen davon, bleibt
+// es beim erwarteten Namen; der Aufrufer erkennt daran, dass der Zweig fehlt.
+export async function zweigVonVorhaben(folder: string, it: { id: string; zweig?: string | null }) {
+  const erwartet = plan.zweigVon(it);
+  for (const br of [...new Set([erwartet, 'agent/' + it.id])]) {
+    try { await haupt.git(folder, ['rev-parse', '--verify', '--quiet', br]); return br; } catch { /* naechster Name */ }
+  }
+  return erwartet;
+}
 // Vertraeglichkeit der vorgemerkten Vorhaben: die Zweige werden nacheinander in einer Wegwerf-Kette zusammengefuehrt
 // (nur Objekte im Git-Speicher, nichts am Arbeitsordner). Bleibt einer haengen, stehen das Vorhaben und die Datei fest.
 export async function vertraeglichkeit(folder: string, pl: plan.Plan) {
   const ids = plan.vorgemerkt(pl);
   const eintraege: { id: string; nr: number; branch: string; da: boolean; dateien: string[] }[] = [];
   for (const id of ids) {
-    const br = plan.zweigVon(pl.items.find((x) => x.id === id) || { id }); let da = false; let dateien: string[] = [];
+    const br = await zweigVonVorhaben(folder, pl.items.find((x) => x.id === id) || { id }); let da = false; let dateien: string[] = [];
     try { await haupt.git(folder, ['rev-parse', '--verify', '--quiet', br]); da = true; } catch { /* Zweig gibt es nicht mehr */ }
     if (da) { try { dateien = (await haupt.git(folder, ['diff', '--name-only', 'HEAD...' + br])).split(/\r?\n/).filter(Boolean); } catch { /* */ } }
     eintraege.push({ id, nr: Number(id.slice(2)), branch: br, da, dateien });
@@ -107,7 +117,7 @@ export async function vertraeglichkeit(folder: string, pl: plan.Plan) {
 }
 // Die vorgemerkten Zweige in den Hauptzweig zusammenfuehren und als eingespielt vermerken. Laeuft vor dem Einspieler,
 // damit ein Konflikt noch hier auffaellt und die Dateien gar nicht erst in die laufende App wandern.
-export async function sammleEinspielen(folder: string, pl: plan.Plan) {
+export async function sammleEinspielen(folder: string, pl: plan.Plan, text = 'In die laufende App eingespielt', herkunft = 'Einspielen') {
   const ids = plan.vorgemerkt(pl);
   if (!ids.length) return [] as string[];
   const dirty = (await haupt.git(folder, ['status', '--porcelain', '--untracked-files=no', '--', '.', ':(exclude)plan'])).trim();
@@ -116,11 +126,18 @@ export async function sammleEinspielen(folder: string, pl: plan.Plan) {
   const ident = ['-c', 'user.name=Goose WebUI', '-c', 'user.email=goose-webui@localhost'];
   const gemacht: string[] = [];
   for (const id of ids) {
-    const br = plan.zweigVon(pl.items.find((x) => x.id === id) || { id }); const eigen = br.startsWith('vorhaben/');
+    const it = pl.items.find((x) => x.id === id); const br = await zweigVonVorhaben(folder, it || { id }); const eigen = br.startsWith('vorhaben/');
     let da = false; try { await haupt.git(folder, ['rev-parse', '--verify', '--quiet', br]); da = true; } catch { /* nur vorgemerkt, kein eigener Zweig */ }
     const ahead = da ? Number((await haupt.git(folder, ['rev-list', '--count', kopf + '..' + br])).trim()) || 0 : 0;
+    // Kein Zweig und der genannte Commit steckt nicht im Hauptzweig: der Code liegt woanders. Lieber melden als
+    // das Vorhaben faelschlich als uebernommen vermerken.
+    const commit = it?.commit || '';
+    if (!da && commit) {
+      let drin = false; try { await haupt.git(folder, ['merge-base', '--is-ancestor', commit, kopf], 30000); drin = true; } catch { /* nicht enthalten */ }
+      if (!drin) throw haupt.httpError(409, 'Nr. ' + id.slice(2) + ' hat keinen Zweig (' + br + ' fehlt) und sein Commit ' + String(commit).slice(0, 7) + ' steckt nicht im Hauptzweig. Bitte den Zweig am Vorhaben eintragen oder den Code von Hand zusammenführen.');
+    }
     if (ahead) {
-      try { await haupt.git(folder, [...ident, 'merge', '--no-ff', '-m', 'Merge ' + br + ' (Goose Weboberfläche)', br], 180000); }
+      try { await haupt.git(folder, [...ident, 'merge', '--no-ff', '-m', 'Merge ' + br + ' (' + herkunft + ', Goose Weboberfläche)', br], 180000); }
       catch (e: any) {
         try { await haupt.git(folder, ['merge', '--abort']); } catch { /* */ }
         throw haupt.httpError(409, 'Nr. ' + id.slice(2) + ' ließ sich nicht in den Hauptzweig übernehmen: ' + String(e.message).slice(0, 300));
@@ -132,9 +149,18 @@ export async function sammleEinspielen(folder: string, pl: plan.Plan) {
     }
     gemacht.push(id);
   }
-  plan.alsEingespielt(pl, gemacht); plan.savePlan(folder, pl);
-  if (gemacht.length) await projektstand.setzen(haupt.git, folder, gemacht, 'Einspielen');
+  plan.alsEingespielt(pl, gemacht, text); plan.savePlan(folder, pl);
+  if (gemacht.length) await projektstand.setzen(haupt.git, folder, gemacht, herkunft);
   return gemacht;
+}
+// Vorgemerkte Vorhaben in den Hauptzweig zusammenfuehren, ohne in eine laufende App einzuspielen. Fuer ein Projekt,
+// das nicht die Weboberflaeche selbst ist, ist das der letzte Schritt: die Zweige kommen in den Hauptzweig, die
+// Vorhaben wandern in die Abnahme «Eingespielt, noch nicht geprüft» und warten dort auf das «Passt» des Nutzers.
+// Ein Konflikt faellt vorher auf, damit nichts halb zusammengefuehrt wird.
+export async function uebernehmeInHauptzweig(folder: string, pl: plan.Plan) {
+  const kopf = (await haupt.git(folder, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim();
+  if (!kopf || kopf === 'HEAD') throw haupt.httpError(409, 'Der Projektordner steht auf keinem Zweig. Bitte einen Zweig auschecken, meist master.');
+  return sammleEinspielen(folder, pl, 'In den Hauptzweig übernommen', 'Übernahme');
 }
 // Einen Prozess ausserhalb des eigenen Prozessbaums starten. Der Neustart des Servers beendet sonst alles,
 // was von ihm abstammt, also auch den Einspieler selbst. Ueber WMI haengt der Prozess am WMI-Anbieter und

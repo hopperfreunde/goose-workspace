@@ -445,9 +445,9 @@ export const vorgemerkt = (p: Plan) => p.items.filter((i) => !i.gruppe && i.stat
 // Alle Vorhaben, die eingespielt sind und auf das «Passt» des Nutzers warten
 export const eingespielte = (p: Plan) => p.items.filter((i) => !i.gruppe && i.status === 'umgesetzt' && !!i.eingespielt).map((i) => i.id);
 // Nach dem Einspielen bleibt ein Vorhaben umgesetzt, bis der Nutzer «Passt» sagt; erst dann ist es fertig.
-export function alsEingespielt(p: Plan, ids: string[]) {
+export function alsEingespielt(p: Plan, ids: string[], text = 'In die laufende App eingespielt') {
   const t = now(); let n = 0;
-  for (const id of ids) { const it = p.items.find((x) => x.id === id); if (!it || it.gruppe) continue; it.uebernommen = true; it.eingespielt = t; it.geaendert = t; addTalk(it, 'du', 'In die laufende App eingespielt'); n++; }
+  for (const id of ids) { const it = p.items.find((x) => x.id === id); if (!it || it.gruppe) continue; it.uebernommen = true; it.eingespielt = t; it.geaendert = t; addTalk(it, 'du', text); n++; }
   return n;
 }
 // Ein Teil loest sich aus seinem Verbund und steht danach als eigenes Vorhaben in der Liste. Bleibt nur ein Teil uebrig,
