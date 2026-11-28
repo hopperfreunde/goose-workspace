@@ -1,6 +1,7 @@
-/* Wiederverwendbares Diktat fuer die Oberflaeche: Aufnahme im Browser, Umwandlung in WAV 16 kHz,
-   Abschrift ueber den Server. Der Hauptchat (workspace.ts) nutzt denselben Endpunkt; dieses Modul
-   kapselt ihn fuer weitere Stellen, ohne den Hauptchat anzufassen. */
+/* Bausteine des Diktats: Aufnahme als Blob in WAV 16 kHz wandeln und an den Server schicken.
+   Aufgenommen wird in diktatStueckel.ts (Stuecke ohne Zeitgrenze), angezeigt in Diktat.tsx.
+   Der frueher hier stehende Weg mit einer einzigen Aufnahme und einer Grenze von zwei Minuten
+   ist in docs/diktat.md vollstaendig dokumentiert und kann von dort zurueckgeholt werden. */
 
 import { toWav16k, b64 } from './workspaceKlein.ts';
 
@@ -44,51 +45,4 @@ export async function diktatSenden(audio: string, mimeType = 'audio/wav', senden
 export async function diktatAusBlob(blob: Blob, opts: { wandeln?: Wandeln; senden?: Sender } = {}): Promise<Diktat> {
   const wav = await (opts.wandeln || toWav16k)(blob);
   return diktatSenden(b64(wav), 'audio/wav', opts.senden || serverSender);
-}
-
-export type AufnahmeOptionen = { wandeln?: Wandeln; senden?: Sender; maxMs?: number };
-
-// Eine laufende Aufnahme. fertig loest sich mit der Abschrift, stop beendet und liefert sie,
-// abbrechen verwirft die Aufnahme und laesst fertig mit einem Fehler enden.
-export type Aufnahme = {
-  stream: MediaStream;
-  fertig: Promise<Diktat>;
-  stop: () => Promise<Diktat>;
-  abbrechen: () => void;
-};
-
-// Aufnahme starten. Der Mikrofonzugriff wird hier erbeten, damit der Aufrufer nur noch stop oder abbrechen braucht.
-export async function aufnahmeStarten(opts: AufnahmeOptionen = {}): Promise<Aufnahme> {
-  if (!navigator.mediaDevices || !window.MediaRecorder) throw new Error('Dieser Browser kann nicht aufnehmen');
-  let stream: MediaStream;
-  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
-  catch { throw new Error('Kein Zugriff auf das Mikrofon. Bitte in der Adressleiste erlauben.'); }
-
-  const chunks: Blob[] = [];
-  const mr = new MediaRecorder(stream);
-  let verworfen = false;
-
-  const fertig = new Promise<Diktat>((erfuellen, ablehnen) => {
-    mr.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
-    mr.onstop = async () => {
-      stream.getTracks().forEach((t) => t.stop());
-      if (verworfen) return ablehnen(new Error('Aufnahme abgebrochen'));
-      try {
-        if (!chunks.length) throw new Error('Es wurde nichts aufgenommen');
-        erfuellen(await diktatAusBlob(new Blob(chunks, { type: mr.mimeType || 'audio/webm' }), opts));
-      } catch (e) { ablehnen(e); }
-    };
-  });
-
-  // Nach der Hoechstdauer von selbst beenden, damit niemand eine offene Aufnahme stehen laesst.
-  const uhr = setTimeout(() => { if (mr.state === 'recording') mr.stop(); }, opts.maxMs ?? 120000);
-  fertig.then(() => clearTimeout(uhr), () => clearTimeout(uhr));
-
-  mr.start();
-  return {
-    stream,
-    fertig,
-    stop: () => { if (mr.state !== 'inactive') mr.stop(); return fertig; },
-    abbrechen: () => { verworfen = true; if (mr.state !== 'inactive') mr.stop(); }
-  };
 }

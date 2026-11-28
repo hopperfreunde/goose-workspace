@@ -5,7 +5,8 @@ import { Component } from './proto';
 import { api, subscribe } from './api';
 import { buildTranscript, kleineLogs } from './transcriptModel';
 import { Transcript, kindOf } from './Transcript';
-import { DiktatLeiste, micLevels } from './Diktat';
+import { DiktatLeiste } from './Diktat';
+import { diktatStarten } from './workspaceDiktat';
 import { Dock, FertigBlock, KontextBalken, parseFragen } from './Dock';
 import { Dialogs } from './Dialogs';
 import { Pages } from './Pages';
@@ -19,7 +20,7 @@ import { Slices, DashReiter } from './Slices';
 import { pushUndo, setUndoNotify } from './undo';
 import { Warteschlange } from './warteschlange';
 import { lesen as uiLesen, merken as uiMerken } from './uiState';
-import { toWav16k, b64, ST, PRI, LBL, dot, dotT, standText, fmt, mmss, EMPTY_LIVE, RAIL, railReihenfolge, railSeiten, workVerb, workPulse, MODE, lsDenken, lsDenkenSet, denken, lsRev, lsRevSet, slug, verlaufAnchors } from './workspaceKlein';
+import { ST, PRI, LBL, dot, dotT, standText, fmt, mmss, EMPTY_LIVE, RAIL, railReihenfolge, railSeiten, workVerb, workPulse, MODE, lsDenken, lsDenkenSet, denken, lsRev, lsRevSet, slug, verlaufAnchors } from './workspaceKlein';
 import { werteVon } from './workspaceWerte';
 
 
@@ -237,47 +238,28 @@ export class Workspace extends Component {
     finally { this._creatingProject = false; }
   }
 
-  // Diktat: Aufnahme im Browser, Abschrift lokal über Goose (Whisper), Text landet im Eingabefeld zum Prüfen.
+  // Diktat: Aufnahme im Browser, in Stücken abgeschrieben, der Text landet fortlaufend im Eingabefeld.
+  // Es gibt keine Zeitgrenze mehr; die Aufnahme wird im Hintergrund alle 30 Sekunden abgeschrieben.
   async toggleRecording() {
     if (this._rec) { this._rec.stop(); return; }
     if (this.state.transcribing) return;
     const c = this.data.chats[this.data.current]; if (!c) return;
-    if (!navigator.mediaDevices || !window.MediaRecorder) { this.notify('Dieser Browser kann nicht aufnehmen'); return; }
-    let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { this.notify('Kein Zugriff auf das Mikrofon. Bitte in der Adressleiste erlauben.'); return; }
-    const chatId = c.id; const chunks = []; const mr = new MediaRecorder(stream); let timer = 0;
-    // Pegel für die Wellenlinie: Lautstärke (Effektivwert) alle 50 ms, ohne React Zustand
-    let actx: any = null; let lvTimer = 0;
+    const chatId = c.id; this._txCancel = false;
     try {
-      actx = new ((window as any).AudioContext || (window as any).webkitAudioContext)(); const an = actx.createAnalyser(); an.fftSize = 1024; actx.createMediaStreamSource(stream).connect(an);
-      const lv = new Float32Array(an.fftSize);
-      lvTimer = window.setInterval(() => { an.getFloatTimeDomainData(lv); let q = 0; for (let i = 0; i < lv.length; i++) q += lv[i] * lv[i]; micLevels.cb?.(Math.sqrt(q / lv.length)); }, 50);
-    } catch { /* Aufnahme geht auch ohne Pegelanzeige */ }
-    this._txCancel = false;
-    mr.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
-    mr.onstop = async () => {
-      clearTimeout(timer); clearInterval(lvTimer); try { actx && actx.close(); } catch { /* */ } stream.getTracks().forEach((t) => t.stop()); this._rec = null;
-      if (this._recCancel) { this._recCancel = false; this.setState({ rec: false }); return; }
-      this.setState({ rec: false, transcribing: true });
-      try {
-        if (!chunks.length) throw new Error('Es wurde nichts aufgenommen');
-        const wav = await toWav16k(new Blob(chunks, { type: mr.mimeType || 'audio/webm' }));
-        const r = await api('/api/dictation/transcribe', { body: { audio: b64(wav), mimeType: 'audio/wav' } });
-        if (this._txCancel) { this._txCancel = false; return; }
-        const t = String(r.text || '').trim();
-        if (!t) this.notify('Es wurde keine Sprache erkannt');
-        else { const cur = this.getDraft(chatId) || ''; this.setDraft(chatId, cur ? cur.replace(/\s+$/, '') + ' ' + t : t); }
-      } catch (e) { this.notify(e.message || 'Die Abschrift ist fehlgeschlagen'); }
-      finally { this.setState({ transcribing: false }); }
-    };
-    this._rec = mr; mr.start();
-    timer = setTimeout(() => { if (mr.state === 'recording') { this.notify('Aufnahme nach zwei Minuten beendet'); mr.stop(); } }, 120000);
-    this.setState({ rec: true, recStart: Date.now() });
+      this._rec = await diktatStarten({
+        entwerfen: () => this.getDraft(chatId) || '',
+        setzen: (t) => { if (!this._txCancel) this.setDraft(chatId, t); },
+        notify: (t) => this.notify(t),
+        zustand: (z) => this.setState(z),
+        beiEnde: () => { this._rec = null; }
+      });
+    } catch (e) { this.notify(e.message || 'Diktieren konnte nicht gestartet werden'); }
   }
 
   // Abbrechen: eine laufende Aufnahme wird verworfen, eine laufende Abschrift wird ignoriert
   cancelRecording() {
-    if (this._rec) { this._recCancel = true; this._rec.stop(); }
-    else if (this.state.transcribing) { this._txCancel = true; this.setState({ transcribing: false }); }
+    if (!this._rec) { if (this.state.transcribing) { this._txCancel = true; this.setState({ transcribing: false }); } return; }
+    this._txCancel = true; this._rec.abbrechen(); this._rec = null; this.setState({ rec: false, transcribing: false });
   }
 
   // Anhänge je Chat (nur im Speicher): Bilder aus der Zwischenablage oder per Büroklammer, Textdateien ebenso

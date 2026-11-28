@@ -6,7 +6,7 @@ import { api } from './api';
 import { css } from './css';
 import { btn, btnOn, field, ghost, small } from './vorhabenDaten';
 import { DiktatLeiste, micLevels } from './Diktat';
-import { aufnahmeStarten, type Aufnahme } from './diktatAufnahme';
+import { stueckelStarten, anhaengen, type Stueckel } from './diktatStueckel';
 
 // Erste nicht leere Zeile, fuer die gekuerzte Anzeige
 export const ersteZeile = (t: string) => (t.split(/\r?\n/).find((x) => x.trim()) || '').trim();
@@ -44,10 +44,10 @@ export function UngesendetBanner({ text }: { text: string }) {
 // Mehrzeilige Eingabe, die mit dem Text wächst (bis etwa 40 Prozent der Fensterhöhe) und sich von Hand vergrößern lässt
 export function AutoText({ id, value, onChange, onSubmit, disabled, placeholder }: { id: string; value: string; onChange: (v: string) => void; onSubmit: () => void; disabled: boolean; placeholder: string }) {
   const ref = useRef<HTMLTextAreaElement>(null); const manual = useRef(false);
-  // Diktat: Aufnahme im Browser, Abschrift über den Server (diktatAufnahme.ts). Der aufgeräumte Text
-  // läuft über denselben onChange-Weg wie getippter Text; Fehler stehen sichtbar unter dem Feld.
+  // Diktat: Aufnahme im Browser, stückweise Abschrift über den Server (diktatStueckel.ts), ohne Zeitgrenze.
+  // Jedes Stück läuft über denselben onChange-Weg wie getippter Text; Fehler stehen sichtbar unter dem Feld.
   const valRef = useRef(value); valRef.current = value;
-  const recRef = useRef<Aufnahme | null>(null);
+  const recRef = useRef<Stueckel | null>(null);
   const pegelRef = useRef<{ actx: any; timer: number } | null>(null);
   const uhrRef = useRef(0);
   const [auf, setAuf] = useState(false); const [ms, setMs] = useState(0);
@@ -63,7 +63,11 @@ export function AutoText({ id, value, onChange, onSubmit, disabled, placeholder 
     if (schreibt) return;
     setDErr('');
     try {
-      const a = await aufnahmeStarten();
+      const a = await stueckelStarten({
+        // Jedes erkannte Stück sofort anhängen, damit man beim Sprechen mitliest
+        beiText: (t) => onChange(anhaengen(valRef.current, t)),
+        beiFehler: (e) => setDErr(e.message || 'Ein Stück des Diktats ist fehlgeschlagen.')
+      });
       recRef.current = a; setAuf(true); setMs(0);
       a.fertig.catch(() => { /* der Fehler kommt über beenden() beim Aufrufer an */ });
       // Pegel für die Wellenlinie: Lautstärke (Effektivwert) alle 50 ms, ohne React Zustand
@@ -82,10 +86,9 @@ export function AutoText({ id, value, onChange, onSubmit, disabled, placeholder 
     const a = recRef.current; if (!a) return;
     recRef.current = null; setAuf(false); pegelStoppen(); setSchreibt(true);
     try {
-      const r = await a.stop();
-      const t = r.text.trim();
-      if (!t) setDErr('Es wurde keine Sprache erkannt. Bitte noch einmal sprechen.');
-      else { const cur = valRef.current; onChange(cur && !/\s$/.test(cur) ? cur + ' ' + t : cur + t); }
+      a.stop();
+      const r = await a.fertig;
+      if (!r.stuecke && !r.fehler) setDErr('Es wurde keine Sprache erkannt. Bitte noch einmal sprechen.');
     } catch (e: any) { setDErr(e?.message || 'Die Abschrift ist fehlgeschlagen.'); }
     finally { setSchreibt(false); }
   };

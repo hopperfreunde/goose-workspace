@@ -67,17 +67,21 @@ await ta('Scheitert die Umwandlung, wird nichts gesendet', async () => {
   assert.equal(m.rufe.length, 0);
 });
 
-// --- Regression: derselbe Endpunkt wie im Hauptchat, und der Hauptchat bleibt unveraendert ---
+// --- Regression: derselbe Endpunkt wie im Hauptchat, und die alte Zeitgrenze bleibt verschwunden ---
 t('Der Endpunkt ist derselbe, den der Hauptchat benutzt', () => {
   assert.equal(DIKTAT_PFAD, '/api/dictation/transcribe');
   const ws = readFileSync(new URL('../web/src/workspace.ts', import.meta.url), 'utf8');
-  assert.ok(ws.includes("api('/api/dictation/transcribe'"), 'workspace.ts ruft denselben Pfad');
-  assert.ok(ws.includes('toWav16k('), 'workspace.ts wandelt weiterhin selbst in WAV');
+  assert.ok(ws.includes("from './workspaceDiktat'"), 'workspace.ts nimmt ueber workspaceDiktat.ts auf');
+  const st = readFileSync(new URL('../web/src/diktatStueckel.ts', import.meta.url), 'utf8');
+  assert.ok(st.includes('DIKTAT_PFAD') || st.includes('diktatAusBlob'), 'das stueckweise Diktat nutzt diktatAufnahme.ts');
 });
 
-t('Der Hauptchat importiert das neue Modul nicht (sein Diktat bleibt unveraendert)', () => {
-  const ws = readFileSync(new URL('../web/src/workspace.ts', import.meta.url), 'utf8');
-  assert.ok(!ws.includes('diktatAufnahme'), 'keine Kopplung an das neue Modul');
+t('Die Grenze von zwei Minuten ist aus dem Diktat verschwunden', () => {
+  for (const datei of ['../web/src/workspace.ts', '../web/src/workspaceDiktat.ts', '../web/src/diktatStueckel.ts', '../web/src/diktatAufnahme.ts', '../web/src/planTeile.tsx']) {
+    const s = readFileSync(new URL(datei, import.meta.url), 'utf8');
+    assert.ok(!s.includes('120000'), datei + ' hat keine Zwei-Minuten-Grenze mehr');
+    assert.ok(!s.includes('Aufnahme nach zwei Minuten'), datei + ' meldet die alte Grenze nicht mehr');
+  }
 });
 
 console.log(fails ? '\n' + fails + ' Test(s) fehlgeschlagen' : '\nAlle Tests bestanden');
