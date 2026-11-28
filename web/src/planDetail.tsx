@@ -13,7 +13,7 @@ import { ZweigBox } from './planTeile';
 export type Act = (p: string, m: string, b?: unknown, ok?: string) => Promise<any>;
 
 export function Detail({ item, group, blockedBy, autoSplit, fixes, base, act, notify, onBack, onMenu, onOpen, onRevision }: {
-  item: Item; group: Group | null; blockedBy: string | null; autoSplit: boolean; fixes: Item[]; base: string; act: Act; notify: (m: string) => void; onBack: () => void; onMenu: (el: HTMLElement) => void; onOpen: (id: string) => void; onRevision: () => void;
+  item: Item; group: Group | null; blockedBy: string | null; autoSplit: boolean; fixes: Item[]; base: string; act: Act; notify: (m: string) => void; onBack: () => void; onMenu: (el: HTMLElement) => void; onOpen: (id: string) => void; onRevision: (vorschlag?: string) => void;
 }) {
   const [splitting, setSplitting] = useState(autoSplit);
   useEffect(() => { if (autoSplit) setSplitting(true); }, [autoSplit]); const [split, setSplit] = useState('');
@@ -34,7 +34,7 @@ export function Detail({ item, group, blockedBy, autoSplit, fixes, base, act, no
           <div>Umgesetzt: Der Prüfer hat die Abnahmekriterien bestätigt. Es hält nichts auf, die Arbeit geht weiter. Mit dem Vormerken und Einspielen wird es still fertig.</div>
           <div style={css('display:flex;gap:6px;flex-wrap:wrap')}>
             <button onClick={() => patch({ status: 'fertig' }, 'Nr. ' + nrOf(item.id) + ' ist fertig')} style={css(btnOn)}>Passt</button>
-            <button onClick={onRevision} title="Öffnet die Revision: neue Einschätzung oder Unzufriedenheit erklären, dann kommt das Vorhaben zurück in die Vorhabenliste" style={css(btn + 'color:var(--warn)')}>Revision</button>
+            <button onClick={() => onRevision()} title="Öffnet die Revision: neue Einschätzung oder Unzufriedenheit erklären, dann kommt das Vorhaben zurück in die Vorhabenliste" style={css(btn + 'color:var(--warn)')}>Revision</button>
             <span style={css(small + 'align-self:center')}>Unzufrieden? Dann Revision.</span>
             {item.autopruefung?.laeuft && <span style={css(small + 'align-self:center;color:var(--acc)')}>Automatische Prüfung läuft …</span>}
           </div>

@@ -12,6 +12,7 @@ import * as profile from '../profile.ts';
 import * as kriterien from '../kriterien.ts';
 import * as pruefkarte from '../pruefkarte.ts';
 import * as groesse from '../groesse.ts';
+import * as selbstpruefung from '../selbstpruefung.ts';
 import type { Haupt } from '../main.ts';
 
 let haupt: Haupt;
@@ -38,7 +39,7 @@ export async function verify(p: { folder: string }, c: RunCur, st: any, dir?: st
   }
   if (nurMaschine) { karteMerken(p.folder, c.itemId, pruefkarte.ohnePruefer(kriterien.lesen(plan.readDoc(p.folder, c.itemId)).map((k) => k.text), 'PASS')); return { urteil: 'PASS', text: (maschine || 'Keine maschinelle Prüfung möglich. ') + 'Die Abnahmekriterien prüfst du selbst im Zweig.', info: { mitPruefer: false, kriterien: [], maschine: mr, hinweis: groessenHinweis || undefined } }; }
   vorPruefer?.();
-  const v = await verifyKriterien(p, c, st);
+  const v = await verifyKriterien(p, c, st, wdir);
   karteMerken(p.folder, c.itemId, pruefkarte.ausBericht({ urteil: v.urteil, info: { mitPruefer: true, abgeschnitten: v.abgeschnitten, kriterien: v.kriterien } }));
   return { urteil: v.urteil, text: maschine + v.text, info: { mitPruefer: true, kriterien: v.kriterien, maschine: mr, abgeschnitten: v.abgeschnitten, hinweis: [v.hinweis, groessenHinweis].filter(Boolean).join(' ') || undefined } };
 }
@@ -46,7 +47,7 @@ export async function verify(p: { folder: string }, c: RunCur, st: any, dir?: st
 function karteMerken(folder: string, id: string, karte: pruefkarte.Pruefkarte) {
   try { const pl = plan.loadPlan(folder); pruefkarte.setzen(pl, id, karte); plan.savePlan(folder, pl); } catch { /* Karte verloren, Lauf läuft weiter */ }
 }
-export async function verifyKriterien(p: { folder: string }, c: RunCur, st: any): Promise<{ urteil: 'PASS' | 'FAIL'; text: string; kriterien: bericht.Kriterium[]; hinweis?: string; abgeschnitten?: boolean }> {
+export async function verifyKriterien(p: { folder: string }, c: RunCur, st: any, wdir = ''): Promise<{ urteil: 'PASS' | 'FAIL'; text: string; kriterien: bericht.Kriterium[]; hinweis?: string; abgeschnitten?: boolean }> {
   const doc = plan.readDoc(p.folder, c.itemId);
   // Gemeinsamer Leser (server/kriterien.ts): dieselben Kriterien wie Zähler und Haken, je mit Kennung K1 …
   const liste = kriterien.lesen(doc); const crit = kriterien.alsPrueferListe(liste);
@@ -56,8 +57,8 @@ export async function verifyKriterien(p: { folder: string }, c: RunCur, st: any)
   if (!diff) return { urteil: 'PASS', text: 'kein Diff verfügbar, nur die Abnahmekommandos zählten', kriterien: [], hinweis: 'Der Prüfer hatte keine Änderungen zum Vergleichen.' };
   const cx = await haupt.plannerContext(); const planRole = haupt.db.getSetting('planRole') || 'rolle-planer';
   const msgs = [
-    { role: 'system', content: 'Du bist Prüfer. Du bekommst Abnahmekriterien und den Diff einer Umsetzung. Prüfe jedes Kriterium nur anhand des Diffs. Antworte ausschließlich mit JSON: {"kriterien":[{"id":"K1","kriterium":"...","erfuellt":true oder false,"grund":"ein kurzer Satz","beleg":"diff, browser, maschine oder keiner","fundstelle":"Datei und Stelle"}],"urteil":"PASS" oder "FAIL"}. Genau ein Eintrag je Kennung, id ist die Kennung vor dem Doppelpunkt. FAIL, sobald ein Kriterium nicht erfüllt ist. Die Belegart sagst du ehrlich: «diff», wenn du es nur im Diff gelesen hast, «browser», wenn das Kriterium nur an der Oberfläche prüfbar ist, «keiner», wenn der Diff es nicht hergibt.' },
-    { role: 'user', content: 'Abnahmekriterien:\n' + crit.slice(0, 4000) + '\n\n' + (diff.length > 40000 ? 'Der Diff ist gekürzt, die nicht gezeigten Teile kennst du nicht.\\n' : '') + 'Diff:\n' + diff.slice(0, 40000) },
+    { role: 'system', content: 'Du bist Prüfer. Du bekommst Abnahmekriterien und den Diff einer Umsetzung. Deine Aufgabe ist festzustellen, ob jedes Kriterium in Wirklichkeit erfüllt ist, nicht ob der Code danach aussieht. Lies den Diff. Wo ein Kriterium nur durch Ausprobieren zu erkennen ist (Sprachbefehl, Oberfläche, Durchstich, Serververhalten), prüfst du es selbst: gib im Feld «pruefungen» je Kriterium einen Befehl an, der im Arbeitsordner der Umsetzung wirklich ausgeführt wird (Shell, 90 Sekunden je Befehl, die Ausgabe liest nur der Server). Nenne dazu «erwartet» (Text, der in der Ausgabe vorkommen muss) oder «nicht» (Text, der nicht vorkommen darf). Halte die Befehle klein und lesend, ändere keine Dateien, starte nichts Dauerhaftes. Belege ehrlich: «maschine» nur, wenn ein Test, eine Typprüfung oder dein Befehl das Kriterium belegt; «diff», wenn du es nur gelesen hast; «keiner», wenn der Diff es nicht hergibt. Antworte ausschließlich mit JSON: {"kriterien":[{"id":"K1","kriterium":"...","erfuellt":true oder false,"grund":"ein kurzer Satz","beleg":"maschine, diff oder keiner","fundstelle":"Datei und Stelle"}],"pruefungen":[{"id":"K1","befehl":"...","erwartet":"...","nicht":"..."}],"urteil":"PASS" oder "FAIL"}. Genau ein Eintrag je Kennung, id ist die Kennung vor dem Doppelpunkt. FAIL, sobald ein Kriterium nicht erfüllt ist. Prüfe lieber wirklich, als es zu vermuten: ein bestandener Befehl ist ein Beleg, eine Codezeile nur eine Vermutung. Kannst du ein Kriterium ohne eigenen Befehl nicht wirklich nachweisen, dann sag das im Feld «grund» und setze «beleg» auf «diff», nicht auf «maschine».' },
+    { role: 'user', content: (wdir ? 'Der Arbeitsordner der Umsetzung ist ' + wdir + '. Dort laufen deine Befehle.\n\n' : '') + 'Abnahmekriterien:\n' + crit.slice(0, 4000) + '\n\n' + (diff.length > 40000 ? 'Der Diff ist gekürzt, die nicht gezeigten Teile kennst du nicht.\\n' : '') + 'Diff:\n' + diff.slice(0, 40000) },
   ];
   // Erst die Prüferrolle, bei leerer oder fehlerhafter Antwort die Planerrolle (manche Denkmodelle liefern den Text nicht im content)
   let reply = '';
@@ -65,8 +66,21 @@ export async function verifyKriterien(p: { folder: string }, c: RunCur, st: any)
     try { reply = await haupt.plannerChat(cx.key, role, msgs); planner.extractJson(reply); break; } catch (e) { reply = ''; if (role === planRole) throw e; }
   }
   const j = planner.extractJson(reply); const roh: any[] = Array.isArray(j?.kriterien) ? j.kriterien : [];
+  // Selbstprüfung: die vom Prüfer genannten Befehle laufen wirklich im Arbeitsordner. Ihr Ergebnis schlägt das Lesen des Diffs,
+  // denn ein bestandener oder fehlgeschlagener Versuch ist ein Beleg, eine Zeile Code nur eine Vermutung.
+  const auftraege = wdir ? selbstpruefung.lesen((j as any)?.pruefungen) : [];
+  const versuche = auftraege.length ? await selbstpruefung.laufen(wdir, auftraege) : [];
+  const versuch = new Map(versuche.map((e) => [e.k, e]));
   // Je Kriterium der Beschreibung genau ein Eintrag: Zuordnung über die Kennung, sonst über die Reihenfolge; fehlt eines, bleibt es offen
-  const ks: any[] = liste.map((k, i) => { const r = roh.find((x) => String(x?.id || '').toUpperCase() === k.id || new RegExp('^' + k.id + '\\b').test(String(x?.kriterium || ''))) ?? (roh.every((x) => !x?.id) ? roh[i] : undefined); return { k: k.id, kriterium: k.id + ' ' + k.text, erfuellt: r?.erfuellt, grund: r ? r.grund : 'vom Prüfer nicht beantwortet', beleg: r?.beleg, fundstelle: r?.fundstelle }; });
+  const ks: any[] = liste.map((k, i) => {
+    const r = roh.find((x) => String(x?.id || '').toUpperCase() === k.id || new RegExp('^' + k.id + '\\b').test(String(x?.kriterium || ''))) ?? (roh.every((x) => !x?.id) ? roh[i] : undefined);
+    const se = versuch.get(k.id);
+    // Nur ein gelaufener Versuch ist ein Beleg. Konnte der Befehl selbst nicht laufen, gilt weiter das Urteil aus dem Diff.
+    if (se && !se.unbrauchbar) return { k: k.id, kriterium: k.id + ' ' + k.text, erfuellt: se.ok, grund: (se.ok ? 'Selbst geprüft, bestanden: ' : 'Selbst geprüft, fehlgeschlagen: ') + se.befehl + ' → ' + se.auszug, beleg: 'maschine', fundstelle: 'Selbstprüfung, ' + Math.max(1, Math.round(se.dauerMs / 1000)) + ' s' };
+    // «browser» ohne Browserlauf wäre eine Behauptung: hier prüft niemand im Browser, also bleibt es beim Diff.
+    const vor = se?.unbrauchbar ? 'Selbstprüfung nicht ausführbar (' + se.befehl + '). ' : '';
+    return { k: k.id, kriterium: k.id + ' ' + k.text, erfuellt: r?.erfuellt, grund: vor + (r ? String(r.grund || '') : 'vom Prüfer nicht beantwortet'), beleg: r?.beleg === 'browser' ? 'diff' : r?.beleg, fundstelle: r?.fundstelle };
+  });
   const urteil = j?.urteil === 'FAIL' || ks.some((k) => k?.erfuellt === false) ? 'FAIL' : 'PASS';
   const text = ks.map((k) => (k?.erfuellt === false ? '✕ ' : k?.erfuellt === true ? '✓ ' : '· ') + String(k?.kriterium || '').slice(0, 120) + (k?.erfuellt === false && k?.grund ? ': ' + String(k.grund).slice(0, 160) : '')).join(' · ') || (urteil === 'PASS' ? 'bestanden' : 'nicht bestanden');
   return { urteil, text, abgeschnitten: diff.length > 40000, kriterien: ks.map((k) => ({ k: String(k?.k || ''), kriterium: String(k?.kriterium || '').slice(0, 300), erfuellt: k?.erfuellt === false ? false : k?.erfuellt === true ? true : null, grund: String(k?.grund || '').slice(0, 300), ...(k?.beleg ? { beleg: k.beleg } : {}), ...(k?.fundstelle ? { fundstelle: String(k.fundstelle).slice(0, 300) } : {}) })) };

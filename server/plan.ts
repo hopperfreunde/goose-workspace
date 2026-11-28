@@ -592,8 +592,7 @@ export function appendChange(folder: string, p: Plan, it: Item, text: string) {
   if (Buffer.byteLength(neu, 'utf8') > MAX_DOC) throw new PlanError(413, 'Die Dokumentation ist zu lang');
   fassungen.vorschlagMerken(folder, it, neu, { grund: text, von: 'aenderung' }); it.geaendert = now();
 }
-// Revision aus der Abnahme: erst nach dem Text des Nutzers (neue Einschätzung oder Unzufriedenheit) kommt das Vorhaben
-// zurück in die Liste. Die Änderung an der Beschreibung liegt bis zur Übernahme als Vorschlag bereit.
+// Revision aus der Abnahme: erst nach dem Text des Nutzers kommt das Vorhaben zurück in die Liste; die Änderung an der Beschreibung liegt bis zur Übernahme als Vorschlag bereit.
 export function revisionEinreichen(folder: string, p: Plan, it: Item, text: string, art: 'einschaetzung' | 'unzufrieden') {
   if (it.gruppe) throw new PlanError(400, 'Ein aufgeteiltes Feature ändert man an seinen Teilen');
   if (it.status !== 'umgesetzt') throw new PlanError(409, 'Eine Revision gibt es nur für Vorhaben in der Abnahme (umgesetzt)');
@@ -611,5 +610,5 @@ export function addTalk(it: Item, wer: 'du' | 'planer', text: string) {
 }
 export function assertChangeable(it: Item) {
   if (it.gruppe) throw new PlanError(400, 'Ein aufgeteiltes Feature ändert man an seinen Teilen');
-  if (it.status === 'fertig' || it.status === 'umgesetzt' || it.status === 'verworfen') throw new PlanError(409, 'Dieses Vorhaben ist ' + (it.status === 'verworfen' ? 'verworfen' : it.status === 'umgesetzt' ? 'umgesetzt und gesperrt' : 'fertig und gesperrt') + '. Beschreibe die Änderung als ' + (it.status === 'verworfen' ? 'neuen Eintrag' : 'Nachbesserung, das ist ein neuer Eintrag mit Bezug') + '.');
+  if (it.status === 'umgesetzt' || it.status === 'fertig' || it.status === 'verworfen') throw new PlanError(409, it.status === 'umgesetzt' ? 'Dieses Vorhaben ist in der Abnahme. Beschreibe die Revision (Knopf «Revision» oder «✗ Nicht erfüllt»), dann kommt es zurück in die Vorhabenliste.' : 'Dieses Vorhaben ist ' + (it.status === 'verworfen' ? 'verworfen' : 'fertig und gesperrt') + '. Beschreibe die Änderung als ' + (it.status === 'verworfen' ? 'neuen Eintrag' : 'Nachbesserung, das ist ein neuer Eintrag mit Bezug') + '.');
 }

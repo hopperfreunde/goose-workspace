@@ -250,7 +250,7 @@ export function PlanPanel({ projectId, chatId, notify, onOpenChat, onOpenDash, o
     setSel(id); setScreen('detail'); setToNew(false); setCErr(''); setKind('frage'); setRevId(null); setAutoSplit(null);
     if (it && !isOpenS(it.status) && kind === 'aenderung') setKind('frage');
   };
-  const openRevision = (id: string) => { openDetail(id); setRevId(id); setKind('unzufrieden'); };
+  const openRevision = (id: string, vorschlag?: string) => { openDetail(id); setRevId(id); setKind('unzufrieden'); setText(vorschlag || ''); };
   const goList = () => { setRevId(null); setScreen('list'); setSel(null); setToNew(false); setCErr(''); setAutoSplit(null); };
 
   // Ziel des Eingabefelds
@@ -962,7 +962,7 @@ export function PlanPanel({ projectId, chatId, notify, onOpenChat, onOpenDash, o
         : (<>
           <div style={css(small + 'font-size:12px;line-height:1.5')}>Steckt in der laufenden App. Mit «Passt» ist es fertig und verschwindet aus diesem Reiter.</div>
           {eingespieltItems.map((i) => (
-            <div key={i.id} style={css('display:flex;flex-direction:column;gap:3px')}><PruefKarte base={base} item={i} notify={notify} onDone={load} onRevision={() => openRevision(i.id)} onMenu={(el) => setMenu({ ...anchorOf(el), entries: menuFor(i) })} /></div>
+            <div key={i.id} style={css('display:flex;flex-direction:column;gap:3px')}><PruefKarte base={base} item={i} notify={notify} onDone={load} onRevision={(v?: string) => openRevision(i.id, v)} onMenu={(el) => setMenu({ ...anchorOf(el), entries: menuFor(i) })} /></div>
           ))}
         </>)}
     </div>
@@ -974,7 +974,7 @@ export function PlanPanel({ projectId, chatId, notify, onOpenChat, onOpenDash, o
         {offenUmgesetzt.length === 0 && <div style={css(small + 'font-size:12.5px;line-height:1.5')}>Nichts wartet auf deine Abnahme.</div>}
         {offenUmgesetzt.map((i) => (
           <div key={i.id} style={css('border:1px solid var(--bd);border-radius:9px;padding:5px 8px;background:var(--pan);display:flex;flex-direction:column;gap:2px')}>
-            <PruefKarte base={base} item={i} notify={notify} onDone={load} onRevision={() => openRevision(i.id)} onEinspielen={sb ? () => einspielen(false) : undefined} einspielGrund={einspielGrund} onMenu={(el) => setMenu({ ...anchorOf(el), entries: menuFor(i) })} />
+            <PruefKarte base={base} item={i} notify={notify} onDone={load} onRevision={(v?: string) => openRevision(i.id, v)} onEinspielen={sb ? () => einspielen(false) : undefined} einspielGrund={einspielGrund} onMenu={(el) => setMenu({ ...anchorOf(el), entries: menuFor(i) })} />
             {sb && <ZweigZeile base={base} id={i.id} notify={notify} />}
           </div>
         ))}
@@ -1053,7 +1053,7 @@ export function PlanPanel({ projectId, chatId, notify, onOpenChat, onOpenDash, o
       <div style={css('flex:0 0 auto;padding:6px 10px 0')}>{laufBar}</div>
       <div style={css('flex:1 1 0;min-height:0;display:flex')}>
         <Detail key={selItem.id} item={selItem} group={selItem.eltern ? groups.get(selItem.eltern) || null : null} blockedBy={blocked[selItem.id] || null} autoSplit={autoSplit === selItem.id}
-          fixes={items.filter((x) => x.zu === selItem.id)} onOpen={openDetail} onRevision={() => openRevision(selItem.id)} base={base} act={act} notify={notify} onBack={goList} onMenu={(el) => setMenu({ ...anchorOf(el), x: el.getBoundingClientRect().right - 200, entries: menuFor(selItem, selItem.eltern ? units().find((u) => u.includes(selItem.id)) : undefined) })} />
+          fixes={items.filter((x) => x.zu === selItem.id)} onOpen={openDetail} onRevision={(v?: string) => openRevision(selItem.id, v)} base={base} act={act} notify={notify} onBack={goList} onMenu={(el) => setMenu({ ...anchorOf(el), x: el.getBoundingClientRect().right - 200, entries: menuFor(selItem, selItem.eltern ? units().find((u) => u.includes(selItem.id)) : undefined) })} />
         {rail}
       </div>
     </div>

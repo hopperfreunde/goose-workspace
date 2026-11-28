@@ -6,6 +6,7 @@ import { api } from './api';
 import { css } from './css';
 import { abschnitt, abgehakt, STATUS_KURZ } from './slicesModel';
 import { Vorhabenkarte, type KarteModus } from './Vorhabenkarte';
+import { btn, field } from './vorhabenDaten';
 
 const mono = "font-family:'JetBrains Mono',monospace;";
 const klein = 'font-size:11.5px;color:var(--mu);line-height:1.45;';
@@ -15,6 +16,8 @@ type Props = { base: string; it: any; breite?: number; notify: (m: string) => vo
 
 export function SliceDrawer({ base, it, breite = 420, notify, onClose, onDone }: Props) {
   const [doc, setDoc] = useState(''); const [hakt, setHakt] = useState('');
+  // Revision aus der Abnahme: der Prüfer hat bestätigt, der Nutzer sieht ein Kriterium nicht erfüllt.
+  const [rev, setRev] = useState(''); const [revBusy, setRevBusy] = useState(false);
   const st = STATUS_KURZ[it.status] || STATUS_KURZ.offen;
   // Umgesetzt oder fertig: die Prüfkarte zählt, vorher die Spezifikation. So wie in der Vorhabenliste.
   const modus: KarteModus = it.status === 'umgesetzt' || it.status === 'fertig' ? 'pruefung' : 'spezifikation';
@@ -35,7 +38,19 @@ export function SliceDrawer({ base, it, breite = 420, notify, onClose, onDone }:
   // Gespräch am Slice: geht denselben Weg wie in der Vorhabenliste.
   const senden = async (t: string) => {
     await api(base + '/items/' + it.id + '/discuss', { method: 'POST', body: { text: t } });
+    // In der Abnahme reiht das Gespraech allein nichts ein. Damit niemand das umsonst schreibt, steht der Text
+    // danach schon im Revisionskasten und wird mit einem Klick zur Revision.
+    if (it.status === 'umgesetzt') setRev((r) => (r.trim() ? r : t));
     onDone();
+  };
+  const revZu = (k: string) => setRev((r) => (r ? r + '\n' : '') + k + ' ist nicht erfüllt: ');
+  // Einreihen ist eine Statusaenderung, keine Bitte an den Einschaetzer: deshalb die eigene Route, nicht der Chat.
+  const revision = async () => {
+    const t = rev.trim(); if (!t || revBusy) return; setRevBusy(true);
+    try {
+      await api(base + '/items/' + it.id + '/revision', { method: 'POST', body: { text: t, art: 'unzufrieden' } });
+      notify('Nr. ' + it.id.replace(/^v-/, '') + ' ist als Revision wieder in der Vorhabenliste'); setRev(''); onDone();
+    } catch (e: any) { notify(e.message); } finally { setRevBusy(false); }
   };
 
   const teile = (
@@ -80,6 +95,24 @@ export function SliceDrawer({ base, it, breite = 420, notify, onClose, onDone }:
           </div>
         </div>
       </div>
+      {it.status === 'umgesetzt' && (
+        <div style={css('border:1px solid var(--warn);border-radius:9px;padding:8px 9px;display:flex;flex-direction:column;gap:6px')}>
+          <div style={css(kopfZeile + 'color:var(--warn)')}>NICHT ZUFRIEDEN? REVISION</div>
+          <div style={css(klein)}>Der Prüfer hat bestätigt und du siehst es anders? Antippe das Kriterium, das nicht erfüllt ist, beschreibe kurz was fehlt und reihe es ein. Erst damit kommt das Vorhaben zurück in die Vorhabenliste.</div>
+          {krit.length > 0 && (
+            <div style={css('display:flex;flex-wrap:wrap;gap:4px')}>
+              {krit.map((k) => (
+                <button key={k.id} onClick={() => revZu(k.id)} title={'«' + k.id + ' ist nicht erfüllt» in den Text übernehmen'} style={css('border:1px solid var(--bd);background:transparent;color:var(--warn);border-radius:999px;padding:1px 8px;font-size:11px;cursor:pointer;font-family:inherit')}>{k.id} ✗</button>
+              ))}
+            </div>
+          )}
+          <textarea value={rev} onChange={(x) => setRev(x.target.value)} rows={3} maxLength={6000} aria-label="Was ist nicht erfüllt?" placeholder="K1 ist nicht erfüllt: …" style={css(field)} />
+          <div style={css('display:flex;align-items:center;gap:8px;flex-wrap:wrap')}>
+            <button onClick={revision} disabled={revBusy || !rev.trim()} style={css(btn + 'border-color:var(--warn);color:var(--warn)' + (rev.trim() ? '' : ';opacity:.45;cursor:default'))}>{revBusy ? 'Reiht ein …' : 'Als Revision einreihen'}</button>
+            <span style={css(klein)}>Zurück in die Vorhabenliste, dort wird nachgebessert.</span>
+          </div>
+        </div>
+      )}
     </>
   );
 

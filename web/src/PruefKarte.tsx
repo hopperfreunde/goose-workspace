@@ -36,7 +36,7 @@ function zaehlen(ks: Kriterium[], haken: Set<string>) {
 }
 
 export function PruefKarte({ base, item, notify, onDone, onRevision, offenStart = false, onEinspielen, einspielGrund = '', onMenu }: {
-  base: string; item: Item; notify: (m: string) => void; onDone: () => void; onRevision?: () => void; offenStart?: boolean; onEinspielen?: () => void; einspielGrund?: string;
+  base: string; item: Item; notify: (m: string) => void; onDone: () => void; onRevision?: (vorschlag?: string) => void; offenStart?: boolean; onEinspielen?: () => void; einspielGrund?: string;
   // Rechtsklick und der Knopf «…» öffnen dasselbe Menü wie in der Vorhabenliste: Revision, verwerfen, endgültig löschen.
   onMenu?: (el: Element) => void;
 }) {
@@ -80,7 +80,7 @@ export function PruefKarte({ base, item, notify, onDone, onRevision, offenStart 
   // noch nicht vorgemerkt heisst vormerken. Alles andere steckt im aufgeklappten Teil.
   let haupt: { t: string; run: () => void; farbe?: string } | null = null;
   if (item.status === 'umgesetzt') {
-    if (karte?.urteil === 'FAIL' && onRevision) haupt = { t: 'Revision beschreiben', run: onRevision, farbe: 'var(--warn)' };
+    if (karte?.urteil === 'FAIL' && onRevision) haupt = { t: 'Revision beschreiben', run: () => onRevision(), farbe: 'var(--warn)' };
     else if (item.eingespielt || item.direkt || item.uebernommen) haupt = { t: 'Passt', run: passt, farbe: 'var(--ok)' };
     else haupt = { t: 'Für den Hauptzweig vormerken', run: vormerken, farbe: 'var(--acc)' };
   }
@@ -104,6 +104,11 @@ export function PruefKarte({ base, item, notify, onDone, onRevision, offenStart 
             title={einspielGrund || 'Führt die vorgemerkten Vorhaben in den Hauptzweig zusammen und ersetzt dann die laufende App. Sie startet dabei neu.'}
             style={css(btn + 'flex:0 0 auto;' + (einspielGrund ? 'opacity:.5;cursor:default;' : 'border-color:var(--acc);color:var(--acc)'))}>{busy === 'ein' ? '…' : sureEin ? 'Wirklich einspielen?' : 'Einspielen'}</button>
         )}
+        {/* Der Prüfer kann sich irren oder nur den Diff gesehen haben. Dieser Knopf sagt: ein Kriterium ist doch nicht erfüllt. */}
+        {item.status === 'umgesetzt' && onRevision && karte?.urteil !== 'FAIL' && (
+          <button onClick={() => onRevision()} title="Ein Abnahmekriterium ist doch nicht erfüllt: beschreibe es in der Revision, dann kommt das Vorhaben zurück in die Vorhabenliste."
+            style={css(btn + 'flex:0 0 auto;border-color:var(--warn);color:var(--warn)')}>✗ Nicht erfüllt</button>
+        )}
         {haupt && <button onClick={haupt.run} disabled={!!busy} title={karte?.urteil === 'FAIL' ? 'Der Prüfer hat Kriterien nicht bestätigt. Beschreibe in der Revision, was fehlt.' : ''} style={css(btn + 'flex:0 0 auto;border-color:' + (haupt.farbe || 'var(--bd)') + ';color:' + (haupt.farbe || 'var(--tx)') + ';font-weight:600' + (haupt.farbe === 'var(--acc)' ? ';background:var(--acc);color:var(--onacc)' : ''))}>{busy ? '…' : haupt.t}</button>}
       </div>
 
@@ -121,6 +126,10 @@ export function PruefKarte({ base, item, notify, onDone, onRevision, offenStart 
                   <label title="Du hast es selbst angesehen oder ausprobiert. Gilt unabhängig vom Urteil des Prüfers." style={css('flex:0 0 auto;display:inline-flex;align-items:center;gap:4px;font-size:11.5px;color:var(--mu);cursor:pointer')}>
                     <input type="checkbox" checked={drin} disabled={!!busy} onChange={(e) => hakenSetzen(k, e.target.checked)} style={css('margin:0')} />selbst geprüft
                   </label>
+                  {onRevision && k.erfuellt !== false && (
+                    <button onClick={() => onRevision(k.k + ' ist nicht erfüllt: ')} title={'Melden, dass ' + k.k + ' nicht erfüllt ist: öffnet die Revision mit diesem Kriterium im Text'}
+                      aria-label={'K' + k.k.replace(/^K/, '') + ' als nicht erfüllt melden'} style={css(ghost + 'flex:0 0 auto;padding:0 4px;color:var(--warn);font-size:12px;line-height:1.2')}>✗</button>
+                  )}
                 </div>
                 {(k.grund || k.fundstelle) && <div style={css('font-size:11.5px;color:var(--mu);line-height:1.45;padding-left:2px')}>{k.grund}{k.fundstelle ? (k.grund ? ' · ' : '') + k.fundstelle : ''}</div>}
               </div>
