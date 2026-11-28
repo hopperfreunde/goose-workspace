@@ -97,6 +97,18 @@ export async function runRecipe(goose: string, dir: string, name: string, params
     const l = ls[k].trim(); if (!l.startsWith('{')) continue;
     try { const j = JSON.parse(l); if (fits(j)) json = j; } catch { try { const j = extractJson(ls.slice(k).join('\n')); if (fits(j)) json = j; } catch { /* weiter */ } }
   }
+  // Zweiter Durchgang: goose haengt seine strukturierte Antwort ohne Zeilenumbruch an die letzte Werkzeugausgabe.
+  // Endet diese ohne Umbruch, beginnt die Zeile nicht mit «{» und der Durchgang oben findet nichts (28.11. der Grund,
+  // warum der Planer trotz fertigem Plan «kein auswertbares Ergebnis» meldete). Deshalb im hinteren Teil der Ausgabe
+  // jedes «{» von hinten probieren, bis ein Objekt mit den Pflichtfeldern passt.
+  if (!json) {
+    const rest = (res.out + '\n' + res.err).slice(-20000); let stellen = 0;
+    for (let i = rest.length - 1; i >= 0 && !json && stellen < 300; i--) {
+      if (rest[i] !== '{') continue;
+      stellen++;
+      try { const j = extractJson(rest.slice(i)); if (fits(j)) json = j; } catch { /* weiter */ }
+    }
+  }
   return { json, res };
 }
 
