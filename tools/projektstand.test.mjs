@@ -37,9 +37,14 @@ commit(3);
 assert.equal(await ps.setzen(git, tmp, ['v-2'], 'Einspielen'), 8);
 assert.equal(ps.aktuell(tmp), 8);
 
-// Kriterium 4: main.ts schreibt stand.json nirgends, nur der Einspieler tut das
+// Kriterium 4: main.ts schreibt stand.json nirgends, nur der Einspieler tut das. Ausnahme mit Grund:
+// update.ts legt stand.json im Quellordner eines neuen Pakets an (Beschreibung des neuen Stands), nie in der
+// laufenden Installation. Geprüft wird deshalb die Regel, nicht ein Wort im Gesamttext.
 const main = serverQuelle();
-assert.doesNotMatch(main, /writeFileSync\([^)]*stand\.json/);
+assert.doesNotMatch(fs.readFileSync(new URL('../server/main.ts', import.meta.url), 'utf8'), /writeFileSync\([^)]*stand\.json/);
+const schreiber = main.match(/writeFileSync\([^;\n]*stand\.json/g) || [];
+assert.equal(schreiber.length, 1, 'genau eine Stelle schreibt stand.json, gefunden: ' + schreiber.length);
+assert.match(schreiber[0], /quelle/, 'und zwar in den Quellordner des Pakets, nicht in die laufende Installation');
 const ein = fs.readFileSync(new URL('./einspielen.mjs', import.meta.url), 'utf8');
 assert.match(ein, /'workspace-v0\.' \+ String\(nummer\)\.padStart\(3, '0'\)/);
 
