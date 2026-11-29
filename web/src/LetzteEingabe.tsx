@@ -1,6 +1,7 @@
 // Leiste über dem Eingabefeld im Arbeitsverlauf: die zuletzt geschickte eigene Nachricht, damit man sieht,
 // dass sie angekommen ist, wann sie kam, an welches Vorhaben sie geheftet wurde und wie sie aufgenommen wurde.
-// Reine Anzeige: der gegliederte Verlauf darunter bleibt unverändert.
+// Zugeklappt ist sie nur eine schmale Zeile; ein Knopf rollt den Nachrichtentext darunter auf, mit eigener
+// Bildlaufhöhe. Reine Anzeige: der gegliederte Verlauf darunter bleibt unverändert.
 import React, { useState } from 'react';
 import { css } from './css';
 
@@ -22,14 +23,15 @@ function zeitText(ts: number, jetzt: number): string {
   return tag + uhr;
 }
 
+const PFEIL_RUNTER = '<path d="M6 9l6 6 6-6"/>'; const PFEIL_HOCH = '<path d="M6 15l6-6 6 6"/>';
+
 export function LetzteEingabe({ eintrag, jetzt }: { eintrag: any; jetzt?: number }) {
   const [offen, setOffen] = useState(false);
   const text = String(eintrag?.text || '');
   const st = STATUS[String(eintrag?.status || '')] || STATUS.unbekannt;
   const vorhaben = eintrag?.vorhaben ? String(eintrag.vorhaben) : '';
-  const lang = text.length > 160 || text.includes('\n');
-  const zeige = offen || !lang ? text : text.slice(0, 160).replace(/\s+$/, '') + ' …';
   const chip = 'display:inline-flex;align-items:center;gap:5px;padding:1px 8px;border-radius:999px;font-size:11.5px;';
+  const knopf = 'display:inline-flex;align-items:center;gap:4px;margin-left:auto;flex:0 0 auto;padding:1px 8px;border:1px solid var(--bd);border-radius:999px;background:transparent;color:var(--mu);cursor:pointer;font-size:11.5px';
   return (
     <div style={css('margin-top:10px;border:1px solid var(--bd);border-radius:12px;background:var(--pan);padding:8px 10px')}>
       <div style={css('display:flex;align-items:center;gap:7px;flex-wrap:wrap;row-gap:4px;font-size:11.5px;color:var(--mu)')}>
@@ -42,10 +44,15 @@ export function LetzteEingabe({ eintrag, jetzt }: { eintrag: any; jetzt?: number
           <span aria-hidden="true" style={css('width:6px;height:6px;border-radius:50%;background:' + st.c)}></span>
           {st.l}
         </span>
-        {lang && <button onClick={() => setOffen(!offen)} style={css('margin-left:auto;padding:1px 8px;border:1px solid var(--bd);border-radius:999px;background:transparent;color:var(--mu);cursor:pointer;font-size:11.5px')}>{offen ? 'einklappen' : 'ganz zeigen'}</button>}
+        <button onClick={() => setOffen(!offen)} aria-expanded={offen} aria-label={offen ? 'Nachricht zuklappen' : 'Nachricht aufklappen'} title={offen ? 'Nur die schmale Leiste zeigen' : 'Die Nachricht ansehen'} style={css(knopf)}>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" dangerouslySetInnerHTML={{ __html: offen ? PFEIL_HOCH : PFEIL_RUNTER }} />
+          {offen ? 'zuklappen' : 'aufklappen'}
+        </button>
       </div>
-      <div style={css('margin-top:6px;font-size:13.5px;line-height:1.45;color:var(--tx);white-space:pre-wrap;overflow-wrap:anywhere')}>{zeige}</div>
-      {!!eintrag?.hinweis && <div style={css('margin-top:5px;font-size:11.5px;color:var(--mu)')}>{String(eintrag.hinweis)}</div>}
+      {offen && (<>
+        <div style={css('margin-top:8px;max-height:min(32vh,260px);overflow-y:auto;overscroll-behavior:contain;padding-right:4px;font-size:13.5px;line-height:1.45;color:var(--tx);white-space:pre-wrap;overflow-wrap:anywhere')}>{text || 'Die Nachricht ist leer geblieben.'}</div>
+        {!!eintrag?.hinweis && <div style={css('margin-top:6px;font-size:11.5px;color:var(--mu)')}>{String(eintrag.hinweis)}</div>}
+      </>)}
     </div>
   );
 }
