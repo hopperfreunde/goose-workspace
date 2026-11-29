@@ -163,6 +163,7 @@ export async function fuerUmsetzer(wt: string, paket: any, auftragText: string):
   const teile: string[] = [];
   teile.push('VORAB ERMITTELTER KONTEXT (vom Programm gesammelt). Die Paketbeschreibung und die Auszüge stehen unten, ein Aufruf von A show ist nicht nötig. Lies nur nach, wenn die Auszüge nicht reichen. Dein Budget sind höchstens 12 Werkzeugaufrufe insgesamt. Ersetze Textstellen mit dem edit Werkzeug über eindeutige, zusammenhängende Textblöcke und führe A selbsttest am Ende genau einmal aus. Die Zahlen vor dem Strich in den Auszügen sind nur Zeilennummern und gehören nicht zum Text.');
   teile.push('--- Paket ' + String(paket?.id || '') + ' ---\nziel: ' + ziel + '\ndateien: ' + (Array.isArray(paket?.dateien) ? paket.dateien.join(', ') : '') + '\nakzeptanz: ' + akz + '\nabnahme: ' + abn);
+  teile.push('Die Abnahmekommandos laufen bereits im Arbeitsordner. Kann eines davon hier nicht laufen (Werkzeug fehlt, oder der Befehl nennt einen Ordner ausserhalb dieses Arbeitsordners), ist das ein Fehler im Plan und nicht deine Aufgabe: aendere dafuer weder Code noch Konfiguration, baue keinen Ersatz und installiere nichts. Melde in diesem Fall status ERFOLG, sobald deine Arbeit inhaltlich fertig ist, und schreibe den Grund kurz in hinweis.');
   const sk = steckbrief(wt); if (sk) teile.push('--- Datenhaltung (aus der Wegweiserdatei im Repository) ---\n' + sk);
   if (dateien.length) {
     const tr = await treffer(wt, woerter, dateien, 6, 150, 10);

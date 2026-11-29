@@ -19,6 +19,8 @@ import * as zugang from '../zugang.ts';
 import * as rollen from '../rollen.ts';
 import * as leiter from '../leiter.ts';
 import * as eingabe from './eingabe.ts';
+import { artVon, grundVon, type Art } from './abnahmefehler.ts';
+import * as pruefbefehl from './pruefbefehl.ts';
 import type { Haupt } from '../main.ts';
 
 let haupt: Haupt;
@@ -464,6 +466,9 @@ export const runner = {
     };
     const gone = () => r.cur !== c; // sofort angehalten
     const auftragLesen = () => { try { return fs.readFileSync(path.join(repo, 'plan', 'lauf', id + '.md'), 'utf8'); } catch { return ''; } };
+    // Prüfbefehl berichtigen statt dreimal scheitern: ein Pfad im Plan ist nicht die Arbeit
+    // des Pakets. Siehe pruefbefehl.ts; der Umsetzer verliert dabei keinen Versuch.
+    const rette = pruefbefehl.rettung({ pid, A, post, weg: gone });
     try {
       // Schritt 1: Auftrag anlegen oder fortsetzen
       let st = haupt.readJsonSafe(path.join(repo, 'plan', 'state.json'));
@@ -534,11 +539,22 @@ export const runner = {
       const step4 = async (pk: string, um: any) => {
         if (um?.status === 'BLOCKIERT') { await A('fail', pk, '--grund', 'blockiert: ' + String(um.hinweis || '').slice(0, 200)); post(pid, '✕ ' + pk + ' blockiert: ' + String(um.hinweis || '').slice(0, 200)); return; }
         { const wtp = repo.replace(/[\\/]+$/, '') + '.wt' + path.sep + pk; if (fs.existsSync(wtp)) { try { const eol = await pruefung.zeilenenden(wtp, 'HEAD'); if (eol.length) { log('Zeilenenden angeglichen: ' + eol.join(', ')); post(pid, 'ℹ Zeilenenden angeglichen in: ' + eol.join(', ')); } } catch { /* nur Komfort */ } } }
-        const ch = await A('check', pk); if (gone()) return;
-        if (/ERGEBNIS=FAIL/.test(ch.out)) { const first = ch.out.split(/\r?\n/).find((l) => l.trim() && !/^ERGEBNIS=|^STATUS=|^PRUEFER=/.test(l)) || 'Abnahme fehlgeschlagen'; await A('fail', pk, '--grund', first.slice(0, 200)); post(pid, '✕ ' + pk + ' Abnahmekommandos fehlgeschlagen: ' + first.slice(0, 200)); return; }
+        let ch = await A('check', pk); if (gone()) return;
+        if (/ERGEBNIS=FAIL/.test(ch.out)) {
+          const art = artVon(ch.out); const grund = grundVon(ch.out);
+          if (art !== 'code') {
+            // Fehlendes Werkzeug oder falscher Ordner: die Arbeit des Pakets ist daran nicht schuld.
+            const rr = await rette.check(pk, art as Art, grund); if (gone()) return;
+            if (!rr.ok) { await A('fail', pk, '--grund', ('[' + art + '] ' + grund).slice(0, 200), '--art', art); post(pid, '✕ ' + pk + ' Abnahme nicht möglich: ' + grund.slice(0, 200)); return; }
+            ch = { ...ch, out: rr.out };
+          } else {
+            await A('fail', pk, '--grund', grund.slice(0, 200), '--art', 'code');
+            post(pid, '✕ ' + pk + ' Abnahmekommandos fehlgeschlagen: ' + grund.slice(0, 200)); return;
+          }
+        }
         if (/PRUEFER=JA/.test(ch.out)) {
           const pr = await R('pruefer', { repo, paket_id: pk }, 10); if (gone()) return;
-          if (pr?.urteil === 'FAIL') { const g = (pr.gruende || []).join('; ').slice(0, 300); await A('fail', pk, '--grund', 'Pruefer: ' + g); post(pid, '✕ ' + pk + ' Prüfer: ' + g); return; }
+          if (pr?.urteil === 'FAIL') { const g = (pr.gruende || []).join('; ').slice(0, 300); await A('fail', pk, '--grund', 'Pruefer: ' + g, '--art', 'code'); post(pid, '✕ ' + pk + ' Prüfer: ' + g); return; }
         }
         const mg = await A('merge', pk); if (gone()) return;
         post(pid, mg.code === 0 ? '✓ ' + pk + ' erledigt und in den Integrationszweig übernommen.' : '⚠ ' + pk + ' Merge: ' + (mg.err || mg.out).trim().split(/\r?\n/).slice(-1)[0]);
@@ -549,8 +565,12 @@ export const runner = {
         if (akt === 'STARTEN') {
           const ids: string[] = nx.pakete || []; const runs: Promise<void>[] = [];
           for (const pk of ids) {
-            const sx = ablauf.lastJsonLine((await A('start', pk)).out); if (gone()) return;
-            if (!sx?.worktree) { post(pid, '⚠ ' + pk + ' ließ sich nicht starten.'); continue; }
+            let sx = ablauf.lastJsonLine((await A('start', pk)).out); if (gone()) return;
+            if (!sx?.worktree && sx?.nicht_gestartet) {
+              // Der Plan nennt einen Pfad, den es im Arbeitsordner nicht gibt, oder ein fehlendes Werkzeug.
+              sx = await rette.start(pk, String(sx.art || 'abnahme') as Art, String(sx.grund || '')); if (gone()) return;
+            }
+            if (!sx?.worktree) { post(pid, '⚠ ' + pk + ' ließ sich nicht starten' + (sx?.grund ? ': ' + String(sx.grund).slice(0, 200) : '') + '.'); continue; }
             post(pid, '… ' + pk + ' wird umgesetzt' + (sx.versuch > 1 ? ' (Versuch ' + sx.versuch + ')' : '') + '.');
             const paketX = (haupt.readJsonSafe(path.join(repo, 'plan', 'state.json'))?.pakete || []).find((x: any) => x.id === pk);
             const uOpts = { vorspann: await kontext.fuerUmsetzer(String(sx.worktree), paketX, auftragLesen()), maxTurns: 20 }; log('Kontext Umsetzer ' + pk + ': ' + uOpts.vorspann.length + ' Zeichen');
