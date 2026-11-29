@@ -49,7 +49,14 @@ export type Chat = {
   tok_in: number; tok_out: number; run_ms: number;
 };
 export type Project = { id: string; name: string; folder: string; recipe_id: string | null; sort: number };
+// Die letzte eigene Nachricht im Arbeitsverlauf (Leiste über dem Eingabefeld): Text, Zeitpunkt, Vorhaben, Status.
+export type LetzteEingabe = {
+  text: string; ts: number; vorhaben: string | null;
+  status: 'aufgenommen' | 'notiert' | 'antwort' | 'revision' | 'wartet' | 'unbekannt';
+  hinweis: string;
+};
 export type Live = {
+  letzteEingabe?: LetzteEingabe | null;
   rueckfrage?: import('./Rueckfrage').Rueckfrage | null;
   permission: { rid: string; toolCall: any; options: { optionId: string; name: string; kind: string }[] } | null;
   recipeParams: { rid: string; parameters: { key: string; description?: string; requirement?: string; default?: string }[] } | null;

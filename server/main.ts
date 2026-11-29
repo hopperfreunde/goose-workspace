@@ -405,9 +405,17 @@ const goose = new GooseAdapter({ bin: GOOSE_BIN, cwd: LOOSE_FOLDER, clientName: 
 export type Rueckfrage = { id: string; fragen: { id: string; frage: string; warum: string; optionen: { id: string; text: string; empfohlen: boolean }[] }[] };
 // Grafische Rückfrage im Arbeitsverlauf: eine Karte mit Knöpfen statt einer Aufforderung, es einzutippen.
 export type Aktion = { id: string; titel: string; text: string; optionen: { id: 'weiter' | 'neu' | 'anhalten'; text: string; empfohlen?: boolean }[]; frei?: boolean; platzhalter?: string };
+// Die letzte eigene Nachricht im Arbeitsverlauf: was der Nutzer zuletzt geschrieben hat, wann es kam, an welches
+// Vorhaben es geheftet wurde und ob der Ablauf es aufgreift. Nur Anzeige über dem Eingabefeld, kein Verlauf.
+export type LetzteEingabe = {
+  text: string; ts: number; vorhaben: string | null;
+  status: 'aufgenommen' | 'notiert' | 'antwort' | 'revision' | 'wartet' | 'unbekannt';
+  hinweis: string;
+};
 type Live = {
   rueckfrage?: Rueckfrage | null;
   aktion?: Aktion | null;
+  letzteEingabe?: LetzteEingabe | null;
   loaded: boolean; loading: Promise<void> | null; events: any[];
   runId: string | null; prompting: boolean; promptStart: number; waitMs: number; waitSince: number; // Wartezeit auf Nutzerentscheidungen im laufenden Prompt
   permission: { rid: string; toolCall: any; options: any[] } | null;
@@ -500,6 +508,7 @@ function liveView(chatId: string) {
     permission: l.permission && { rid: l.permission.rid, toolCall: l.permission.toolCall, options: l.permission.options },
     recipeParams: l.recipeParams, rueckfrage: l.rueckfrage || null, aktion: l.aktion || null, configOptions: l.configOptions, modes: l.modes, usage: l.usage, error: l.error,
     unterbrochen: l.unterbrochen || null, kontext: l.kontext || null,
+    letzteEingabe: l.letzteEingabe || null,
     promptStart: l.prompting ? l.promptStart : 0
   };
 }

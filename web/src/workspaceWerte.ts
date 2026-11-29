@@ -21,6 +21,7 @@ import { pushUndo } from './undo';
 import { lesen as uiLesen, merken as uiMerken } from './uiState';
 import { ST, PRI, LBL, dot, dotT, standText, fmt, mmss, EMPTY_LIVE, RAIL, railReihenfolge, railSeiten, workVerb, workPulse, MODE, lsDenken, lsDenkenSet, denken, lsRev, lsRevSet, slug, verlaufAnchors } from './workspaceKlein';
 import { ableiten } from './workspaceAbleiten';
+import { LetzteEingabe } from './LetzteEingabe';
 
 export function werteVon(v: any) {
   const { d, s, set, dlg, mvVals, cur, curLive, chats, projects, q, leave, finish, projItems, left, arRows, delRows, seg, looseOver, pinned, loose, dash, sliceAktiv, sliceProj, pr, curV, st, modelOpt, modelHint, alle, models, mode, lastUser, agentSel, actNeu, f, klarKey, klarAb, actRev, timeline, acts, actAgents, actFilters, ncId, ncP, useRecipe, ncLocked, blocked, startNc, g, gooseOk } = ableiten(v);
@@ -125,6 +126,20 @@ export function werteVon(v: any) {
     onPaste: (e) => { const fs = Array.from(e.clipboardData?.files || []); if (fs.length) { e.preventDefault(); v.addFiles(fs); } },
     pickFiles: () => v.pickFiles(),
     ncName: s.ncName || '', setNcName: (e) => v.setState({ ncName: e.target.value }),
+    // Leiste über dem Eingabefeld, nur im Arbeitsverlauf: die zuletzt geschickte eigene Nachricht mit Zeitpunkt,
+    // Vorhaben und Aufnahme. Fehlt der Laufzeitzustand (etwa nach einem Neustart des Backends), stammt der Text aus
+    // dem Protokoll; Zuordnung und Status kennt dann nur der Server, darum steht dort «aus dem Protokoll».
+    letzteEingabeBar: (() => {
+      if (!cur || !cur.verlauf) return null;
+      const le = (curLive as any).letzteEingabe || null;
+      let e = le ? { text: String(le.text || ''), ts: Number(le.ts) || 0, vorhaben: le.vorhaben || null, status: le.status, hinweis: le.hinweis || '' } : null;
+      if (!e) {
+        const u: any = buildTranscript(d.events).items.filter((i: any) => i.kind === 'user' && i.text).pop();
+        if (!u) return null;
+        e = { text: String(u.text), ts: Number(u.ts) || 0, vorhaben: null, status: 'unbekannt', hinweis: 'Aus dem Protokoll gelesen. Wie sie verarbeitet wurde, hält die App erst für Nachrichten seit dem letzten Start fest.' };
+      }
+      return React.createElement(LetzteEingabe, { key: 'le-' + e.ts, eintrag: e, jetzt: d.now || Date.now() });
+    })(),
     draft: cur ? v.getDraft(cur.id) : '', setDraft: (e) => { if (cur) v.setDraft(cur.id, e.target.value); },
     rec: !!s.rec, toggleRec: () => v.toggleRecording(),
     recBar: s.rec || s.transcribing ? React.createElement(DiktatLeiste, { rec: !!s.rec, ms: d.now - (s.recStart || d.now), onCancel: () => v.cancelRecording(), onDone: () => v.toggleRecording() }) : null,
