@@ -217,7 +217,11 @@ export async function verifyKriterien(p: { folder: string }, c: RunCur, st: any,
     const vor = se?.unbrauchbar ? 'Selbstprüfung nicht ausführbar (' + se.befehl + '). ' : '';
     return { k: k.id, kriterium: k.id + ' ' + k.text, erfuellt: r?.erfuellt, grund: vor + (r ? String(r.grund || '') : 'vom Prüfer nicht beantwortet'), beleg: r?.beleg === 'browser' ? 'diff' : r?.beleg, fundstelle: r?.fundstelle };
   });
-  const urteil = j?.urteil === 'FAIL' || ks.some((k) => k?.erfuellt === false) ? 'FAIL' : 'PASS';
+  // Wenn jedes Kriterium belegt bestanden ist, entscheidet das über das Vorhaben, nicht ein widersprüchliches
+  // Sammelurteil des Modells: gemessen hat der Prüfer alle vier Kriterien mit ✓ beantwortet und trotzdem
+  // «FAIL» geschrieben (Jarvis, Vorhaben Nr. 3), der Lauf ging dadurch endlos in die Nachbesserung.
+  const alleWahr = ks.length > 0 && ks.every((k) => k?.erfuellt === true);
+  const urteil = alleWahr ? 'PASS' : j?.urteil === 'FAIL' || ks.some((k) => k?.erfuellt === false) ? 'FAIL' : 'PASS';
   const text = ks.map((k) => (k?.erfuellt === false ? '✕ ' : k?.erfuellt === true ? '✓ ' : '· ') + String(k?.kriterium || '').slice(0, 120) + (k?.erfuellt === false && k?.grund ? ': ' + String(k.grund).slice(0, 160) : '')).join(' · ') || (urteil === 'PASS' ? 'bestanden' : 'nicht bestanden');
   return { urteil, text, abgeschnitten: diff.length > DIFF_MAX, kriterien: ks.map((k) => ({ k: String(k?.k || ''), kriterium: String(k?.kriterium || '').slice(0, 300), erfuellt: k?.erfuellt === false ? false : k?.erfuellt === true ? true : null, grund: String(k?.grund || '').slice(0, 300), ...(k?.beleg ? { beleg: k.beleg } : {}), ...(k?.fundstelle ? { fundstelle: String(k.fundstelle).slice(0, 300) } : {}) })) };
 }
