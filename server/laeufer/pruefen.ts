@@ -3,6 +3,7 @@ import { type RunCur } from './zustand.ts';
 import { type Pruefung, berichtRegler, post } from './verlauf.ts';
 import * as pruefung from '../pruefung.ts';
 import fs from 'node:fs';
+import http from 'node:http';
 import * as bericht from '../bericht.ts';
 import * as plan from '../plan.ts';
 import * as planner from '../planner.ts';
@@ -95,17 +96,37 @@ function urteilAusJson(text: string, erwartet: string[] = []): any | null {
 // Prueferaufruf mit eigenem Denkbudget und eigener Frist. Denkmodelle schreiben zuerst ihre Ueberlegung und antworten
 // dann; mit den 12000 Tokens des gemeinsamen Planeraufrufs war das Budget aufgebraucht, bevor ein Urteil kam
 // (finish_reason length, content leer). Gemessen waren es bis zu 287 Sekunden fuer ein Urteil, deshalb 24 000 Tokens
-// und sieben Minuten. Die Kosten rechnet die Anwendung aus den LiteLLM-Protokollen, hier geht nichts verloren.
+// und zehn Minuten. Die Kosten rechnet die Anwendung aus den LiteLLM-Protokollen, hier geht nichts verloren.
+// Langes Warten ohne eingebaute Grenze: fetch bricht in Node nach fuenf Minuten ab, weil die Antwortkoepfe
+// erst kommen, wenn das Denkmodell fertig gedacht hat (Standardzeitlimit des eingebauten HTTP-Clients, nicht
+// unserer). Ein Urteil dauerte gemessen bis zu sieben Minuten, deshalb hier ein eigener Aufruf ueber node:http:
+// nur die selbst gesetzte Frist zaehlt, und ein Fehler nennt den echten Grund statt «nicht erreichbar».
+function postJson(url: string, headers: Record<string, string>, body: string, fristMs: number): Promise<{ status: number; text: string }> {
+  return new Promise((auf, ab) => {
+    const u = new URL(url);
+    const req = http.request({ hostname: u.hostname, port: u.port || 80, path: u.pathname + u.search, method: 'POST', headers: { ...headers, 'content-length': String(Buffer.byteLength(body)) } }, (res) => {
+      let t = ''; res.setEncoding('utf8');
+      res.on('data', (c) => { t += c; });
+      res.on('end', () => auf({ status: res.statusCode || 0, text: t }));
+      res.on('error', (e: any) => ab(e));
+    });
+    req.on('error', (e: any) => ab(e));
+    req.end(body);
+    const t = setTimeout(() => { req.destroy(new Error('Zeitlimit ' + Math.round(fristMs / 60000) + ' Minuten')); }, fristMs);
+    req.on('close', () => clearTimeout(t));
+  });
+}
 async function prueferChat(key: string, role: string, messages: any[]): Promise<string> {
-  const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 420000);
-  let r: Response;
+  const anfrage = JSON.stringify({ model: role, messages, temperature: 0.2, max_tokens: 24000 });
+  let r: { status: number; text: string };
   try {
-    r = await fetch(ll.LITELLM_URL + '/v1/chat/completions', { method: 'POST', headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' }, body: JSON.stringify({ model: role, messages, temperature: 0.2, max_tokens: 24000 }), signal: ctl.signal });
+    r = await postJson(ll.LITELLM_URL + '/v1/chat/completions', { authorization: 'Bearer ' + key, 'content-type': 'application/json' }, anfrage, 600000);
   } catch (e: any) {
-    throw new Error(e?.name === 'TimeoutError' || e?.name === 'AbortError' ? 'Der Pruefer hat nicht innerhalb von 7 Minuten geantwortet' : 'LiteLLM nicht erreichbar');
-  } finally { clearTimeout(timer); }
-  const j: any = await r.json().catch(() => null);
-  if (!r.ok) throw new Error('Pruefer Aufruf abgelehnt (' + r.status + '): ' + String(j?.error?.message || j?.detail || 'ohne Angabe').slice(0, 300));
+    const m = String(e?.message || e);
+    throw new Error(/Zeitlimit/.test(m) ? 'Der Pruefer hat sein Zeitlimit ueberschritten (10 Minuten) und wurde abgebrochen' : 'LiteLLM nicht erreichbar: ' + m.slice(0, 160));
+  }
+  let j: any = null; try { j = JSON.parse(r.text); } catch { /* unten als Fehler gemeldet */ }
+  if (r.status < 200 || r.status >= 300) throw new Error('Pruefer Aufruf abgelehnt (' + r.status + '): ' + String(j?.error?.message || r.text || 'ohne Angabe').slice(0, 300));
   const txt = j?.choices?.[0]?.message?.content;
   if (typeof txt !== 'string' || !txt.trim()) throw new Error('Der Pruefer hat eine leere Antwort geliefert (Denkbudget aufgebraucht)');
   return txt;
@@ -123,7 +144,7 @@ export async function verifyKriterien(p: { folder: string }, c: RunCur, st: any,
   // Denkmodelle schreiben zuerst eine lange Ueberlegung und antworten dann. Bei einem grossen Diff war dabei das
   // Denkbudget aufgebraucht, bevor ein Urteil kam (finish_reason length, content leer). Deshalb: knapper Diff,
   // ausdrueckliche Bitte um kurze Ueberlegung und bei unbrauchbarer Antwort ein neuer Anlauf mit noch kuerzerem
-  // Diff, statt den Lauf mit «kein JSON» anzuhalten. Hoechstens drei Anlaeufe, zusammen hoechstens sechzehn Minuten.
+  // Diff, statt den Lauf mit «kein JSON» anzuhalten. Hoechstens drei Anlaeufe, zusammen hoechstens zwanzig Minuten.
   const PRUEFER_SYSTEM = 'Du bist Prüfer. Du bekommst Abnahmekriterien und den Diff einer Umsetzung. Deine Aufgabe ist festzustellen, ob jedes Kriterium in Wirklichkeit erfüllt ist, nicht ob der Code danach aussieht. Lies den Diff. Wo ein Kriterium nur durch Ausprobieren zu erkennen ist (Sprachbefehl, Oberfläche, Durchstich, Serververhalten), prüfst du es selbst: gib im Feld «pruefungen» je Kriterium einen Befehl an, der im Arbeitsordner der Umsetzung wirklich ausgeführt wird (Shell, 90 Sekunden je Befehl, die Ausgabe liest nur der Server). Nenne dazu «erwartet» (Text, der in der Ausgabe vorkommen muss) oder «nicht» (Text, der nicht vorkommen darf). Halte die Befehle klein und lesend, ändere keine Dateien, starte nichts Dauerhaftes. Belege ehrlich: «maschine» nur, wenn ein Test, eine Typprüfung oder dein Befehl das Kriterium belegt; «diff», wenn du es nur gelesen hast; «keiner», wenn der Diff es nicht hergibt. Antworte ausschließlich mit JSON: {"kriterien":[{"id":"K1","kriterium":"...","erfuellt":true oder false,"grund":"ein kurzer Satz","beleg":"maschine, diff oder keiner","fundstelle":"Datei und Stelle"}],"pruefungen":[{"id":"K1","befehl":"...","erwartet":"...","nicht":"..."}],"urteil":"PASS" oder "FAIL"}. Genau ein Eintrag je Kennung, id ist die Kennung vor dem Doppelpunkt. FAIL, sobald ein Kriterium nicht erfüllt ist. Prüfe lieber wirklich, als es zu vermuten: ein bestandener Befehl ist ein Beleg, eine Codezeile nur eine Vermutung. Kannst du ein Kriterium ohne eigenen Befehl nicht wirklich nachweisen, dann sag das im Feld «grund» und setze «beleg» auf «diff», nicht auf «maschine». Du selbst hast keine Werkzeuge und führst nichts aus: die Befehle im Feld «pruefungen» schreibt der Server auf und führt sie aus. Deine ganze Antwort ist genau ein JSON Objekt, ohne Text und ohne Werkzeugaufruf davor oder danach.';
   // Gemessen: ein Diff von 48 000 Zeichen sind rund 14 000 Eingabetokens und wird in etwa 30 Sekunden beurteilt.
   // Das Fenster war zu klein (16 000), dadurch sah der Pruefer die halbe Umsetzung nicht und verneinte Kriterien,
@@ -141,7 +162,7 @@ export async function verifyKriterien(p: { folder: string }, c: RunCur, st: any,
     { role: prueferRolle, grenze: DIFF_MAX / 2, zusatz: KNAPP + ' ' + nachfassen },
     { role: planRole, grenze: DIFF_MAX / 4, zusatz: KNAPP },
   ].filter((x) => !!x.role);
-  const frist = Date.now() + 16 * 60000;
+  const frist = Date.now() + 20 * 60000;
   let j: any = null; let fehler = '';
   for (const anlauf of anlaeufe) {
     if (Date.now() > frist) { fehler += ' Die Frist fuer das Urteil war erreicht.'; break; }
