@@ -47,6 +47,15 @@ export async function verify(p: { folder: string }, c: RunCur, st: any, dir?: st
 function karteMerken(folder: string, id: string, karte: pruefkarte.Pruefkarte) {
   try { const pl = plan.loadPlan(folder); pruefkarte.setzen(pl, id, karte); plan.savePlan(folder, pl); } catch { /* Karte verloren, Lauf läuft weiter */ }
 }
+// Gültig ist nur ein Urteil, nicht irgendein JSON: ein versehentlich mitgeschickter Werkzeugaufruf
+// ({"command": ...}) ist ebenfalls gültiges JSON, aber keine Antwort. Wäre er gültig, gälte der Lauf als
+// bestanden, ohne dass ein einziges Kriterium beantwortet wurde.
+function urteilAusJson(text: string): any | null {
+  try {
+    const j = planner.extractJson(text);
+    return j && Array.isArray(j.kriterien) && j.kriterien.length ? j : null;
+  } catch { return null; }
+}
 export async function verifyKriterien(p: { folder: string }, c: RunCur, st: any, wdir = ''): Promise<{ urteil: 'PASS' | 'FAIL'; text: string; kriterien: bericht.Kriterium[]; hinweis?: string; abgeschnitten?: boolean }> {
   const doc = plan.readDoc(p.folder, c.itemId);
   // Gemeinsamer Leser (server/kriterien.ts): dieselben Kriterien wie Zähler und Haken, je mit Kennung K1 …
@@ -57,15 +66,29 @@ export async function verifyKriterien(p: { folder: string }, c: RunCur, st: any,
   if (!diff) return { urteil: 'PASS', text: 'kein Diff verfügbar, nur die Abnahmekommandos zählten', kriterien: [], hinweis: 'Der Prüfer hatte keine Änderungen zum Vergleichen.' };
   const cx = await haupt.plannerContext(); const planRole = haupt.db.getSetting('planRole') || 'rolle-planer';
   const msgs = [
-    { role: 'system', content: 'Du bist Prüfer. Du bekommst Abnahmekriterien und den Diff einer Umsetzung. Deine Aufgabe ist festzustellen, ob jedes Kriterium in Wirklichkeit erfüllt ist, nicht ob der Code danach aussieht. Lies den Diff. Wo ein Kriterium nur durch Ausprobieren zu erkennen ist (Sprachbefehl, Oberfläche, Durchstich, Serververhalten), prüfst du es selbst: gib im Feld «pruefungen» je Kriterium einen Befehl an, der im Arbeitsordner der Umsetzung wirklich ausgeführt wird (Shell, 90 Sekunden je Befehl, die Ausgabe liest nur der Server). Nenne dazu «erwartet» (Text, der in der Ausgabe vorkommen muss) oder «nicht» (Text, der nicht vorkommen darf). Halte die Befehle klein und lesend, ändere keine Dateien, starte nichts Dauerhaftes. Belege ehrlich: «maschine» nur, wenn ein Test, eine Typprüfung oder dein Befehl das Kriterium belegt; «diff», wenn du es nur gelesen hast; «keiner», wenn der Diff es nicht hergibt. Antworte ausschließlich mit JSON: {"kriterien":[{"id":"K1","kriterium":"...","erfuellt":true oder false,"grund":"ein kurzer Satz","beleg":"maschine, diff oder keiner","fundstelle":"Datei und Stelle"}],"pruefungen":[{"id":"K1","befehl":"...","erwartet":"...","nicht":"..."}],"urteil":"PASS" oder "FAIL"}. Genau ein Eintrag je Kennung, id ist die Kennung vor dem Doppelpunkt. FAIL, sobald ein Kriterium nicht erfüllt ist. Prüfe lieber wirklich, als es zu vermuten: ein bestandener Befehl ist ein Beleg, eine Codezeile nur eine Vermutung. Kannst du ein Kriterium ohne eigenen Befehl nicht wirklich nachweisen, dann sag das im Feld «grund» und setze «beleg» auf «diff», nicht auf «maschine».' },
+    { role: 'system', content: 'Du bist Prüfer. Du bekommst Abnahmekriterien und den Diff einer Umsetzung. Deine Aufgabe ist festzustellen, ob jedes Kriterium in Wirklichkeit erfüllt ist, nicht ob der Code danach aussieht. Lies den Diff. Wo ein Kriterium nur durch Ausprobieren zu erkennen ist (Sprachbefehl, Oberfläche, Durchstich, Serververhalten), prüfst du es selbst: gib im Feld «pruefungen» je Kriterium einen Befehl an, der im Arbeitsordner der Umsetzung wirklich ausgeführt wird (Shell, 90 Sekunden je Befehl, die Ausgabe liest nur der Server). Nenne dazu «erwartet» (Text, der in der Ausgabe vorkommen muss) oder «nicht» (Text, der nicht vorkommen darf). Halte die Befehle klein und lesend, ändere keine Dateien, starte nichts Dauerhaftes. Belege ehrlich: «maschine» nur, wenn ein Test, eine Typprüfung oder dein Befehl das Kriterium belegt; «diff», wenn du es nur gelesen hast; «keiner», wenn der Diff es nicht hergibt. Antworte ausschließlich mit JSON: {"kriterien":[{"id":"K1","kriterium":"...","erfuellt":true oder false,"grund":"ein kurzer Satz","beleg":"maschine, diff oder keiner","fundstelle":"Datei und Stelle"}],"pruefungen":[{"id":"K1","befehl":"...","erwartet":"...","nicht":"..."}],"urteil":"PASS" oder "FAIL"}. Genau ein Eintrag je Kennung, id ist die Kennung vor dem Doppelpunkt. FAIL, sobald ein Kriterium nicht erfüllt ist. Prüfe lieber wirklich, als es zu vermuten: ein bestandener Befehl ist ein Beleg, eine Codezeile nur eine Vermutung. Kannst du ein Kriterium ohne eigenen Befehl nicht wirklich nachweisen, dann sag das im Feld «grund» und setze «beleg» auf «diff», nicht auf «maschine». Du selbst hast keine Werkzeuge und führst nichts aus: die Befehle im Feld «pruefungen» schreibt der Server auf und führt sie aus. Deine ganze Antwort ist genau ein JSON Objekt, ohne Text und ohne Werkzeugaufruf davor oder danach.' },
     { role: 'user', content: (wdir ? 'Der Arbeitsordner der Umsetzung ist ' + wdir + '. Dort laufen deine Befehle.\n\n' : '') + 'Abnahmekriterien:\n' + crit.slice(0, 4000) + '\n\n' + (diff.length > 40000 ? 'Der Diff ist gekürzt, die nicht gezeigten Teile kennst du nicht.\\n' : '') + 'Diff:\n' + diff.slice(0, 40000) },
   ];
-  // Erst die Prüferrolle, bei leerer oder fehlerhafter Antwort die Planerrolle (manche Denkmodelle liefern den Text nicht im content)
-  let reply = '';
-  for (const role of [...new Set([cx.roles.find((x) => x.name === 'rolle-pruefer') ? 'rolle-pruefer' : '', planRole].filter(Boolean))]) {
-    try { reply = await haupt.plannerChat(cx.key, role, msgs); planner.extractJson(reply); break; } catch (e) { reply = ''; if (role === planRole) throw e; }
+  // Erst die Prüferrolle, dann die Planerrolle (manche Denkmodelle liefern den Text nicht im content).
+  // Je Rolle zwei Anläufe: einige Modelle antworten mit einem Werkzeugaufruf statt mit dem Urteil. Dann wird einmal
+  // ausdrücklich nachgefasst, statt den Lauf mit «kein JSON» anzuhalten; erst danach wechselt die Rolle.
+  const prueferRolle = cx.roles.find((x) => x.name === 'rolle-pruefer') ? 'rolle-pruefer' : '';
+  const nachfassen = 'Das war kein Urteil in JSON, sondern ein Werkzeugaufruf oder Fließtext. Du hast keine Werkzeuge und führst nichts aus. Antworte jetzt ausschließlich mit dem JSON Objekt in der verlangten Form, ohne Text davor oder danach.';
+  let j: any = null; let fehler = '';
+  for (const role of [...new Set([prueferRolle, planRole].filter(Boolean))]) {
+    let anfrage = msgs;
+    for (let versuch = 0; versuch < 2; versuch++) {
+      let text = '';
+      try { text = await haupt.plannerChat(cx.key, role, anfrage); } catch (e: any) { fehler = String(e?.message || e).slice(0, 200); break; }
+      const urteil = urteilAusJson(text);
+      if (urteil) { j = urteil; break; }
+      fehler = 'Antwort ohne Urteil in JSON (Anfang: ' + text.trim().replace(/\s+/g, ' ').slice(0, 110) + ')';
+      anfrage = [...msgs, { role: 'assistant', content: text.slice(0, 6000) }, { role: 'user', content: nachfassen }];
+    }
+    if (j) break;
   }
-  const j = planner.extractJson(reply); const roh: any[] = Array.isArray(j?.kriterien) ? j.kriterien : [];
+  if (!j) throw new Error('Der Prüfer hat kein auswertbares Urteil geliefert: ' + fehler);
+  const roh: any[] = Array.isArray(j.kriterien) ? j.kriterien : [];
   // Selbstprüfung: die vom Prüfer genannten Befehle laufen wirklich im Arbeitsordner. Ihr Ergebnis schlägt das Lesen des Diffs,
   // denn ein bestandener oder fehlgeschlagener Versuch ist ein Beleg, eine Zeile Code nur eine Vermutung.
   const auftraege = wdir ? selbstpruefung.lesen((j as any)?.pruefungen) : [];
