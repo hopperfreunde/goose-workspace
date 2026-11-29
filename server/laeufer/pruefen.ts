@@ -50,11 +50,46 @@ function karteMerken(folder: string, id: string, karte: pruefkarte.Pruefkarte) {
 // Gültig ist nur ein Urteil, nicht irgendein JSON: ein versehentlich mitgeschickter Werkzeugaufruf
 // ({"command": ...}) ist ebenfalls gültiges JSON, aber keine Antwort. Wäre er gültig, gälte der Lauf als
 // bestanden, ohne dass ein einziges Kriterium beantwortet wurde.
-function urteilAusJson(text: string): any | null {
-  try {
-    const j = planner.extractJson(text);
-    return j && Array.isArray(j.kriterien) && j.kriterien.length ? j : null;
-  } catch { return null; }
+// Manche Modelle schreiben die Antwort in mehreren JSON-Objekten hintereinander (je Kriterium eines, am Ende die
+// Prüfungen). Dann wird jedes vollständige Objekt gelesen und zusammengeführt, statt nur das erste zu nehmen –
+// sonst bliebe der Rest der Kriterien unbeantwortet und der Lauf gälte trotzdem als bestanden.
+function objekteImText(text: string): any[] {
+  const s = text.replace(/```(?:json)?/gi, '');
+  const out: any[] = [];
+  let i = 0;
+  while (i < s.length) {
+    const a = s.indexOf('{', i); if (a < 0) break;
+    let depth = 0, inStr = false, esc = false, ende = -1;
+    for (let k = a; k < s.length; k++) {
+      const c = s[k];
+      if (inStr) { if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') inStr = false; continue; }
+      if (c === '"') inStr = true; else if (c === '{') depth++; else if (c === '}') { depth--; if (depth === 0) { ende = k; break; } }
+    }
+    if (ende < 0) break;
+    try { out.push(JSON.parse(s.slice(a, ende + 1))); } catch { /* kaputtes Stück überspringen */ }
+    i = ende + 1;
+  }
+  return out;
+}
+function urteilAusJson(text: string, erwartet: string[] = []): any | null {
+  const objs = objekteImText(text);
+  if (!objs.length) return null;
+  const kriterien: any[] = []; const pruefungen: any[] = []; let urteil: any; let gesehen = false;
+  for (const o of objs) {
+    if (!o || typeof o !== 'object') continue;
+    if (o.urteil === 'PASS' || o.urteil === 'FAIL') urteil = o.urteil;
+    if (Array.isArray(o.kriterien)) { kriterien.push(...o.kriterien.filter((x: any) => x && typeof x === 'object')); gesehen = true; }
+    else if (o.id && 'erfuellt' in o) { kriterien.push(o); gesehen = true; } // Einzelkriterium in eigenem Objekt
+    if (Array.isArray(o.pruefungen)) pruefungen.push(...o.pruefungen.filter((x: any) => x && typeof x === 'object'));
+    else if (o.id && o.befehl) pruefungen.push(o);
+  }
+  if (!gesehen || !kriterien.length) return null;
+  // Jedes Kriterium muss beantwortet sein: eine halbe Antwort wird nicht als Urteil genommen, sondern nachgefasst.
+  if (erwartet.length) {
+    const ids = new Set(kriterien.map((x: any) => String(x?.id || '').trim().toUpperCase()));
+    if (erwartet.some((k) => !ids.has(String(k).toUpperCase()))) return null;
+  }
+  return { kriterien, pruefungen, urteil };
 }
 export async function verifyKriterien(p: { folder: string }, c: RunCur, st: any, wdir = ''): Promise<{ urteil: 'PASS' | 'FAIL'; text: string; kriterien: bericht.Kriterium[]; hinweis?: string; abgeschnitten?: boolean }> {
   const doc = plan.readDoc(p.folder, c.itemId);
@@ -80,7 +115,7 @@ export async function verifyKriterien(p: { folder: string }, c: RunCur, st: any,
     for (let versuch = 0; versuch < 2; versuch++) {
       let text = '';
       try { text = await haupt.plannerChat(cx.key, role, anfrage); } catch (e: any) { fehler = String(e?.message || e).slice(0, 200); break; }
-      const urteil = urteilAusJson(text);
+      const urteil = urteilAusJson(text, liste.map((k) => k.id));
       if (urteil) { j = urteil; break; }
       fehler = 'Antwort ohne Urteil in JSON (Anfang: ' + text.trim().replace(/\s+/g, ' ').slice(0, 110) + ')';
       anfrage = [...msgs, { role: 'assistant', content: text.slice(0, 6000) }, { role: 'user', content: nachfassen }];
