@@ -68,6 +68,29 @@ tor.torEntscheiden(folder, p2, i2[0].eltern, 'weiter', '');
 plan.setStatus(p2, i2[1], 'bearbeitung'); plan.setStatus(p2, i2[1], 'umgesetzt');
 assert.equal(p2.items.find((i) => i.gruppe).tor ?? null, null, 'nach dem letzten Slice gibt es nichts mehr zu entscheiden');
 
+// 6b. «Passt» am Slice ist die Entscheidung am Tor: das Tor schließt, der nächste Slice ist startbar
+const p4 = plan.emptyPlan();
+const i4 = plan.acceptDrafts(folder, p4, [d('P', 1, { gruppe: 'Passt' }), d('Q', 2, { gruppe: 'Passt' })]).map((id) => p4.items.find((i) => i.id === id));
+const g4 = p4.items.find((i) => i.gruppe);
+plan.setStatus(p4, i4[0], 'bearbeitung'); plan.setStatus(p4, i4[0], 'umgesetzt');
+assert.equal(g4.tor.nach, i4[0].id, 'nach dem ersten Slice ist das Tor offen');
+plan.setStatus(p4, i4[0], 'fertig');
+assert.equal(g4.tor ?? null, null, 'mit «Passt» schließt das Tor');
+assert.equal(g4.torLog.length, 1, 'die Entscheidung steht im Protokoll');
+assert.equal(g4.torLog[0].art, 'weiter');
+assert.equal(plan.nextItem(p4).id, i4[1].id, 'der nächste Slice ist startbar');
+plan.setStatus(p4, i4[1], 'bearbeitung');
+// Alte Tore aus früheren Ständen: der Slice ist fertig, das Tor steht noch offen -> beim Laden still geschlossen
+const p5 = plan.emptyPlan();
+const i5 = plan.acceptDrafts(folder, p5, [d('R', 1, { gruppe: 'Altlast' }), d('S', 2, { gruppe: 'Altlast' })]).map((id) => p5.items.find((i) => i.id === id));
+const g5 = p5.items.find((i) => i.gruppe);
+plan.setStatus(p5, i5[0], 'bearbeitung'); plan.setStatus(p5, i5[0], 'umgesetzt');
+g5.tor = { nach: i5[0].id, seit: '2026-01-01T00:00:00.000Z' }; i5[0].status = 'fertig';
+plan.savePlan(folder, p5);
+const q5 = plan.loadPlan(folder);
+assert.equal(q5.items.find((i) => i.gruppe).tor ?? null, null, 'ein erledigtes Tor wird beim Laden geschlossen');
+assert.equal(plan.nextItem(q5).id, i5[1].id, 'der blockierte Slice läuft danach weiter');
+
 // 7. Alte Verbünde ohne slices bekommen nie ein Tor
 const p3 = plan.emptyPlan();
 const i3 = plan.acceptDrafts(folder, p3, [d('X', 1, { gruppe: 'Alt', slice: null }), d('Y', 2, { gruppe: 'Alt', slice: null })]).map((id) => p3.items.find((i) => i.id === id));

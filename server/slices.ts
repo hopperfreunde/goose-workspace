@@ -98,11 +98,19 @@ export function abgeleitet(p: Plan): Record<string, Abgeleitet> {
 // Teile eines Features mit Slices in Reihenfolge
 export const kinder = (p: Plan, g: Item) => p.items.filter((i) => i.eltern === g.id && !i.gruppe).sort((a, b) => (a.teil || 0) - (b.teil || 0));
 
+// Ein Tor gehört zu dem Slice, nach dem es sich öffnet. Hat der Nutzer genau diesen Slice mit «Passt» bestätigt,
+// ist am Tor nichts mehr zu entscheiden; ein solches Tor hält nichts mehr auf.
+export function torErledigt(p: Plan, g: Item): boolean {
+  if (!g.tor) return false;
+  const k = p.items.find((x) => x.id === g.tor!.nach);
+  return !!k && k.status === 'fertig';
+}
+
 // Offenes Tor des Features, zu dem dieser Slice gehört (sonst null). Ein offenes Tor sperrt den Start weiterer Slices dieses Features.
 export function torSperre(p: Plan, it: Item): string | null {
   if (it.gruppe || !it.eltern) return null;
   const g = p.items.find((x) => x.id === it.eltern);
-  if (!g || !g.gruppe || !g.slices || !g.tor) return null;
+  if (!g || !g.gruppe || !g.slices || !g.tor || torErledigt(p, g)) return null;
   const nach = p.items.find((x) => x.id === g.tor!.nach);
   return `Am Feature «${g.titel}» ist das Tor nach Slice ${nach?.teil ?? '?'} offen. Entscheide zuerst: weiter, anpassen oder den Rest verwerfen.`;
 }
@@ -114,5 +122,22 @@ export function torNachStatus(p: Plan, it: Item, to: string, now: string) {
   if (!g || !g.gruppe || !g.slices) return;
   const rest = kinder(p, g).filter((k) => k.status === 'offen');
   if (to === 'umgesetzt' && rest.length) { g.tor = { nach: it.id, seit: now }; g.geaendert = now; return; }
+  // «Passt» am Slice ist die Entscheidung am Tor: der Nutzer hat den Slice abgenommen, der nächste ist frei.
+  // Ohne diesen Weg bliebe das Tor offen, obwohl nichts mehr zu entscheiden ist, und der nächste Slice wäre nie startbar.
+  if (to === 'fertig' && g.tor && g.tor.nach === it.id) { torSchliessen(g, it.id, now, 'Mit «Passt» bestätigt, der nächste Slice ist frei'); return; }
   if (g.tor && (!rest.length || (g.tor.nach === it.id && to !== 'umgesetzt' && to !== 'fertig'))) { g.tor = null; g.geaendert = now; }
+}
+
+// Tor schließen und die Entscheidung ins Protokoll schreiben; «Weiter» am Tor und «Passt» am Slice laufen hier zusammen.
+function torSchliessen(g: Item, nach: string, at: string, text: string) {
+  const log = Array.isArray(g.torLog) ? g.torLog : [];
+  log.push({ art: 'weiter', text, nach, at }); g.torLog = log.slice(-MAX_TORLOG);
+  g.tor = null; g.geaendert = at;
+}
+
+// Alte Tore aus der Zeit vor dieser Regel aufräumen: liegt der Slice schon auf «fertig», wird das Tor beim Laden still geschlossen,
+// damit Liste und Lauf dasselbe zeigen. Gespeichert wird das mit dem nächsten Schreibvorgang.
+export function toreAufraeumen(p: Plan): Plan {
+  for (const g of p.items) if (g.gruppe && torErledigt(p, g)) { g.tor = null; }
+  return p;
 }

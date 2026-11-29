@@ -6,7 +6,7 @@ import path from 'node:path';
 import type { Draft } from './planner.ts';
 import { secsOf, cleanTags, TAG_LISTE } from './planner.ts';
 import { cleanPruefkarte, type Pruefkarte } from './pruefkarte.ts';
-import { ladeSlices, abgeleitet, torSperre, torNachStatus, cleanSlice, kennungenSetzen } from './slices.ts';
+import { ladeSlices, abgeleitet, torSperre, torNachStatus, toreAufraeumen, cleanSlice, kennungenSetzen } from './slices.ts';
 import type { SliceInfo, Tor, TorEintrag, Parkplatz, Abnahme } from './slices.ts';
 import { clean as cleanNotizen } from './laufnotizen.ts';
 import * as fassungen from './fassungen.ts';
@@ -90,7 +90,7 @@ export function loadPlan(folder: string): Plan {
   const known = new Set(items.filter((i) => !i.gruppe).map((i) => i.id));
   const order = [...new Set(raw.order.map(String))].filter((x: any) => known.has(x)) as string[];
   for (const i of items) if (!i.gruppe && !order.includes(i.id)) order.push(i.id); // verlorene Einträge hinten anhängen
-  return { version: 1, next: Math.max(Number(raw.next) || 1, 1 + Math.max(0, ...items.map((i) => Number(i.id.slice(2))))), items, order, pakete, nextPaket: Math.max(Number(raw.nextPaket) || 1, 1 + Math.max(0, ...pakete.map((k) => Number(k.id.slice(2))))) };
+  return toreAufraeumen({ version: 1, next: Math.max(Number(raw.next) || 1, 1 + Math.max(0, ...items.map((i) => Number(i.id.slice(2))))), items, order, pakete, nextPaket: Math.max(Number(raw.nextPaket) || 1, 1 + Math.max(0, ...pakete.map((k) => Number(k.id.slice(2))))) }); // alte Tore, deren Slice schon «Passt» hat, halten nichts mehr auf
 }
 
 export function savePlan(folder: string, plan: Plan) {
