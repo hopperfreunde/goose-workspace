@@ -98,7 +98,13 @@ export function verlaufAnchors(events: any[]) { const out: any[] = [];
 
 // Bildschirmbreite: unter 900 px ist die Oberfläche schmal (Handy/Tablet), die Projektleiste wird dann zum Blatt.
 export const SCHMAL = 900;
-export function schmalBei(vw?: number): boolean { const w = vw || (typeof window === 'undefined' ? 1200 : window.innerWidth); return w < SCHMAL; }
+// Schmal heißt: hochkant gehalten und höchstens 900 Pixel breit. Quer gehalten gilt immer die gewohnte Ansicht,
+// auch wenn das Gerät schmal ist (Handy liegend, Tablet liegend).
+export function schmalBei(vw?: number, vh?: number): boolean {
+  if (typeof window === 'undefined' && !vw) return false;
+  const w = vw || window.innerWidth, h = vh || (typeof window !== 'undefined' ? window.innerHeight : 1200);
+  return w < SCHMAL && h > w;
+}
 // Beim Größenwechsel den Zustand nachziehen: Platz prüfen und die Projektleiste schließen, statt den Chat einzuklemmen.
 export function groessenPatch(vw: number, st: any, maxAct: (st: any) => number): any {
   const patch: any = { vw };

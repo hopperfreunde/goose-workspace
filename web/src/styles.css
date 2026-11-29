@@ -173,8 +173,9 @@ svg[width="15"], svg[width="16"], svg[width="17"] { width: 18px; height: 18px; }
 .handyBar summary{list-style:none;width:52px;height:46px;display:inline-flex;align-items:center;justify-content:center;border-radius:10px;color:var(--mu);cursor:pointer}
 .handyBar summary::-webkit-details-marker{display:none}
 .handyMehrListe{position:absolute;right:0;bottom:calc(100% + 10px);width:min(86vw,260px);box-sizing:border-box;padding:6px;background:var(--pan2);border:1px solid var(--bd);border-radius:12px;box-shadow:0 12px 34px rgba(0,0,0,.5)}
-/* Handy: senkrechte Fassung (bis 700px). Kopf kompakt, Werkzeugleiste unten, Seitenbereiche als Blätter über dem Chat. */
-@media (max-width:700px){
+/* Senkrechte Fassung: nur im Hochformat bis 900 Pixel, also Handy und Tablet hochkant.
+   Quer gehalten bleibt es bei der gewohnten Ansicht, auch auf einem schmalen Gerät. */
+@media (max-width:900px) and (orientation:portrait){
   .kopf{padding:6px 10px !important;gap:6px 8px !important;flex-wrap:nowrap !important;min-height:46px}
   .kopf .marke{display:none !important}
   .kopf .kopfRechts{display:none !important}
