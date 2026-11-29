@@ -5,6 +5,7 @@ import * as vorschau from './vorschau.ts';
 import { runner } from './laeufer/runner.ts';
 import { execFile, spawnSync, spawn } from 'node:child_process';
 import * as plan from './plan.ts';
+import * as einspielenplan from './einspielenplan.ts';
 import * as projektstand from './projektstand.ts';
 import type { Haupt } from './main.ts';
 
@@ -72,16 +73,8 @@ export function konfliktDateien(out: string): string[] {
   for (const z of zeilen) { const s = z.trim(); if (!s) break; if (/^CONFLICT|^Auto-merging|^warning/i.test(s)) continue; raus.push(s); }
   return [...new Set(raus)];
 }
-// Der Zweig, aus dem ein vorgemerktes Vorhaben kommt: erst der im Vorhaben eingetragene Zweig (Direktvorhaben aus
-// Chats), dann vorhaben/<id> (Direktlauf) und agent/<id> (Lauf mit Planer und Pruefer). Gibt es keinen davon, bleibt
-// es beim erwarteten Namen; der Aufrufer erkennt daran, dass der Zweig fehlt.
-export async function zweigVonVorhaben(folder: string, it: { id: string; zweig?: string | null }) {
-  const erwartet = plan.zweigVon(it);
-  for (const br of [...new Set([erwartet, 'agent/' + it.id])]) {
-    try { await haupt.git(folder, ['rev-parse', '--verify', '--quiet', br]); return br; } catch { /* naechster Name */ }
-  }
-  return erwartet;
-}
+// Der Zweig, aus dem ein vorgemerktes Vorhaben kommt; die Regel steht in einspielenplan.ts (pruefbar ohne Laeufer).
+export const zweigVonVorhaben = (folder: string, it: { id: string; zweig?: string | null }) => einspielenplan.zweigVonVorhaben(haupt.git, folder, it);
 // Vertraeglichkeit der vorgemerkten Vorhaben: die Zweige werden nacheinander in einer Wegwerf-Kette zusammengefuehrt
 // (nur Objekte im Git-Speicher, nichts am Arbeitsordner). Bleibt einer haengen, stehen das Vorhaben und die Datei fest.
 export async function vertraeglichkeit(folder: string, pl: plan.Plan) {
@@ -120,22 +113,19 @@ export async function vertraeglichkeit(folder: string, pl: plan.Plan) {
 export async function sammleEinspielen(folder: string, pl: plan.Plan, text = 'In die laufende App eingespielt', herkunft = 'Einspielen') {
   const ids = plan.vorgemerkt(pl);
   if (!ids.length) return [] as string[];
-  const dirty = (await haupt.git(folder, ['status', '--porcelain', '--untracked-files=no', '--', '.', ':(exclude)plan'])).trim();
-  if (dirty) throw haupt.httpError(409, 'Im Projektordner gibt es ungesicherte Änderungen: ' + dirty.split(/\r?\n/).slice(0, 4).join('; '));
-  const kopf = (await haupt.git(folder, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim();
   const ident = ['-c', 'user.name=Goose WebUI', '-c', 'user.email=goose-webui@localhost'];
+  // Erst feststellen, was wirklich zu mergen ist. Ungesicherte Aenderungen im Projektordner blockieren nur dann,
+  // wenn tatsaechlich zusammengefuehrt wird: liegt der Stand eines Vorhabens schon im Hauptzweig (etwa weil ein
+  // anderer Weg ihn bereits uebernommen hat), gibt es nichts zu schreiben und damit auch keinen Grund zu warten.
+  // Sonst haengt «Vormerken» an einer fremden, noch offenen Arbeit im selben Ordner.
+  const v = await einspielenplan.vorbereiten(haupt.git, folder, pl);
+  if (v.fehlt.length) throw haupt.httpError(409, v.fehlt.join(' '));
+  if (v.merge) {
+    const dirty = await einspielenplan.ungesichert(haupt.git, folder);
+    if (dirty) throw haupt.httpError(409, 'Im Projektordner gibt es ungesicherte Änderungen, die beim Zusammenführen im Weg stehen: ' + dirty.split(/\r?\n/).slice(0, 4).join('; ') + '. Bitte committen (oder zurückstellen), dann erneut einspielen.');
+  }
   const gemacht: string[] = [];
-  for (const id of ids) {
-    const it = pl.items.find((x) => x.id === id); const br = await zweigVonVorhaben(folder, it || { id }); const eigen = br.startsWith('vorhaben/');
-    let da = false; try { await haupt.git(folder, ['rev-parse', '--verify', '--quiet', br]); da = true; } catch { /* nur vorgemerkt, kein eigener Zweig */ }
-    const ahead = da ? Number((await haupt.git(folder, ['rev-list', '--count', kopf + '..' + br])).trim()) || 0 : 0;
-    // Kein Zweig und der genannte Commit steckt nicht im Hauptzweig: der Code liegt woanders. Lieber melden als
-    // das Vorhaben faelschlich als uebernommen vermerken.
-    const commit = it?.commit || '';
-    if (!da && commit) {
-      let drin = false; try { await haupt.git(folder, ['merge-base', '--is-ancestor', commit, kopf], 30000); drin = true; } catch { /* nicht enthalten */ }
-      if (!drin) throw haupt.httpError(409, 'Nr. ' + id.slice(2) + ' hat keinen Zweig (' + br + ' fehlt) und sein Commit ' + String(commit).slice(0, 7) + ' steckt nicht im Hauptzweig. Bitte den Zweig am Vorhaben eintragen oder den Code von Hand zusammenführen.');
-    }
+  for (const { id, br, eigen, da, ahead } of v.zu) {
     if (ahead) {
       try { await haupt.git(folder, [...ident, 'merge', '--no-ff', '-m', 'Merge ' + br + ' (' + herkunft + ', Goose Weboberfläche)', br], 180000); }
       catch (e: any) {

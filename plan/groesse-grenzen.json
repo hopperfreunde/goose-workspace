@@ -1,0 +1,11 @@
+{
+  "hinweis": "Altlasten über der Sperre. Die Zahl ist eine Obergrenze: Sie wird nie angehoben, nur gesenkt, wenn die Datei schrumpft (macht Goose selbst).",
+  "altlasten": {
+    "server/main.ts": 1905,
+    "web/src/PlanPanel.tsx": 1357,
+    "web/src/proto.ts": 912,
+    "web/src/SettingsExtra.tsx": 757,
+    "server/laeufer/runner.ts": 687,
+    "server/plan.ts": 614
+  }
+}
