@@ -11,6 +11,7 @@ import * as usage from '../usage.ts';
 import * as profile from '../profile.ts';
 import * as kriterien from '../kriterien.ts';
 import * as pruefkarte from '../pruefkarte.ts';
+import * as ll from '../litellm.ts';
 import * as groesse from '../groesse.ts';
 import * as selbstpruefung from '../selbstpruefung.ts';
 import type { Haupt } from '../main.ts';
@@ -91,6 +92,24 @@ function urteilAusJson(text: string, erwartet: string[] = []): any | null {
   }
   return { kriterien, pruefungen, urteil };
 }
+// Prueferaufruf mit eigenem Denkbudget und eigener Frist. Denkmodelle schreiben zuerst ihre Ueberlegung und antworten
+// dann; mit den 12000 Tokens des gemeinsamen Planeraufrufs war das Budget aufgebraucht, bevor ein Urteil kam
+// (finish_reason length, content leer). Gemessen waren es bis zu 287 Sekunden fuer ein Urteil, deshalb 24 000 Tokens
+// und sieben Minuten. Die Kosten rechnet die Anwendung aus den LiteLLM-Protokollen, hier geht nichts verloren.
+async function prueferChat(key: string, role: string, messages: any[]): Promise<string> {
+  const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 420000);
+  let r: Response;
+  try {
+    r = await fetch(ll.LITELLM_URL + '/v1/chat/completions', { method: 'POST', headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' }, body: JSON.stringify({ model: role, messages, temperature: 0.2, max_tokens: 24000 }), signal: ctl.signal });
+  } catch (e: any) {
+    throw new Error(e?.name === 'TimeoutError' || e?.name === 'AbortError' ? 'Der Pruefer hat nicht innerhalb von 7 Minuten geantwortet' : 'LiteLLM nicht erreichbar');
+  } finally { clearTimeout(timer); }
+  const j: any = await r.json().catch(() => null);
+  if (!r.ok) throw new Error('Pruefer Aufruf abgelehnt (' + r.status + '): ' + String(j?.error?.message || j?.detail || 'ohne Angabe').slice(0, 300));
+  const txt = j?.choices?.[0]?.message?.content;
+  if (typeof txt !== 'string' || !txt.trim()) throw new Error('Der Pruefer hat eine leere Antwort geliefert (Denkbudget aufgebraucht)');
+  return txt;
+}
 export async function verifyKriterien(p: { folder: string }, c: RunCur, st: any, wdir = ''): Promise<{ urteil: 'PASS' | 'FAIL'; text: string; kriterien: bericht.Kriterium[]; hinweis?: string; abgeschnitten?: boolean }> {
   const doc = plan.readDoc(p.folder, c.itemId);
   // Gemeinsamer Leser (server/kriterien.ts): dieselben Kriterien wie Zähler und Haken, je mit Kennung K1 …
@@ -100,27 +119,43 @@ export async function verifyKriterien(p: { folder: string }, c: RunCur, st: any,
   if (st?.basis_commit && st?.integrations_branch) { try { diff = await haupt.git(p.folder, ['diff', st.basis_commit + '..' + st.integrations_branch], 60000); } catch { /* ohne Diff prüfen */ } }
   if (!diff) return { urteil: 'PASS', text: 'kein Diff verfügbar, nur die Abnahmekommandos zählten', kriterien: [], hinweis: 'Der Prüfer hatte keine Änderungen zum Vergleichen.' };
   const cx = await haupt.plannerContext(); const planRole = haupt.db.getSetting('planRole') || 'rolle-planer';
-  const msgs = [
-    { role: 'system', content: 'Du bist Prüfer. Du bekommst Abnahmekriterien und den Diff einer Umsetzung. Deine Aufgabe ist festzustellen, ob jedes Kriterium in Wirklichkeit erfüllt ist, nicht ob der Code danach aussieht. Lies den Diff. Wo ein Kriterium nur durch Ausprobieren zu erkennen ist (Sprachbefehl, Oberfläche, Durchstich, Serververhalten), prüfst du es selbst: gib im Feld «pruefungen» je Kriterium einen Befehl an, der im Arbeitsordner der Umsetzung wirklich ausgeführt wird (Shell, 90 Sekunden je Befehl, die Ausgabe liest nur der Server). Nenne dazu «erwartet» (Text, der in der Ausgabe vorkommen muss) oder «nicht» (Text, der nicht vorkommen darf). Halte die Befehle klein und lesend, ändere keine Dateien, starte nichts Dauerhaftes. Belege ehrlich: «maschine» nur, wenn ein Test, eine Typprüfung oder dein Befehl das Kriterium belegt; «diff», wenn du es nur gelesen hast; «keiner», wenn der Diff es nicht hergibt. Antworte ausschließlich mit JSON: {"kriterien":[{"id":"K1","kriterium":"...","erfuellt":true oder false,"grund":"ein kurzer Satz","beleg":"maschine, diff oder keiner","fundstelle":"Datei und Stelle"}],"pruefungen":[{"id":"K1","befehl":"...","erwartet":"...","nicht":"..."}],"urteil":"PASS" oder "FAIL"}. Genau ein Eintrag je Kennung, id ist die Kennung vor dem Doppelpunkt. FAIL, sobald ein Kriterium nicht erfüllt ist. Prüfe lieber wirklich, als es zu vermuten: ein bestandener Befehl ist ein Beleg, eine Codezeile nur eine Vermutung. Kannst du ein Kriterium ohne eigenen Befehl nicht wirklich nachweisen, dann sag das im Feld «grund» und setze «beleg» auf «diff», nicht auf «maschine». Du selbst hast keine Werkzeuge und führst nichts aus: die Befehle im Feld «pruefungen» schreibt der Server auf und führt sie aus. Deine ganze Antwort ist genau ein JSON Objekt, ohne Text und ohne Werkzeugaufruf davor oder danach.' },
-    { role: 'user', content: (wdir ? 'Der Arbeitsordner der Umsetzung ist ' + wdir + '. Dort laufen deine Befehle.\n\n' : '') + 'Abnahmekriterien:\n' + crit.slice(0, 4000) + '\n\n' + (diff.length > 40000 ? 'Der Diff ist gekürzt, die nicht gezeigten Teile kennst du nicht.\\n' : '') + 'Diff:\n' + diff.slice(0, 40000) },
-  ];
-  // Erst die Prüferrolle, dann die Planerrolle (manche Denkmodelle liefern den Text nicht im content).
-  // Je Rolle zwei Anläufe: einige Modelle antworten mit einem Werkzeugaufruf statt mit dem Urteil. Dann wird einmal
-  // ausdrücklich nachgefasst, statt den Lauf mit «kein JSON» anzuhalten; erst danach wechselt die Rolle.
+  // Erst die Prueferrolle, dann die Planerrolle (manche Denkmodelle liefern den Text nicht im content).
+  // Denkmodelle schreiben zuerst eine lange Ueberlegung und antworten dann. Bei einem grossen Diff war dabei das
+  // Denkbudget aufgebraucht, bevor ein Urteil kam (finish_reason length, content leer). Deshalb: knapper Diff,
+  // ausdrueckliche Bitte um kurze Ueberlegung und bei unbrauchbarer Antwort ein neuer Anlauf mit noch kuerzerem
+  // Diff, statt den Lauf mit «kein JSON» anzuhalten. Hoechstens drei Anlaeufe, zusammen hoechstens sechzehn Minuten.
+  const PRUEFER_SYSTEM = 'Du bist Prüfer. Du bekommst Abnahmekriterien und den Diff einer Umsetzung. Deine Aufgabe ist festzustellen, ob jedes Kriterium in Wirklichkeit erfüllt ist, nicht ob der Code danach aussieht. Lies den Diff. Wo ein Kriterium nur durch Ausprobieren zu erkennen ist (Sprachbefehl, Oberfläche, Durchstich, Serververhalten), prüfst du es selbst: gib im Feld «pruefungen» je Kriterium einen Befehl an, der im Arbeitsordner der Umsetzung wirklich ausgeführt wird (Shell, 90 Sekunden je Befehl, die Ausgabe liest nur der Server). Nenne dazu «erwartet» (Text, der in der Ausgabe vorkommen muss) oder «nicht» (Text, der nicht vorkommen darf). Halte die Befehle klein und lesend, ändere keine Dateien, starte nichts Dauerhaftes. Belege ehrlich: «maschine» nur, wenn ein Test, eine Typprüfung oder dein Befehl das Kriterium belegt; «diff», wenn du es nur gelesen hast; «keiner», wenn der Diff es nicht hergibt. Antworte ausschließlich mit JSON: {"kriterien":[{"id":"K1","kriterium":"...","erfuellt":true oder false,"grund":"ein kurzer Satz","beleg":"maschine, diff oder keiner","fundstelle":"Datei und Stelle"}],"pruefungen":[{"id":"K1","befehl":"...","erwartet":"...","nicht":"..."}],"urteil":"PASS" oder "FAIL"}. Genau ein Eintrag je Kennung, id ist die Kennung vor dem Doppelpunkt. FAIL, sobald ein Kriterium nicht erfüllt ist. Prüfe lieber wirklich, als es zu vermuten: ein bestandener Befehl ist ein Beleg, eine Codezeile nur eine Vermutung. Kannst du ein Kriterium ohne eigenen Befehl nicht wirklich nachweisen, dann sag das im Feld «grund» und setze «beleg» auf «diff», nicht auf «maschine». Du selbst hast keine Werkzeuge und führst nichts aus: die Befehle im Feld «pruefungen» schreibt der Server auf und führt sie aus. Deine ganze Antwort ist genau ein JSON Objekt, ohne Text und ohne Werkzeugaufruf davor oder danach.';
+  // Gemessen: ein Diff von 48 000 Zeichen sind rund 14 000 Eingabetokens und wird in etwa 30 Sekunden beurteilt.
+  // Das Fenster war zu klein (16 000), dadurch sah der Pruefer die halbe Umsetzung nicht und verneinte Kriterien,
+  // die im abgeschnittenen Teil belegt waren. Jetzt passt der ganze Diff hinein; nur sehr grosse Auftraege werden gekuerzt.
+  const DIFF_MAX = 60000;
+  const KNAPP = 'Halte deine Ueberlegung kurz (hoechstens 800 Woerter) und antworte dann sofort mit dem JSON Objekt.';
   const prueferRolle = cx.roles.find((x) => x.name === 'rolle-pruefer') ? 'rolle-pruefer' : '';
-  const nachfassen = 'Das war kein Urteil in JSON, sondern ein Werkzeugaufruf oder Fließtext. Du hast keine Werkzeuge und führst nichts aus. Antworte jetzt ausschließlich mit dem JSON Objekt in der verlangten Form, ohne Text davor oder danach.';
+  const nachfassen = 'Die letzte Antwort war unbrauchbar: kein Urteil in JSON, sondern ein Werkzeugaufruf oder Fliesstext. Du hast keine Werkzeuge und fuehrst nichts aus. Antworte jetzt ausschliesslich mit dem JSON Objekt in der verlangten Form.';
+  const baueAnfrage = (grenze: number, zusatz: string) => [
+    { role: 'system', content: PRUEFER_SYSTEM + ' ' + (zusatz || KNAPP) },
+    { role: 'user', content: (wdir ? 'Der Arbeitsordner der Umsetzung ist ' + wdir + '. Dort laufen deine Befehle.\n\n' : '') + 'Abnahmekriterien:\n' + crit.slice(0, 4000) + '\n\n' + (diff.length > grenze ? 'Der Diff ist gekuerzt, die nicht gezeigten Teile kennst du nicht.\n' : '') + 'Diff:\n' + diff.slice(0, grenze) },
+  ];
+  const anlaeufe: { role: string; grenze: number; zusatz: string }[] = [
+    { role: prueferRolle, grenze: DIFF_MAX, zusatz: '' },
+    { role: prueferRolle, grenze: DIFF_MAX / 2, zusatz: KNAPP + ' ' + nachfassen },
+    { role: planRole, grenze: DIFF_MAX / 4, zusatz: KNAPP },
+  ].filter((x) => !!x.role);
+  const frist = Date.now() + 16 * 60000;
   let j: any = null; let fehler = '';
-  for (const role of [...new Set([prueferRolle, planRole].filter(Boolean))]) {
-    let anfrage = msgs;
-    for (let versuch = 0; versuch < 2; versuch++) {
-      let text = '';
-      try { text = await haupt.plannerChat(cx.key, role, anfrage); } catch (e: any) { fehler = String(e?.message || e).slice(0, 200); break; }
-      const urteil = urteilAusJson(text, liste.map((k) => k.id));
-      if (urteil) { j = urteil; break; }
-      fehler = 'Antwort ohne Urteil in JSON (Anfang: ' + text.trim().replace(/\s+/g, ' ').slice(0, 110) + ')';
-      anfrage = [...msgs, { role: 'assistant', content: text.slice(0, 6000) }, { role: 'user', content: nachfassen }];
+  for (const anlauf of anlaeufe) {
+    if (Date.now() > frist) { fehler += ' Die Frist fuer das Urteil war erreicht.'; break; }
+    let text = '';
+    try { text = await prueferChat(cx.key, anlauf.role, baueAnfrage(anlauf.grenze, anlauf.zusatz)); }
+    catch (e: any) {
+      fehler = String(e?.message || e).slice(0, 200);
+      // Ohne LiteLLM oder nach einem Abbruch sind weitere Anlaeufe zwecklos
+      if (/nicht erreichbar|abgebrochen|Frist/.test(fehler)) break;
+      continue;
     }
-    if (j) break;
+    const urteil = urteilAusJson(text, liste.map((k) => k.id));
+    if (urteil) { j = urteil; break; }
+    fehler = 'Antwort ohne Urteil in JSON (Anfang: ' + text.trim().replace(/\s+/g, ' ').slice(0, 110) + ')';
   }
   if (!j) throw new Error('Der Prüfer hat kein auswertbares Urteil geliefert: ' + fehler);
   const roh: any[] = Array.isArray(j.kriterien) ? j.kriterien : [];
@@ -141,7 +176,7 @@ export async function verifyKriterien(p: { folder: string }, c: RunCur, st: any,
   });
   const urteil = j?.urteil === 'FAIL' || ks.some((k) => k?.erfuellt === false) ? 'FAIL' : 'PASS';
   const text = ks.map((k) => (k?.erfuellt === false ? '✕ ' : k?.erfuellt === true ? '✓ ' : '· ') + String(k?.kriterium || '').slice(0, 120) + (k?.erfuellt === false && k?.grund ? ': ' + String(k.grund).slice(0, 160) : '')).join(' · ') || (urteil === 'PASS' ? 'bestanden' : 'nicht bestanden');
-  return { urteil, text, abgeschnitten: diff.length > 40000, kriterien: ks.map((k) => ({ k: String(k?.k || ''), kriterium: String(k?.kriterium || '').slice(0, 300), erfuellt: k?.erfuellt === false ? false : k?.erfuellt === true ? true : null, grund: String(k?.grund || '').slice(0, 300), ...(k?.beleg ? { beleg: k.beleg } : {}), ...(k?.fundstelle ? { fundstelle: String(k.fundstelle).slice(0, 300) } : {}) })) };
+  return { urteil, text, abgeschnitten: diff.length > DIFF_MAX, kriterien: ks.map((k) => ({ k: String(k?.k || ''), kriterium: String(k?.kriterium || '').slice(0, 300), erfuellt: k?.erfuellt === false ? false : k?.erfuellt === true ? true : null, grund: String(k?.grund || '').slice(0, 300), ...(k?.beleg ? { beleg: k.beleg } : {}), ...(k?.fundstelle ? { fundstelle: String(k.fundstelle).slice(0, 300) } : {}) })) };
 }
 // Prüferbericht in den Arbeitsverlauf (nur dorthin, nie in Auftragsdateien). Regler laut Chatverhalten, falls eingeschaltet.
 export async function berichtPosten(pid: string, folder: string, id: string, v: Pruefung, diffVon: string, diffBis: string, abschluss: string) {
