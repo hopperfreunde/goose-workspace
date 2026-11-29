@@ -34,8 +34,12 @@ const schale = (befehl: string): [string, string[]] => process.platform === 'win
 // Ein Prüfbefehl, der selbst nicht laufen konnte, sagt nichts über das Kriterium aus: fehlt das Werkzeug oder das
 // Modul, ist der Versuch kaputt, nicht die Umsetzung. Solche Fälle zählen als «nicht geprüft» und nicht als Fehlschlag,
 // damit ein Tippfehler im Befehl kein Vorhaben fälschlich in die Nachbesserung schickt.
-const KAPUTT = /command not found|: not found|not recognized as an internal or external command|is not recognized as the name of a cmdlet|No module named|ModuleNotFoundError/i;
-const unbrauchbar = (code: number, text: string) => code === 126 || code === 127 || KAPUTT.test(String(text || '').slice(0, 2000));
+// Dasselbe gilt für Befehle, die der Prüfer aus dem Kopf geschrieben hat und die deshalb nicht laufen können:
+// ein geratener Name («cannot import name»), ein Syntaxfehler im Einzeiler, oder ein Befehl, der bis zur Zeitgrenze
+// hängt, weil er etwa einen Dienst startet. Gemessen war das die häufigste Ursache falscher Fehlschläge (Nr. 2 und
+// Nr. 3 im Projekt Jarvis). Auch dann entscheidet wieder der Diff, statt dass ein kaputter Befehl das Vorhaben kippt.
+const KAPUTT = /command not found|: not found|not recognized as an internal or external command|is not recognized as the name of a cmdlet|No module named|ModuleNotFoundError|ImportError: cannot import name|SyntaxError/i;
+const unbrauchbar = (code: number, text: string, timedOut = false) => timedOut || code === 126 || code === 127 || KAPUTT.test(String(text || '').slice(0, 2000));
 
 // Letzte Zeilen der Ausgabe als Beleg: die Stelle, an der man den Fehlschlag sieht, nicht der ganze Lärm.
 const auszugAus = (t: string) => { const z = String(t || '').replace(/\r/g, '').split('\n').map((x) => x.trimEnd()).filter(Boolean); return z.slice(-6).join(' · ').slice(-400); };
@@ -53,7 +57,7 @@ export async function laufen(wdir: string, auftraege: Auftrag[]): Promise<Ergebn
     const da = (s: string) => text.includes(s);
     const ok = !r.timedOut && r.code === 0 && (!a.erwartet || da(a.erwartet)) && (!a.nicht || !da(a.nicht));
     const warum = r.timedOut ? 'Zeitüberschreitung' : r.code !== 0 ? 'Ausgang ' + r.code : a.erwartet && !da(a.erwartet) ? 'Ausgabe enthält nicht «' + a.erwartet + '»' : a.nicht && da(a.nicht) ? 'Ausgabe enthält «' + a.nicht + '», das darf nicht sein' : '';
-    out.push({ k: a.k, befehl: a.befehl, ok, code: r.code, dauerMs: Date.now() - t1, auszug: (warum ? warum + ' · ' : '') + auszugAus(text), ...(ok ? {} : { unbrauchbar: unbrauchbar(r.code, text) || undefined }) });
+    out.push({ k: a.k, befehl: a.befehl, ok, code: r.code, dauerMs: Date.now() - t1, auszug: (warum ? warum + ' · ' : '') + auszugAus(text), ...(ok ? {} : { unbrauchbar: unbrauchbar(r.code, text, r.timedOut) || undefined }) });
   }
   return out;
 }

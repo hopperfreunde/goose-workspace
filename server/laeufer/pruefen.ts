@@ -15,6 +15,7 @@ import * as pruefkarte from '../pruefkarte.ts';
 import * as ll from '../litellm.ts';
 import * as groesse from '../groesse.ts';
 import * as selbstpruefung from '../selbstpruefung.ts';
+import * as pruefweg from '../pruefweg.ts';
 import type { Haupt } from '../main.ts';
 
 let haupt: Haupt;
@@ -140,12 +141,20 @@ export async function verifyKriterien(p: { folder: string }, c: RunCur, st: any,
   if (st?.basis_commit && st?.integrations_branch) { try { diff = await haupt.git(p.folder, ['diff', st.basis_commit + '..' + st.integrations_branch], 60000); } catch { /* ohne Diff prüfen */ } }
   if (!diff) return { urteil: 'PASS', text: 'kein Diff verfügbar, nur die Abnahmekommandos zählten', kriterien: [], hinweis: 'Der Prüfer hatte keine Änderungen zum Vergleichen.' };
   const cx = await haupt.plannerContext(); const planRole = haupt.db.getSetting('planRole') || 'rolle-planer';
+  // Prüfweg des Projekts: PRUEFEN.md und vorhandene Prüfskripte. Der Prüfer soll den dokumentierten Weg nehmen
+  // dürfen, statt sich einen Einzeiler auszudenken, der an erfundenen Namen scheitert (Nr. 2 und Nr. 3 in Jarvis).
+  const weg = pruefweg.sammeln(wdir || p.folder, c.itemId);
+  const wegBlock = (weg.datei || weg.skripte.length)
+    ? '\n\nPrüfweg des Projekts (benutze ihn, statt eigene Befehle zu erfinden):\n'
+      + (weg.skripte.length ? 'Vorhandene Prüfskripte: ' + weg.skripte.join(', ') + '\n' : '')
+      + (weg.datei ? 'Aus ' + (weg.datei.split(/[\\/]/).pop() || 'PRUEFEN.md') + ':\n' + weg.text + '\n' : '')
+    : '';
   // Erst die Prueferrolle, dann die Planerrolle (manche Denkmodelle liefern den Text nicht im content).
   // Denkmodelle schreiben zuerst eine lange Ueberlegung und antworten dann. Bei einem grossen Diff war dabei das
   // Denkbudget aufgebraucht, bevor ein Urteil kam (finish_reason length, content leer). Deshalb: knapper Diff,
   // ausdrueckliche Bitte um kurze Ueberlegung und bei unbrauchbarer Antwort ein neuer Anlauf mit noch kuerzerem
   // Diff, statt den Lauf mit «kein JSON» anzuhalten. Hoechstens drei Anlaeufe, zusammen hoechstens zwanzig Minuten.
-  const PRUEFER_SYSTEM = 'Du bist Prüfer. Du bekommst Abnahmekriterien und den Diff einer Umsetzung. Deine Aufgabe ist festzustellen, ob jedes Kriterium in Wirklichkeit erfüllt ist, nicht ob der Code danach aussieht. Lies den Diff. Wo ein Kriterium nur durch Ausprobieren zu erkennen ist (Sprachbefehl, Oberfläche, Durchstich, Serververhalten), prüfst du es selbst: gib im Feld «pruefungen» je Kriterium einen Befehl an, der im Arbeitsordner der Umsetzung wirklich ausgeführt wird (Shell, 90 Sekunden je Befehl, die Ausgabe liest nur der Server). Nenne dazu «erwartet» (Text, der in der Ausgabe vorkommen muss) oder «nicht» (Text, der nicht vorkommen darf). Halte die Befehle klein und lesend, ändere keine Dateien, starte nichts Dauerhaftes. Belege ehrlich: «maschine» nur, wenn ein Test, eine Typprüfung oder dein Befehl das Kriterium belegt; «diff», wenn du es nur gelesen hast; «keiner», wenn der Diff es nicht hergibt. Antworte ausschließlich mit JSON: {"kriterien":[{"id":"K1","kriterium":"...","erfuellt":true oder false,"grund":"ein kurzer Satz","beleg":"maschine, diff oder keiner","fundstelle":"Datei und Stelle"}],"pruefungen":[{"id":"K1","befehl":"...","erwartet":"...","nicht":"..."}],"urteil":"PASS" oder "FAIL"}. Genau ein Eintrag je Kennung, id ist die Kennung vor dem Doppelpunkt. FAIL, sobald ein Kriterium nicht erfüllt ist. Prüfe lieber wirklich, als es zu vermuten: ein bestandener Befehl ist ein Beleg, eine Codezeile nur eine Vermutung. Kannst du ein Kriterium ohne eigenen Befehl nicht wirklich nachweisen, dann sag das im Feld «grund» und setze «beleg» auf «diff», nicht auf «maschine». Du selbst hast keine Werkzeuge und führst nichts aus: die Befehle im Feld «pruefungen» schreibt der Server auf und führt sie aus. Deine ganze Antwort ist genau ein JSON Objekt, ohne Text und ohne Werkzeugaufruf davor oder danach.';
+  const PRUEFER_SYSTEM = 'Du bist Prüfer. Du bekommst Abnahmekriterien und den Diff einer Umsetzung. Deine Aufgabe ist festzustellen, ob jedes Kriterium in Wirklichkeit erfüllt ist, nicht ob der Code danach aussieht. Lies den Diff. Wo ein Kriterium nur durch Ausprobieren zu erkennen ist (Sprachbefehl, Oberfläche, Durchstich, Serververhalten), prüfst du es selbst: gib im Feld «pruefungen» je Kriterium einen Befehl an, der im Arbeitsordner der Umsetzung wirklich ausgeführt wird (Shell, 90 Sekunden je Befehl, die Ausgabe liest nur der Server). Nenne dazu «erwartet» (Text, der in der Ausgabe vorkommen muss) oder «nicht» (Text, der nicht vorkommen darf). Halte die Befehle klein und lesend, ändere keine Dateien, starte nichts Dauerhaftes. Belege ehrlich: «maschine» nur, wenn ein Test, eine Typprüfung oder dein Befehl das Kriterium belegt; «diff», wenn du es nur gelesen hast; «keiner», wenn der Diff es nicht hergibt. Antworte ausschließlich mit JSON: {"kriterien":[{"id":"K1","kriterium":"...","erfuellt":true oder false,"grund":"ein kurzer Satz","beleg":"maschine, diff oder keiner","fundstelle":"Datei und Stelle"}],"pruefungen":[{"id":"K1","befehl":"...","erwartet":"...","nicht":"..."}],"urteil":"PASS" oder "FAIL"}. Genau ein Eintrag je Kennung, id ist die Kennung vor dem Doppelpunkt. FAIL, sobald ein Kriterium nicht erfüllt ist. Prüfe lieber wirklich, als es zu vermuten: ein bestandener Befehl ist ein Beleg, eine Codezeile nur eine Vermutung. Kannst du ein Kriterium ohne eigenen Befehl nicht wirklich nachweisen, dann sag das im Feld «grund» und setze «beleg» auf «diff», nicht auf «maschine». Wenn ein Prüfweg des Projekts mitgegeben ist, gilt er: benutze genau die dort genannten Befehle, Skripte und Namen und trage den passenden Befehl zu seinem Kriterium im Feld «pruefungen» ein. Erfinde niemals Datei-, Funktions- oder Endpunktnamen, die weder im Diff noch im Prüfweg stehen; im Zweifel nimm das vorhandene Prüfskript und setze «beleg» auf «diff». Du selbst hast keine Werkzeuge und führst nichts aus: die Befehle im Feld «pruefungen» schreibt der Server auf und führt sie aus. Deine ganze Antwort ist genau ein JSON Objekt, ohne Text und ohne Werkzeugaufruf davor oder danach.';
   // Gemessen: ein Diff von 48 000 Zeichen sind rund 14 000 Eingabetokens und wird in etwa 30 Sekunden beurteilt.
   // Das Fenster war zu klein (16 000), dadurch sah der Pruefer die halbe Umsetzung nicht und verneinte Kriterien,
   // die im abgeschnittenen Teil belegt waren. Jetzt passt der ganze Diff hinein; nur sehr grosse Auftraege werden gekuerzt.
@@ -155,7 +164,7 @@ export async function verifyKriterien(p: { folder: string }, c: RunCur, st: any,
   const nachfassen = 'Die letzte Antwort war unbrauchbar: kein Urteil in JSON, sondern ein Werkzeugaufruf oder Fliesstext. Du hast keine Werkzeuge und fuehrst nichts aus. Antworte jetzt ausschliesslich mit dem JSON Objekt in der verlangten Form.';
   const baueAnfrage = (grenze: number, zusatz: string) => [
     { role: 'system', content: PRUEFER_SYSTEM + ' ' + (zusatz || KNAPP) },
-    { role: 'user', content: (wdir ? 'Der Arbeitsordner der Umsetzung ist ' + wdir + '. Dort laufen deine Befehle.\n\n' : '') + 'Abnahmekriterien:\n' + crit.slice(0, 4000) + '\n\n' + (diff.length > grenze ? 'Der Diff ist gekuerzt, die nicht gezeigten Teile kennst du nicht.\n' : '') + 'Diff:\n' + diff.slice(0, grenze) },
+    { role: 'user', content: (wdir ? 'Der Arbeitsordner der Umsetzung ist ' + wdir + '. Dort laufen deine Befehle.\n\n' : '') + 'Abnahmekriterien:\n' + crit.slice(0, 4000) + wegBlock + '\n\n' + (diff.length > grenze ? 'Der Diff ist gekuerzt, die nicht gezeigten Teile kennst du nicht.\n' : '') + 'Diff:\n' + diff.slice(0, grenze) },
   ];
   const anlaeufe: { role: string; grenze: number; zusatz: string }[] = [
     { role: prueferRolle, grenze: DIFF_MAX, zusatz: '' },
@@ -180,17 +189,30 @@ export async function verifyKriterien(p: { folder: string }, c: RunCur, st: any,
   }
   if (!j) throw new Error('Der Prüfer hat kein auswertbares Urteil geliefert: ' + fehler);
   const roh: any[] = Array.isArray(j.kriterien) ? j.kriterien : [];
-  // Selbstprüfung: die vom Prüfer genannten Befehle laufen wirklich im Arbeitsordner. Ihr Ergebnis schlägt das Lesen des Diffs,
-  // denn ein bestandener oder fehlgeschlagener Versuch ist ein Beleg, eine Zeile Code nur eine Vermutung.
-  const auftraege = wdir ? selbstpruefung.lesen((j as any)?.pruefungen) : [];
-  const versuche = auftraege.length ? await selbstpruefung.laufen(wdir, auftraege) : [];
+  // Selbstprüfung: PRUEFEN.md-Befehle gehen vor (Projektpflege), danach nur Prüfer-Befehle für Kriterien ohne Projektpflege.
+  const prueferBefehle = wdir ? selbstpruefung.lesen((j as any)?.pruefungen) : [];
+  const merged = liste.map((k) => {
+    const b = weg.befehle.get(k.id);
+    if (b) return { k: k.id, befehl: b, erwartet: '', nicht: '' };
+    const p = prueferBefehle.find((a) => a.k === k.id);
+    return p || null;
+  }).filter(Boolean) as Array<{ k: string; befehl: string; erwartet?: string; nicht?: string }>;
+  // Ohne Arbeitsordner wird nichts ausgefuehrt, auch nicht der Projektpruefweg
+  const versuche = wdir && merged.length ? await selbstpruefung.laufen(wdir, merged) : [];
   const versuch = new Map(versuche.map((e) => [e.k, e]));
+  // Quelle merken, damit der Text «Projektprüfweg» statt «Selbst geprüft» steht
+  const quellKarte = new Map<string, string>();
+  for (const a of merged) quellKarte.set(a.k, weg.befehle.has(a.k) ? 'PRUEFEN.md' : 'Prüfer');
   // Je Kriterium der Beschreibung genau ein Eintrag: Zuordnung über die Kennung, sonst über die Reihenfolge; fehlt eines, bleibt es offen
   const ks: any[] = liste.map((k, i) => {
     const r = roh.find((x) => String(x?.id || '').toUpperCase() === k.id || new RegExp('^' + k.id + '\\b').test(String(x?.kriterium || ''))) ?? (roh.every((x) => !x?.id) ? roh[i] : undefined);
     const se = versuch.get(k.id);
     // Nur ein gelaufener Versuch ist ein Beleg. Konnte der Befehl selbst nicht laufen, gilt weiter das Urteil aus dem Diff.
-    if (se && !se.unbrauchbar) return { k: k.id, kriterium: k.id + ' ' + k.text, erfuellt: se.ok, grund: (se.ok ? 'Selbst geprüft, bestanden: ' : 'Selbst geprüft, fehlgeschlagen: ') + se.befehl + ' → ' + se.auszug, beleg: 'maschine', fundstelle: 'Selbstprüfung, ' + Math.max(1, Math.round(se.dauerMs / 1000)) + ' s' };
+    if (se && !se.unbrauchbar) {
+      const quelle = quellKarte.get(k.id);
+      const prefix = quelle === 'PRUEFEN.md' ? 'Projektprüfweg ' : 'Selbst geprüft, ';
+      return { k: k.id, kriterium: k.id + ' ' + k.text, erfuellt: se.ok, grund: (se.ok ? prefix + 'bestanden: ' : prefix + 'fehlgeschlagen: ') + se.befehl + ' → ' + se.auszug, beleg: 'maschine', fundstelle: 'Selbstprüfung, ' + Math.max(1, Math.round(se.dauerMs / 1000)) + ' s' };
+    }
     // «browser» ohne Browserlauf wäre eine Behauptung: hier prüft niemand im Browser, also bleibt es beim Diff.
     const vor = se?.unbrauchbar ? 'Selbstprüfung nicht ausführbar (' + se.befehl + '). ' : '';
     return { k: k.id, kriterium: k.id + ' ' + k.text, erfuellt: r?.erfuellt, grund: vor + (r ? String(r.grund || '') : 'vom Prüfer nicht beantwortet'), beleg: r?.beleg === 'browser' ? 'diff' : r?.beleg, fundstelle: r?.fundstelle };

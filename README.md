@@ -32,3 +32,9 @@ Der Server prüft dieselben Bedingungen noch einmal, bevor er irgendetwas starte
 ## Diktat
 
 Das Diktat nimmt im Browser auf und schickt die Abschrift an `/api/dictation/transcribe`. Es gibt keine Zeitgrenze mehr: Die Aufnahme wird während des Sprechens alle 30 Sekunden abgeschlossen, sofort neu gestartet und stückweise abgeschrieben, der Text erscheint fortlaufend im Eingabefeld. Der Weg dorthin, der frühere Stand mit einer Grenze von zwei Minuten und der Rückweg zu ihm stehen in `docs/diktat.md`.
+
+## Prüfweg je Projekt (PRUEFEN.md)
+
+Der Prüfer soll nicht raten, wie man ein Projekt ausprobiert. Er liest deshalb zuerst den Prüfweg: `PRUEFEN.md` im Projektordner (oder `plan/PRUEFEN.md`), dazu die im Projekt gefundenen Prüfskripte (`pruefen.sh`, `test…`, `tests/…`, `npm test`, `npm run build`, `npm run typecheck`). Beides steht im Prüfauftrag, und der Prüfer soll genau diese Befehle benutzen, statt eigene Einzeiler zu erfinden. Namen, die weder im Diff noch im Prüfweg stehen, darf er nicht verwenden.
+
+Feste Befehle je Kriterium stehen nicht in der projektweiten Datei, weil K1, K2 … je Vorhaben anders lauten, sondern in `plan/vorhaben/<id>-pruefen.md` (alternativ `plan/lauf/<id>-pruefen.md`). Zeilen der Form `- K1: <befehl>` werden gelesen und gehen dem Vorschlag des Prüfers vor: Ausgang 0 heißt erfüllt. Ein Befehl, der selbst nicht laufen kann (fehlendes Werkzeug, Syntaxfehler, erfundener Name, Zeitgrenze), gilt als «nicht geprüft» und nicht als Fehlschlag; dann entscheidet der Diff. Gelesen und geparst wird das in `server/pruefweg.ts`.
