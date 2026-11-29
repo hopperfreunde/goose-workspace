@@ -11,7 +11,22 @@ const btn = 'flex:0 0 auto;height:28px;padding:0 10px;border:1px solid var(--bd)
 const COMMON = ['google.com', 'github.com', 'youtube.com', 'stackoverflow.com', 'developer.mozilla.org', 'npmjs.com', 'wikipedia.org', 'reddit.com', 'localhost:5173', 'localhost:3000', 'localhost:8080', '127.0.0.1:5173'];
 const HIST = 'webui.preview.history';
 const bare = (x: string) => x.toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '');
-const isLocalUrl = (x: string) => { try { const uu = new URL(x); if (uu.port === '4790') return false; const h = uu.hostname.toLowerCase(); return h === 'localhost' || h === '127.0.0.1' || h === '[::1]' || h === '::1' || h.endsWith('.localhost'); } catch { return false; } };
+// Adressen, die die App selbst liefert (/ansichten/...), gelten als lokal: sie erscheinen im Rahmen und auf jedem Geraet.
+const isRelativ = (x: string) => /^\/(?!\/)/.test(String(x || '').trim());
+const istEigenerName = (h: string) => h === 'localhost' || h === '127.0.0.1' || h === '[::1]' || h === '::1' || h.endsWith('.localhost');
+const isLocalUrl = (x: string) => { if (isRelativ(x)) return true; try { const uu = new URL(x); if (uu.port === '4790') return false; return istEigenerName(uu.hostname.toLowerCase()); } catch { return false; } };
+// Am Handy zeigt 127.0.0.1 auf das Handy selbst, nicht auf den Rechner. Deshalb wird eine lokale Adresse
+// auf den Namen umgeschrieben, unter dem diese Oberfläche gerade geöffnet ist. Am Rechner ändert sich nichts.
+function geraeteAdresse(u: string): string {
+  if (!u || isRelativ(u) || typeof window === 'undefined') return u;
+  try {
+    const x = new URL(u);
+    const hier = window.location.hostname;
+    if (!istEigenerName(x.hostname.toLowerCase()) || !hier || istEigenerName(hier)) return u;
+    x.hostname = hier;
+    return x.toString();
+  } catch { return u; }
+}
 function readHist(): string[] { try { const v = JSON.parse(localStorage.getItem(HIST) || '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string').slice(0, 30) : []; } catch { return []; } }
 function pushHist(u: string) { try { const b = bare(u).replace(/\/$/, ''); localStorage.setItem(HIST, JSON.stringify([b, ...readHist().filter((x) => x !== b)].slice(0, 30))); } catch { /* Speicher nicht verfügbar */ } }
 
@@ -39,7 +54,7 @@ export function PreviewPanel({ projectId, notify }: { projectId: string | null; 
 
   useEffect(() => {
     if (!projectId) return;
-    api(base).then((r: { url: string; saved: boolean }) => { setUrl(r.url); setSaved(r.url); setIsSaved(r.saved); if (isLocalUrl(r.url)) check(r.url); }).catch((e) => notify(e.message));
+    api(base).then((r: { url: string; saved: boolean }) => { setUrl(r.url); setSaved(r.url); setIsSaved(r.saved); if (isRelativ(r.url)) setProbe({ ok: true, status: 200, ms: 0 }); else if (isLocalUrl(r.url)) check(r.url); }).catch((e) => notify(e.message));
   }, [projectId]);
 
   // Der Änderungsserver (Port 4790) setzt die Adresse von außen; er läuft im eingebauten Browser, nicht im Rahmen
@@ -69,7 +84,7 @@ export function PreviewPanel({ projectId, notify }: { projectId: string | null; 
   };
 
   const save = async () => {
-    try { const r = await api(base, { method: 'PUT', body: { url } }); pushHist(r.url); setUrl(r.url); setSaved(r.url); setIsSaved(true); setForce(false); if (isLocalUrl(r.url)) check(r.url); else setProbe(null); }
+    try { const r = await api(base, { method: 'PUT', body: { url } }); pushHist(r.url); setUrl(r.url); setSaved(r.url); setIsSaved(true); setForce(false); if (isRelativ(r.url)) setProbe({ ok: true, status: 200, ms: 0 }); else if (isLocalUrl(r.url)) check(r.url); else setProbe(null); }
     catch (e: any) { notify(e.message); }
   };
 
@@ -78,6 +93,9 @@ export function PreviewPanel({ projectId, notify }: { projectId: string | null; 
   const dirty = url.trim() !== saved;
   const external = !!saved && !isLocalUrl(saved);
   const show = mode === 'web' && saved && !external && (probe?.ok || force);
+  // Adresse, die der Rahmen und der Knopf Öffnen benutzen: am Handy auf den Rechner umgeschrieben.
+  const ziel = geraeteAdresse(saved);
+  const umgeschrieben = !!saved && ziel !== saved;
   return (
     <div style={css('display:flex;flex-direction:column;flex:1 1 0;min-height:0')}>
       <div style={css('display:flex;gap:6px;padding:8px 12px;border-bottom:1px solid var(--bd)')}>
@@ -97,15 +115,16 @@ export function PreviewPanel({ projectId, notify }: { projectId: string | null; 
             onKeyDown={(e) => { del.current = e.key === 'Backspace' || e.key === 'Delete'; if (e.key === 'Enter') save(); if ((e.key === 'Tab' || e.key === 'ArrowRight') && inp.current && inp.current.selectionStart !== inp.current.selectionEnd && inp.current.selectionEnd === url.length) { e.preventDefault(); inp.current.setSelectionRange(url.length, url.length); } }}
             style={css('flex:1 1 0;min-width:0;box-sizing:border-box;padding:6px 10px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);' + mono + 'font-size:12px')} />
           {dirty && <button onClick={save} style={css(btn)}>Speichern</button>}
-          {saved && <a href={saved} target="_blank" rel="noreferrer" style={css(btn + 'display:inline-flex;align-items:center;text-decoration:none;')} title="In neuem Tab öffnen">Öffnen</a>}
+          {saved && <a href={ziel} target="_blank" rel="noreferrer" style={css(btn + 'display:inline-flex;align-items:center;text-decoration:none;')} title="In neuem Tab öffnen">Öffnen</a>}
         </div>
         <div style={css('padding:6px 12px;font-size:12px;color:var(--mu)')}>
-          {external ? 'Externe Adresse: läuft im isolierten Workspace Browser.' : checking ? 'Prüfe Erreichbarkeit …' : probe?.ok ? 'Erreichbar (HTTP ' + probe.status + ', ' + probe.ms + ' ms). Änderungen am Code erscheinen bei Vite oder Next von selbst, sonst Neu laden.' : probe ? 'Nicht erreichbar: ' + (probe.error || 'keine Antwort') + '. Ich prüfe weiter alle 4 Sekunden.' : ''}
+          {isRelativ(saved) ? 'Seite aus der App selbst. Sie erscheint in jedem Browser, auch am Handy, und übersteht einen Neubau.' : external ? 'Externe Adresse: läuft im isolierten Workspace Browser.' : checking ? 'Prüfe Erreichbarkeit …' : probe?.ok ? 'Erreichbar (HTTP ' + probe.status + ', ' + probe.ms + ' ms). Änderungen am Code erscheinen bei Vite oder Next von selbst, sonst Neu laden.' : probe ? 'Nicht erreichbar: ' + (probe.error || 'keine Antwort') + '. Ich prüfe weiter alle 4 Sekunden.' : ''}
+          {umgeschrieben ? ' Am Handy auf ' + ziel + ' umgeschrieben, weil 127.0.0.1 dort das Gerät selbst meint; der Entwicklungsserver muss dafür im Netz erreichbar sein.' : ''}
           {!external && !isSaved && saved ? ' Adresse ist aus package.json geraten, mit Speichern festlegen.' : ''}
         </div>
         <div style={css('flex:1 1 0;min-height:0;padding:0 12px 12px;display:flex;flex-direction:column;gap:8px')}>
           {show ? (
-            <iframe key={saved + nonce} src={saved} title="Vorschau" referrerPolicy="no-referrer"
+            <iframe key={ziel + nonce} src={ziel} title="Vorschau" referrerPolicy="no-referrer"
               sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
               style={css('flex:1 1 0;min-height:420px;border:1px solid var(--bd);border-radius:10px;background:#fff')} />
           ) : external ? (

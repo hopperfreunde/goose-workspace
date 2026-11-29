@@ -17,6 +17,14 @@ Alles rund um die Vorhaben liegt dagegen dateibasiert im Projektordner unter `pl
 Der Agentenlauf schreibt ebenfalls in Dateien: `plan/state.json` hält die Pakete, `plan/entwurf.json` den Planentwurf, `plan/agentlog.jsonl` und `plan/lauf/<id>.log` das Protokoll, `plan/rezepte/` die Kopien der benutzten Rezepte je Lauf. Die Notizen des Projekts stehen in `plan/gedaechtnis.md`, `plan/entscheidungen.md` und `plan/konzepte/`. Der eingespielte Stand steht in `stand.json`, die Sicherungen liegen in `.rueckfall/`. Der Zustand der Oberfläche (offene Reiter, Filter) lebt nur im Browser im localStorage.
 
 Kurz gesagt: Chats und Projekte in SQLite, Vorhaben und alles, was der Agentenlauf berührt, in JSON- und Markdown-Dateien unter `plan/`.
+## Eigene Ansichten im Vorschau-Reiter (`data/ansichten`)
+
+Seiten, die der Assistent herstellt (Übersichten, Vergleichsbilder, kleine Auswertungen), legt er nicht in `web/dist` ab: ein neuer Bau würde sie löschen, und eine Adresse mit `127.0.0.1` zeigt am Handy auf das Handy selbst, also ins Leere. Stattdessen veröffentlicht er den Ordner mit `node tools/ansicht.mjs <Quellordner> [Name]` nach `data/ansichten/<name>`. Von dort liefert sie der Server selbst unter `/ansichten/<name>/` aus (Pfad in `server/main.ts`, Funktion `serveAnsicht`), samt Bildern und Beilagen, mit `no-store` und ohne Zugriff von außerhalb des Ordners.
+
+Als Vorschauadresse trägt er die relative Adresse `/ansichten/<name>/` ein. Sie gilt in jedem Browser und auf jedem Gerät, weil sie immer auf den Rechner zeigt, auf dem die Oberfläche gerade läuft, und sie übersteht einen Neubau der Oberfläche. Der Rahmen erlaubt das Einbetten nur für die eigene Seite (`x-frame-options: SAMEORIGIN`, `frame-ancestors 'self'`); fremde Seiten bleiben ausgesperrt.
+
+Für Entwicklungsserver anderer Projekte (Vite, Next, ein eigener Server) gilt weiter `http://127.0.0.1:<port>`. Am Handy schreibt der Vorschau-Reiter eine solche Adresse auf den Namen um, unter dem die Oberfläche gerade geöffnet ist; der Entwicklungsserver muss dafür im Netz erreichbar sein.
+
 ## Einspielen aus dem Chat (Einspiel-Karte)
 
 Sagt jemand im Chat „spiel ein“, gibt der Assistent keine Shell-Anweisung aus, sondern schreibt in seine Antwort einen Block:

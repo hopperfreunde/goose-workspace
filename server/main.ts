@@ -163,6 +163,9 @@ hauptInit1(haupt); hauptInit2(haupt); hauptInit3(haupt); hauptInit4(haupt); haup
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATA = path.join(ROOT, 'data');
 const DIST = path.join(ROOT, 'web', 'dist');
+// Eigene Seiten, die der Agent herstellt (Uebersichten, Vergleichsbilder). Sie liegen ausserhalb des Bauordners,
+// damit sie einen neuen Build ueberleben, und werden von der App selbst unter /ansichten/ ausgeliefert.
+const ANSICHTEN = path.join(DATA, 'ansichten');
 const BILDER = path.join(DATA, 'bilder');
 vorschau.init(path.join(ROOT, '.runtime'));
 chatfenster.init(path.join(ROOT, '.runtime', 'chatfenster.json'));
@@ -1311,6 +1314,8 @@ function isLocalHost(h: string): boolean { h = h.toLowerCase(); return h === 'lo
 // Speichern darf jede http oder https Adresse (auch ohne Schema eingegeben). Der Rahmen zeigt nur lokale Adressen, externe Ã¶ffnet die OberflÃ¤che in einem eigenen Tab.
 function cleanPreviewUrl(raw: unknown): string {
   let t = String(raw ?? '').trim(); if (!t) throw httpError(400, 'Keine Adresse angegeben');
+  // Adresse aus der App selbst, zum Beispiel /ansichten/galerie/. Sie gilt auf jedem Geraet, auch am Handy.
+  if (t.startsWith('/') && !t.startsWith('//')) { if (t.includes('\\') || /\s/.test(t)) throw httpError(400, 'Ungueltige Adresse'); return t; }
   if (!/^[a-z][a-z0-9+.\-]*:\/\//i.test(t)) t = (isLocalHost(t.split(/[/:?#]/)[0]) ? 'http://' : 'https://') + t;
   let u: URL; try { u = new URL(t); } catch { throw httpError(400, 'Das ist keine gÃ¼ltige Adresse. Beispiel: http://localhost:5173'); }
   if (u.protocol !== 'http:' && u.protocol !== 'https:') throw httpError(400, 'Nur http oder https ist erlaubt');
@@ -1537,16 +1542,28 @@ function readBody(req: http.IncomingMessage, limit = 1_000_000): Promise<any> {
 function needChat(id: string): Chat { const c = db.chat(id); if (!c) throw httpError(404, 'Chat nicht gefunden'); return c; }
 function needSession(c: Chat): string { if (!c.session_id) throw httpError(409, 'Der Chat wird noch angelegt'); if (goose.status !== 'ready') throw httpError(503, 'Goose ist nicht verbunden'); return c.session_id; }
 
-const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
+const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8', '.woff2': 'font/woff2', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
+// Eigene Seiten des Agenten aus data/ansichten. Sie kommen von der App selbst und duerfen deshalb im
+// Vorschau-Reiter erscheinen; fremde Seiten bleiben ausgesperrt.
+function serveAnsicht(res: http.ServerResponse, rel: string) {
+  let p = rel === '/ansichten' ? '/' : rel.slice('/ansichten'.length);
+  if (p === '' || p.endsWith('/')) p += 'index.html';
+  const file = path.resolve(ANSICHTEN, '.' + p);
+  if (!file.startsWith(ANSICHTEN + path.sep)) return json(res, 403, { error: 'verboten' });
+  if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return json(res, 404, { error: 'nicht gefunden' });
+  res.writeHead(200, { 'content-type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-frame-options': 'SAMEORIGIN', 'content-security-policy': "frame-ancestors 'self'" });
+  res.end(fs.readFileSync(file));
+}
 function serveStatic(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
   let rel = decodeURIComponent(url.pathname);
+  if (rel === '/ansichten' || rel.startsWith('/ansichten/')) return serveAnsicht(res, rel);
   if (rel === '/' || !path.extname(rel)) rel = '/index.html';
   const file = path.resolve(DIST, '.' + rel);
   if (!file.startsWith(DIST + path.sep)) return json(res, 403, { error: 'verboten' });
   if (!fs.existsSync(file)) return json(res, 404, { error: 'nicht gefunden' });
   let body: Buffer | string = fs.readFileSync(file);
   if (rel === '/index.html') body = body.toString('utf8').replace('__APP_TOKEN__', TOKEN);
-  res.writeHead(200, { 'content-type': MIME[path.extname(file)] || 'application/octet-stream', 'cache-control': rel === '/index.html' ? 'no-store' : 'max-age=3600', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY' });
+  res.writeHead(200, { 'content-type': MIME[path.extname(file)] || 'application/octet-stream', 'cache-control': rel === '/index.html' ? 'no-store' : 'max-age=3600', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-frame-options': 'SAMEORIGIN', 'content-security-policy': "frame-ancestors 'self'" });
   res.end(body);
 }
 
