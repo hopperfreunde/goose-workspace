@@ -21,6 +21,7 @@ import * as leiter from '../leiter.ts';
 import * as eingabe from './eingabe.ts';
 import { artVon, grundVon, type Art } from './abnahmefehler.ts';
 import * as pruefbefehl from './pruefbefehl.ts';
+import * as torwaechter from './torwaechter.ts';
 import type { Haupt } from '../main.ts';
 
 let haupt: Haupt;
@@ -129,7 +130,10 @@ export const runner = {
       const z = plan.loadPlan(p.folder).items.find((x) => x.id === r.stopNach);
       if (!z || (z.status !== 'offen' && z.status !== 'bearbeitung')) { r.active = false; r.stopNach = null; setStopLinie(pid, { an: true, nach: null }); setNote(pid, 'Angehalten an der Stopplinie'); return; }
     }
-    const pl = plan.loadPlan(p.folder); const n = plan.nextItem(pl);
+    const pl = plan.loadPlan(p.folder); let n = plan.nextItem(pl);
+    // Offenes Tor nach einem Slice: Mit Rückfragen bleibt es eine Sicherheitsfrage an den Nutzer. Läuft der Betrieb
+    // ohne Rückfragen (etwa über Nacht), entscheidet der Lauf selbst «weiter» und protokolliert es am Feature.
+    if (!n && ohneFragen()) n = torwaechter.naechsterOhneTor(p.folder, pl, (t) => post(pid, t));
     // Niedrige Priorität: Ist in der normalen Reihe nichts mehr offen, rückt das erste Vorhaben der niedrigen Priorität nach,
     // damit die Abarbeitung nicht vor einer leeren Reihe steht. Teile eines Features kommen gemeinsam mit, sonst zerbricht der Block.
     if (n) {

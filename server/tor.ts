@@ -1,7 +1,7 @@
 // Tor nach jedem Slice, Bug Parkplatz und Abnahme durch den Nutzer. Regeln mit Dateizugriff; die reinen Hilfen stehen in server/slices.ts.
 // Konzept: plan/konzepte/vertical-slices.md, Abschnitt 2 (Tor), 5 (Parkplatz, Abnahme) und 3 (Feld abnahme).
 import type { Item, Plan } from './plan.ts';
-import { PlanError, readDoc, addTalk, setStatus } from './plan.ts';
+import { PlanError, readDoc, addTalk, setStatus, savePlan } from './plan.ts';
 import * as fassungen from './fassungen.ts';
 import { kinder, cleanAbnahme, kriteriumKey, kriterienLesen, kriterienAbgehakt, MAX_TORLOG, MAX_PARKPLATZ } from './slices.ts';
 import { istKennung } from './kriterien.ts';
@@ -40,6 +40,22 @@ export function torEntscheiden(folder: string, p: Plan, id: string, art: unknown
   log.push({ art: a, text: t, nach, at: now() }); g.torLog = log.slice(-MAX_TORLOG);
   g.tor = null; g.geaendert = now();
   return { art: a, betroffen };
+}
+
+// Ohne Rückfragen: Ist der nächste Slice nur durch ein offenes Tor aufgehalten, entscheidet der Lauf selbst «weiter»
+// und schreibt es ins Protokoll des Features. Mit Rückfragen bleibt das Tor eine Sicherheitsfrage an den Nutzer.
+// Ein Tor zählt nur dann als Bremse, wenn der Slice davor wirklich durch ist; sonst liegt der Halt woanders.
+export function toreWeiterOhneFragen(folder: string, p: Plan): string[] {
+  const out: string[] = [];
+  for (const g of p.items) {
+    if (!g.gruppe || !g.slices || !g.tor) continue;
+    const nach = p.items.find((x) => x.id === g.tor!.nach);
+    const durch = !!nach && (nach.status === 'umgesetzt' || nach.status === 'fertig' || nach.status === 'verworfen');
+    if (!durch) continue;
+    try { torEntscheiden(folder, p, g.id, 'weiter', 'Ohne Rückfragen: automatisch weiter'); out.push('«' + g.titel + '»'); } catch { /* Tor inzwischen geschlossen */ }
+  }
+  if (out.length) savePlan(folder, p);
+  return out;
 }
 
 // Parkplatz: spontane Abweichungen sammeln; der Nutzer reicht sie später gesammelt an den Einschätzer weiter.

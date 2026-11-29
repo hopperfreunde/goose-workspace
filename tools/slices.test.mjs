@@ -142,5 +142,29 @@ tor.abnahmeSetzen(q, s1.id, '[Durchstich] geht', false);
 assert.equal(s1.abnahme, undefined);
 assert.deepEqual(tor.abnahmeStand(folder, q)[s1.id], { ok: 0, von: 1 });
 
+// Ohne Rückfragen: Ist der nächste Slice nur durch ein offenes Tor aufgehalten, entscheidet der Lauf selbst «weiter».
+// Der Fall wird an einer frischen Kopie geprüft, damit die Zusicherungen oben unberührt bleiben.
+const t2 = plan.emptyPlan();
+const ids2 = plan.acceptDrafts(folder, t2, [d('Notiz anlegen', 1), d('Notiz bearbeiten', 2)]);
+const [x, y] = ids2.map((id) => t2.items.find((i) => i.id === id));
+const g2 = t2.items.find((i) => i.gruppe);
+plan.setStatus(t2, x, 'bearbeitung'); plan.setStatus(t2, x, 'umgesetzt');
+assert.equal(t2.items.find((i) => i.id === g2.id).tor.nach, x.id, 'Tor ist nach dem umgesetzten Slice offen');
+assert.equal(plan.nextItem(t2), null, 'mit Rückfragen bleibt der nächste Slice gesperrt');
+assert.deepEqual(tor.toreWeiterOhneFragen(folder, t2), ['«' + g2.titel + '»']);
+assert.ok(!t2.items.find((i) => i.id === g2.id).tor, 'das Tor ist danach zu');
+assert.equal(t2.items.find((i) => i.id === g2.id).torLog.at(-1).art, 'weiter', 'die Entscheidung steht im Protokoll');
+assert.equal(plan.nextItem(t2).id, y.id, 'ohne Rückfragen ist der nächste Slice sofort startbar');
+// Das Tor bleibt geschlossen, auch nach dem Speichern: die Entscheidung ist dauerhaft, nicht nur im Speicher.
+plan.savePlan(folder, t2);
+{ const t3 = plan.loadPlan(folder);
+  assert.ok(!t3.items.find((i) => i.id === g2.id).tor);
+  assert.equal(plan.nextItem(t3).id, y.id); }
+// Ein Tor ohne durchgelaufenen Slice davor ist keine Bremse dieses Laufs und wird nicht angefasst.
+const tOhne = plan.emptyPlan();
+const idsOhne = plan.acceptDrafts(folder, tOhne, [d('Notiz anlegen', 1), d('Notiz bearbeiten', 2)]);
+const gOhne = tOhne.items.find((i) => i.gruppe); gOhne.tor = { nach: idsOhne[0], seit: '' };
+assert.deepEqual(tor.toreWeiterOhneFragen(folder, tOhne), [], 'ohne umgesetzten Slice bleibt das Tor stehen');
+
 fs.rmSync(folder, { recursive: true, force: true });
 console.log('slices.test.mjs: alles in Ordnung');
