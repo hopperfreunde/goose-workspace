@@ -64,9 +64,9 @@ function Card({ r, onOpen }: { r: Row; onOpen?: (id: string) => void }) {
         </div>
       </div>
 
-      <div style={css('display:flex;align-items:center;gap:10px;' + sub)} title="Anteil der umgesetzten Vorhaben, deren gemessene Tokens in der angezeigten Spanne lagen">
-        <span style={css('flex:0 0 auto')}>Treffsicherheit der Schätzungen</span>
-        <div style={css('flex:1 1 0;height:4px;border-radius:2px;background:var(--bd);overflow:hidden')}><div style={css('height:100%;width:' + (hit ?? 0) + '%;background:' + (hit == null ? 'transparent' : hit >= 60 ? 'var(--ok)' : hit >= 30 ? 'var(--warn)' : 'var(--err)'))} /></div>
+      <div style={css('display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;' + sub)} title="Anteil der umgesetzten Vorhaben, deren gemessene Tokens in der angezeigten Spanne lagen">
+        <span style={css('flex:1 1 120px;min-width:0')}>Treffsicherheit der Schätzungen</span>
+        <div style={css('flex:1 1 60px;min-width:40px;height:4px;border-radius:2px;background:var(--bd);overflow:hidden')}><div style={css('height:100%;width:' + (hit ?? 0) + '%;background:' + (hit == null ? 'transparent' : hit >= 60 ? 'var(--ok)' : hit >= 30 ? 'var(--warn)' : 'var(--err)'))} /></div>
         <span style={css('flex:0 0 auto;color:var(--tx)')}>{hit == null ? 'noch keine Messung' : hit + ' %'}</span>
         {r.lern && r.lern.n > 0 && <span style={css('flex:0 0 auto')}>aus {r.lern.n} {r.lern.n === 1 ? 'Messung' : 'Messungen'}</span>}
       </div>
@@ -87,7 +87,7 @@ export function PlanSummary({ projectId, onOpen }: { projectId?: string | null; 
   const shown = projectId ? rows.filter((r) => r.id === projectId) : rows;
   if (!shown.length) return null;
   return (
-    <div style={css('width:100%;align-self:stretch;box-sizing:border-box;display:grid;grid-template-columns:repeat(auto-fit,minmax(' + (projectId ? '420px' : '360px') + ',1fr));gap:12px')}>
+    <div style={css('width:100%;align-self:stretch;box-sizing:border-box;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,' + (projectId ? '420px' : '360px') + '),1fr));gap:12px')}>
       {shown.map((r) => <Card key={r.id} r={r} onOpen={onOpen} />)}
     </div>
   );

@@ -158,3 +158,45 @@ aside[aria-label="Projekte und Chats"] svg[width="12"] { width: 14px; height: 14
 [style*="font-size: 12.5px"],[style*="font-size: 13px"],[style*="font-size: 13.5px"] { font-size: 14px !important; }
 [style*="font-size: 15px"] { font-size: 16px !important; }
 svg[width="15"], svg[width="16"], svg[width="17"] { width: 18px; height: 18px; }
+
+/* Schmale und niedrige Bildschirme: sichtbare Höhe, gedeckelte Karten, sichere Ränder */
+.appShell{height:100vh;height:100dvh}
+.dockkarte{max-height:60vh;overflow-y:auto;overscroll-behavior:contain}
+@media (max-width:860px), (max-height:760px){
+  .dockkarte{max-height:min(46vh,380px);max-height:min(46dvh,380px)}
+  .eingabeZone{padding:6px 12px calc(10px + env(safe-area-inset-bottom))}
+}
+/* Nur auf dem Handy sichtbar: Projekte-Knopf im Kopf und die Werkzeugleiste unten */
+.nurHandy{display:none !important}
+.handyBar{display:none;position:fixed;left:0;right:0;bottom:0;height:calc(54px + env(safe-area-inset-bottom));box-sizing:border-box;padding:0 6px env(safe-area-inset-bottom);align-items:center;gap:2px;background:var(--pan);border-top:1px solid var(--bd);z-index:60;box-shadow:0 -6px 18px rgba(0,0,0,.25)}
+.handyBar details{position:relative;flex:0 0 auto;margin-left:auto}
+.handyBar summary{list-style:none;width:52px;height:46px;display:inline-flex;align-items:center;justify-content:center;border-radius:10px;color:var(--mu);cursor:pointer}
+.handyBar summary::-webkit-details-marker{display:none}
+.handyMehrListe{position:absolute;right:0;bottom:calc(100% + 10px);width:min(86vw,260px);box-sizing:border-box;padding:6px;background:var(--pan2);border:1px solid var(--bd);border-radius:12px;box-shadow:0 12px 34px rgba(0,0,0,.5)}
+/* Handy: senkrechte Fassung (bis 700px). Kopf kompakt, Werkzeugleiste unten, Seitenbereiche als Blätter über dem Chat. */
+@media (max-width:700px){
+  .kopf{padding:6px 10px !important;gap:6px 8px !important;flex-wrap:nowrap !important;min-height:46px}
+  .kopf .marke{display:none !important}
+  .kopf .kopfRechts{display:none !important}
+  .kopf .reiter{flex:1 1 auto;min-width:0}
+  .kopf .reiter > button{flex:1 1 0;min-width:0;padding:6px 2px !important;font-size:12px !important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .nurHandy{display:inline-flex !important}
+  .nurWeit{display:none !important}
+  .schiene,nav[aria-label="Seitenbereich Werkzeuge"]{display:none !important}
+  .rumpf{flex-direction:column !important;flex-wrap:nowrap !important;position:relative}
+  .rumpf > main{width:100% !important;flex:1 1 0 !important;min-height:0 !important;padding-bottom:calc(54px + env(safe-area-inset-bottom))}
+  .rumpf > main > div{flex:1 1 0 !important;min-height:0 !important}
+  .chatSpalte{flex:1 1 0 !important;min-height:0 !important}
+  .rz{display:none !important}
+  .handyBar{display:flex}
+  aside[aria-label="Projekte und Chats"]{left:0 !important;top:0 !important;bottom:calc(54px + env(safe-area-inset-bottom)) !important;width:min(90vw,340px) !important;z-index:56 !important}
+  aside[aria-label="Seitenbereich"]{position:fixed !important;inset:0 0 calc(54px + env(safe-area-inset-bottom)) 0 !important;width:auto !important;flex:none !important;z-index:56 !important;border:0 !important;background:var(--pan) !important}
+  .projektSchleier{z-index:55}
+  .eingabeZone{padding:6px 10px 10px !important}
+  .dashScroll{padding:14px 12px calc(54px + env(safe-area-inset-bottom) + 16px) !important;gap:14px !important}
+  .dockkarte{max-height:min(38dvh,300px) !important}
+}
+@media (max-width:520px){
+  .dockkarte{max-height:min(42vh,330px);max-height:min(42dvh,330px)}
+}
+.projektSchleier{position:fixed;inset:0;z-index:39;background:rgba(3,6,9,.55)}

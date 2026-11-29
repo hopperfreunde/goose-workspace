@@ -96,7 +96,7 @@ export class Workspace extends Component {
     try { localStorage.setItem('gw.current', id); } catch {}
     // Beim Öffnen über den Projektnamen (Hauptchat) bleibt das Projekt, wie es ist: auf und zu klappt nur der Pfeil
     const open = c && c.project_id && !c.verlauf && !keepFold ? { ...this.state.open, [c.project_id]: true } : this.state.open;
-    this.setState({ tab: 'chat', menu: null, pmenu: null, actSel: null, open });
+    this.setState({ tab: 'chat', menu: null, pmenu: null, actSel: null, open, ...(typeof window !== 'undefined' && window.innerWidth < 900 ? { sbOpen: false } : {}) });
     if (c && (c.status === 'done' || c.status === 'error')) this.ack(id);
     this.loadChat(id);
   }

@@ -1,6 +1,6 @@
 // @ts-nocheck
 /* Logik des Entwurfs (Main.dc.html), unverändert übernommen. Dient als Grundlage, die echten Daten werden schrittweise angeschlossen. */
-import { useEffect, useRef, useState, createElement } from 'react'; import { LaufZaehler } from './LaufZaehler';
+import { useEffect, useRef, useState, createElement } from 'react'; import { LaufZaehler } from './LaufZaehler'; import { groessenPatch, schmalBei } from './workspaceKlein';
 
 export class Proto {
   state: any = {};
@@ -17,12 +17,7 @@ export class Component extends Proto {
   constructor(props) {
     super(props);
     if (typeof window !== 'undefined') {
-      window.addEventListener('resize', () => {
-        const st = this.state; if (!st) return;
-        const patch: any = { vw: window.innerWidth };
-        if (st.sbOpen && st.actOpen && !st.actFull && this.maxAct(st) < 300) patch.sbOpen = false;
-        this.setState(patch);
-      });
+      window.addEventListener('resize', () => { const st = this.state; if (st) this.setState(groessenPatch(window.innerWidth, st, (x: any) => this.maxAct(x))); });
     }
     if (typeof document !== 'undefined') {
       document.addEventListener('mousedown', (e) => {
@@ -46,7 +41,8 @@ export class Component extends Proto {
       gitInit: true, setupAgents: true, projRecipe: true,
       projDone: false, looseNew: false,
       actOpen: false, actFilter: 'alle', actSel: null,
-      sbOpen: true, sbW: 320, actW: 460, actFull: false, leftHidden: false, drag: null,
+      vw: typeof window === 'undefined' ? 1200 : window.innerWidth,
+      sbOpen: typeof window === 'undefined' ? true : window.innerWidth >= 900, sbW: 320, actW: 460, actFull: false, leftHidden: false, drag: null,
       rightTab: 'act', brUrl: 'http://localhost:5173', brCtl: 'goose',
       ghStep: 'idle', model: 'm1', modelOpen: false,
       st: { c1: 'approval', c2: 'done', c3: 'error', c4: 'run', c5: 'idle', c6: 'idle', c7: 'done', c8: 'idle', c9: 'idle' },
@@ -126,6 +122,7 @@ export class Component extends Proto {
       this.setState(patch);
     };
     const side = this.sideOf(s.rightTab); const full = !!(s.actOpen && (s.actFull || this.maxAct(s) < 300)); const leftRail = this.leftRailPresent(s);
+    const schmal = schmalBei(s.vw);
     const mx = this.maxAct(s); const effW = this.effAct(s);
     const fullW = (typeof window === 'undefined' ? 1200 : window.innerWidth) - 58 - (leftRail ? 58 : 0) - (s.sbOpen ? s.sbW + 9 : 0) - 9 - 52;
     const beginAct = (e) => {
@@ -189,7 +186,10 @@ export class Component extends Proto {
       sbOpen: s.sbOpen, toggleSb, cycleLeft, leftHidden: !!s.leftHidden, linksOffen,
       leftLabel: s.leftHidden ? 'Linke Leiste wieder einblenden' : linksOffen ? 'Linkes Fenster schließen (nochmal klicken blendet die ganze Leiste aus)' : 'Linke Leiste ausblenden', sbW: s.sbW, actW: s.actW,
       sbBtnStyle: 'width:34px;height:34px;border-radius:9px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;background:transparent;' + (linksOffen ? 'border:1px solid var(--acc);color:var(--acc);' : 'border:1px solid var(--bd);color:var(--mu);'),
-      sbStyle: 'order:1;flex:0 0 ' + s.sbW + 'px;width:' + s.sbW + 'px;min-width:0;box-sizing:border-box;background:var(--pan);padding:14px 12px;display:flex;flex-direction:column;gap:14px;overflow-x:hidden;overflow-y:auto;align-self:stretch;min-height:0',
+      schmal,
+      sbStyle: schmal
+        ? 'order:1;position:fixed;left:58px;top:0;bottom:0;z-index:40;width:min(86vw,340px);box-sizing:border-box;background:var(--pan);padding:14px 12px;display:flex;flex-direction:column;gap:14px;overflow-x:hidden;overflow-y:auto;min-height:0;box-shadow:0 18px 50px rgba(0,0,0,.5)'
+        : 'order:1;flex:0 0 ' + s.sbW + 'px;width:' + s.sbW + 'px;min-width:0;box-sizing:border-box;background:var(--pan);padding:14px 12px;display:flex;flex-direction:column;gap:14px;overflow-x:hidden;overflow-y:auto;align-self:stretch;min-height:0',
       actStyle: 'order:' + (side === 'left' ? 3 : 7) + ';' + (full ? 'flex:1 1 0;width:auto;' : 'flex:0 0 ' + effW + 'px;width:' + effW + 'px;') + 'min-width:0;box-sizing:border-box;background:var(--pan);display:flex;flex-direction:column;overflow-x:hidden;overflow-y:auto;min-height:0',
       sbDown: begin('sbW', 300, 520, 1), sbKey: keys('sbW', 300, 520, 1), sbLn: ln('sbW'),
       actDown: beginAct, actKey: (e) => { if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; e.preventDefault(); const d = (e.key === 'ArrowRight' ? 1 : -1) * (side === 'left' ? 1 : -1) * -1 * 16; this.setState({ actW: clamp(this.effAct(this.state) - d, 240, Math.max(240, this.maxAct(this.state))), actFull: false }); }, actLn: ln('actW'),

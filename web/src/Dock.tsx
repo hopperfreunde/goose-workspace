@@ -35,7 +35,7 @@ export function parseFragen(text: string): Frage[] {
 const Pi = ({ d, s = 16 }: { d: string; s?: number }) => <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" dangerouslySetInnerHTML={{ __html: d }} />;
 const X = '<path d="M6 6l12 12M18 6L6 18"/>';
 const mono = "font-family:'JetBrains Mono',monospace;";
-const rahmen = (farbe: string) => 'margin:0 0 10px;border:1px solid var(--bd);border-top:3px solid ' + farbe + ';background:var(--pan2);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:12px;max-height:60vh;overflow-y:auto';
+const rahmen = (farbe: string) => 'margin:0 0 10px;border:1px solid var(--bd);border-top:3px solid ' + farbe + ';background:var(--pan2);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:12px';
 const knopf = (kind: 'pri' | 'sec' | 'gho') => 'display:inline-flex;align-items:center;gap:6px;border-radius:8px;padding:7px 13px;font-size:12.5px;cursor:pointer;' + (kind === 'pri' ? 'background:var(--acc);color:var(--onacc);border:0;font-weight:600' : kind === 'sec' ? 'background:transparent;color:var(--tx);border:1px solid var(--bd)' : 'background:transparent;color:var(--mu);border:0');
 
 export type Perm = { rid: string; toolCall: any; options: { optionId: string; name: string; kind: string }[] };
@@ -44,7 +44,7 @@ function FreigabeBlock({ perm, onPerm }: { perm: Perm; onPerm: (optionId: string
   const cmd = perm.toolCall?.rawInput?.command || perm.toolCall?.rawInput?.path || perm.toolCall?.title || '';
   const has = (k: string) => perm.options.some((o) => o.optionId === k);
   return (
-    <div role="group" aria-label="Freigabe angefragt" style={css(rahmen('var(--warn)'))}>
+    <div role="group" aria-label="Freigabe angefragt" className="dockkarte" style={css(rahmen('var(--warn)'))}>
       <div style={css('display:flex;align-items:flex-start;gap:8px')}>
         <div style={css('flex:1 1 0;min-width:0')}>
           <div style={css('font-weight:600;font-size:14px')}>Goose möchte etwas ausführen</div>
@@ -76,7 +76,7 @@ function FrageBlock({ fragen, onSend, onClose }: { fragen: Frage[]; onSend: (tex
   const row = (sel: boolean) => 'display:flex;align-items:flex-start;gap:10px;padding:9px 11px;border:1px solid ' + (sel ? 'var(--acc)' : 'var(--bd)') + ';border-radius:10px;cursor:pointer;background:' + (sel ? 'color-mix(in srgb,var(--acc) 12%,transparent)' : 'transparent') + ';text-align:left;color:var(--tx);font:inherit;font-size:13.5px;width:100%';
   const dot = (sel: boolean) => <span style={css('flex:0 0 auto;margin-top:2px;width:16px;height:16px;border-radius:50%;border:2px solid ' + (sel ? 'var(--acc)' : 'var(--bd)') + ';display:inline-flex;align-items:center;justify-content:center')}>{sel && <span style={css('width:8px;height:8px;border-radius:50%;background:var(--acc)')} />}</span>;
   return (
-    <div role="group" aria-label="Frage von Goose" style={css(rahmen('var(--acc)'))}>
+    <div role="group" aria-label="Frage von Goose" className="dockkarte" style={css(rahmen('var(--acc)'))}>
       <div style={css('display:flex;align-items:flex-start;gap:8px')}>
         <div style={css('flex:1 1 0;min-width:0')}>
           <div style={css('font-weight:600;font-size:14px')}>{f.frage}</div>
@@ -121,7 +121,7 @@ export function FertigBlock({ chatId, refresh, onClose, onGit, onUebernommen, no
   const uebernehmen = () => run('u', async () => { const r = await api('/api/chats/' + chatId + '/zweig/uebernehmen', { method: 'POST', body: {} }); onUebernommen(!!r.selbst); });
   const n = z.anzahl || 0;
   return (
-    <div role="group" aria-label="Goose ist fertig" style={css(rahmen('var(--ok)'))}>
+    <div role="group" aria-label="Goose ist fertig" className="dockkarte" style={css(rahmen('var(--ok)'))}>
       <div style={css('display:flex;align-items:flex-start;gap:8px')}>
         <div style={css('flex:1 1 0;min-width:0')}>
           <div style={css('font-weight:600;font-size:14px')}>Goose ist fertig</div>
@@ -157,7 +157,7 @@ export function UnterbrochenBlock({ chatId, u, onClose, notify }: { chatId: stri
     catch (e: any) { notify(e.message); setBusy(''); }
   };
   return (
-    <div role="group" aria-label="Chat unterbrochen" style={css(rahmen('var(--warn)'))}>
+    <div role="group" aria-label="Chat unterbrochen" className="dockkarte" style={css(rahmen('var(--warn)'))}>
       <div style={css('display:flex;align-items:flex-start;gap:8px')}>
         <div style={css('flex:1 1 0;min-width:0')}>
           <div style={css('font-weight:600;font-size:14px')}>Unterbrochen</div>
