@@ -4,7 +4,7 @@ import * as usage from '../usage.ts';
 import * as rollen from '../rollen.ts';
 import * as ll from '../litellm.ts';
 import * as plan from '../plan.ts';
-import { type Rueckfrage } from '../main.ts';
+import type { Rueckfrage } from '../main.ts';
 import * as planner from '../planner.ts';
 import crypto from 'node:crypto';
 import * as ablauf from '../ablauf.ts';

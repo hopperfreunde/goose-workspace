@@ -4,6 +4,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { css } from './css';
 import { api } from './api';
+import { Pruefstand } from './Pruefstand';
 
 type Datei = { key: string; name: string; groesse: number; fassungen: number };
 type Delta = { plus: number; minus: number; gleich: number };
@@ -93,6 +94,8 @@ export function Werkstatt({ projectId, titel, notify, onBack }: { projectId: str
         <input type="checkbox" checked={u.hueter} onChange={(e) => schalter(e.target.checked)} style={css('width:15px;height:15px;accent-color:var(--acc)')} />
         <span style={css('flex:1 1 0;min-width:0')}>Der Hüter darf die Anweisungen dieser Rezepte selbst fortschreiben. Jede Änderung erscheint hier als Fassung und wird nach drei Läufen gemessen; wird die Rolle schlechter, springt die Datei zurück.</span>
       </label>
+
+      <Pruefstand projectId={projectId} notify={notify} />
 
       <div style={css('display:grid;grid-template-columns:230px minmax(0,1fr);gap:10px;align-items:start')}>
         <div style={css('display:flex;flex-direction:column;gap:2px;border:1px solid var(--bd);border-radius:10px;padding:6px;max-height:70vh;overflow:auto')}>

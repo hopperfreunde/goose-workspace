@@ -196,6 +196,20 @@ async function bewerteRezept(h: Haken, st: Stand, pid: string) {
   st.offenRezept = null; st.seitAenderung = st.zaehler;
 }
 
+// Eine Rezeptänderung, die der Prüfstand gemessen hat (nicht der Hüter aus Vermutungen): sie wird wie eine eigene
+// Änderung behandelt und nach drei echten Läufen nachgemessen. Fällt die Quote der Rolle, nimmt der Hüter sie zurück.
+// Damit steht hinter jeder übernommenen Fassung ein gemessenes Ergebnis und eine laufende Kontrolle.
+export function merkeRezept(folder: string, o: { key: string; von: number; nach: number; rolle: string; grund: string }) {
+  try {
+    const st = stand(folder); const es = leiter.lies(folder);
+    const qv = quote(es.slice(-12));
+    st.offenRezept = { key: o.key, von: o.von, nach: o.nach, rolle: o.rolle, at: new Date().toISOString(), quoteVorher: qv, versucheVorher: Math.min(12, es.length) };
+    st.seitAenderung = st.zaehler;
+    schreib(folder, standDatei(folder), JSON.stringify(st, null, 2) + '\n');
+    zeile(folder, { at: new Date().toISOString(), art: 'vorschlag', rezept: o.key, alt: o.von, neu: o.nach, grund: o.grund, quoteVorher: qv, versuche: es.length });
+  } catch { /* Hüter ist Beiwerk, nie ein Grund zum Anhalten */ }
+}
+
 // Welches Rezept gehört zur schwächsten Rolle? Die Datei mit dem passenden goose_model und der niedrigsten Quote
 // bei mindestens zwei Versuchen. Nur Rezepte mit instructions-Block kommen in Frage; das Hauptrezept (der Verteiler,
 // der selbst nichts umsetzt) zuletzt.

@@ -38,7 +38,7 @@ import * as chatfenster from './chatfenster.ts';
 import * as chatstil from './chatstil.ts';
 import * as bericht from './bericht.ts';
 import * as projektstand from './projektstand.ts';
-import * as rezeptchat from './rezeptchat.ts';
+import * as rezeptchat from './rezeptchat.ts'; import * as pruefstand from './pruefstand/index.ts';
 import type { ChildProcess } from 'node:child_process';
 import { ablaufChats, isRunChat, loadVerlauf, ablaufChat } from './laeufer/verlauf.ts';
 import { runs, anbieterVon, RS, werLive } from './laeufer/zustand.ts';
@@ -1881,7 +1881,7 @@ goose.start().then(() => {
 
 // Nach Updates sehen: kurz nach dem Start einmal und danach taeglich. Fehler bleiben still,
 // die Einstellungen zeigen sie. Der Start wird dadurch nicht aufgehalten.
-update.starten();
+update.starten(); pruefstand.takt(haupt); // Prüfstand misst im Leerlauf
 
 // Zweiter, unsichtbarer Browser nur fuer die eigene Oberflaeche. Er darf ausschliesslich diesen Server oeffnen,
 // damit ein Agent die Oberflaeche selbst pruefen kann (Bild, Text, Klick nach Text).

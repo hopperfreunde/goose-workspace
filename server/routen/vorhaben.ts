@@ -22,6 +22,7 @@ import * as vorschau from '../vorschau.ts';
 import * as groesseRoute from './groesse.ts';
 import * as hueterRoute from './hueter.ts';
 import { routenWerkstatt } from './werkstatt.ts';
+import { routenPruefstand } from './pruefstand.ts';
 import type { Haupt } from '../main.ts';
 import http from 'node:http';
 import { WEITER } from './weiter.ts';
@@ -457,5 +458,6 @@ export async function routenVorhaben(req: http.IncomingMessage, res: http.Server
       return haupt.json(res, 200, { ok: true });
     }
     { const r = await routenWerkstatt(haupt, req, res, url, m, parts); if (r !== WEITER) return; }
+    { const r = await routenPruefstand(haupt, req, res, url, m, parts); if (r !== WEITER) return; }
     return WEITER;
 }

@@ -164,6 +164,10 @@ function pruefen(alt: string, neu: string): { ok: boolean; grund?: string } {
   return { ok: true };
 }
 
+// Dieselbe Prüfung für einen Vorschlag, der noch nicht geschrieben ist (Prüfstand, Hüter): so fällt eine unzulässige
+// Variante schon vor dem Lauf weg, statt erst beim Schreiben zu scheitern.
+export function pruefenText(alt: string, neu: string): { ok: boolean; grund?: string } { return pruefen(alt, neu); }
+
 function ereignis(pid: string, e: Ereignis) {
   try { fs.mkdirSync(ordner(pid), { recursive: true }); fs.appendFileSync(verlaufDatei(pid), JSON.stringify(e) + '\n', 'utf8'); } catch { /* Protokoll verloren */ }
 }

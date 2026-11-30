@@ -1,0 +1,75 @@
+// Prüfstand: derselbe Auftrag, gemessen statt gemeint. Aufruf: node tools/pruefstand.test.mjs
+// Der wichtigste Punkt ist der Takt: die Simulation darf nur in der Pause laufen, nie während ein Modell arbeitet.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import * as pruefstand from '../server/pruefstand/index.ts';
+import { ablage, abnehmen } from '../server/pruefstand/aufgabe.ts';
+import { execFile } from 'node:child_process';
+
+const pid = 'test-pruefstand-' + process.pid;
+const ordner = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'data', 'pruefstand', pid);
+
+// Ein Haupt mit genau den Feldern, die der Takt und die Anzeige anfassen.
+const haupt = (o = {}) => ({
+  goose: { status: o.bereit === false ? 'starting' : 'ready' },
+  live: new Map([['c1', { prompting: !!o.arbeitet }]]),
+  db: { project: () => null, projects: () => (o.einschaetzer ? [{ id: 'p1' }] : []) },
+  planerLaufOffen: () => (o.einschaetzer ? {} : null),
+  templatePath: () => '',
+});
+
+try {
+  // K1: Ohne Datei ist der Prüfstand eingeschaltet, aber es läuft nichts
+  const s0 = pruefstand.stand(pid);
+  assert.equal(s0.an, true, 'im Leerlauf messen ist voreingestellt');
+  assert.equal(s0.laeuft, false);
+  assert.deepEqual(s0.ergebnisse, []);
+  assert.deepEqual(s0.belege, []);
+
+  // K2: Der Schalter wirkt und überlebt das Neuladen
+  pruefstand.setAn(pid, false);
+  assert.equal(pruefstand.stand(pid).an, false, 'der Schalter wird gespeichert');
+  pruefstand.setAn(pid, true);
+  assert.equal(pruefstand.stand(pid).an, true);
+
+  // K3: Der Belegkasten liefert den jüngsten Fehlschlag zuerst – dort steht, woran es lag
+  fs.mkdirSync(ordner, { recursive: true });
+  fs.writeFileSync(path.join(ordner, 'belege.jsonl'), [
+    JSON.stringify({ at: '2026-11-30T08:00:00Z', variante: 'Jetzige Fassung', ok: false, beleg: 'Pruefer: Kriterium fehlt' }),
+    JSON.stringify({ at: '2026-11-30T08:05:00Z', variante: 'Vorschlag 1', ok: true }),
+    JSON.stringify({ at: '2026-11-30T08:10:00Z', variante: 'Vorschlag 2', ok: false, beleg: 'Merge: Konflikt' }),
+  ].join('\n') + '\n', 'utf8');
+  const b = pruefstand.belege(pid);
+  assert.equal(b.length, 3);
+  assert.equal(b[0].beleg, 'Merge: Konflikt', 'neuester Beleg zuerst');
+  assert.match(b[2].beleg || '', /Kriterium fehlt/, 'der älteste Beleg bleibt erhalten');
+
+  // K4: Ruhe heißt: Goose verbunden, kein Chat arbeitet, kein Lauf läuft
+  assert.equal(pruefstand.leerlauf(haupt()).ruhe, true, 'ohne Arbeit ist Ruhe');
+  assert.equal(pruefstand.leerlauf(haupt({ arbeitet: true })).ruhe, false, 'ein laufender Chat ist keine Ruhe');
+  assert.equal(pruefstand.leerlauf(haupt({ bereit: false })).ruhe, false, 'ohne Goose wird nicht gemessen');
+  assert.equal(pruefstand.leerlauf(haupt({ einschaetzer: true })).ruhe, false, 'eine laufende Einschätzung ist keine Ruhe');
+
+  // K5: Ohne Projekt startet nichts, und der Takt hält bei fehlender Werkstatt still an
+  assert.equal(pruefstand.starten(haupt(), 'gibtsnicht').ok, false);
+  assert.doesNotThrow(() => pruefstand.takt(haupt()), 'der Takt darf nie etwas anhalten');
+  assert.equal(pruefstand.zielRezept(pid, { folder: '/tmp' }), 'subrecipes/umsetzer', 'ohne Werkstatt gilt der Umsetzer');
+
+  // K6: Der Maßstab selbst stimmt – die leere Hülle fällt durch, eine richtige Lösung besteht
+  const sand = fs.mkdtempSync(path.join(os.tmpdir(), 'pruefstand-sand-'));
+  const lauf = (cmd, args, cwd) => new Promise((ok) => execFile(cmd, args, { cwd }, (e, out, err) => ok({ code: e ? (typeof e.code === 'number' ? e.code : 1) : 0, out: String(out || ''), err: String(err || '') })));
+  ablage(sand);
+  const leer = await abnehmen(sand, lauf);
+  assert.equal(leer.ok, false, 'ohne Umsetzung besteht die Aufgabe nicht');
+  assert.match(leer.beleg, /noch nicht umgesetzt/, 'der Beleg nennt den konkreten Fehler');
+  fs.writeFileSync(path.join(sand, 'src', 'rabatt.mjs'), "export function rabatt(preisCent, kunde) {\n  let p = preisCent;\n  if (p >= 10000) p = Math.round(p * 0.9);\n  if (kunde && kunde.stammkunde) p = Math.round(p * 0.95);\n  return Math.max(0, p);\n}\n", 'utf8');
+  const gut = await abnehmen(sand, lauf);
+  assert.equal(gut.ok, true, 'eine richtige Lösung besteht: ' + gut.text.slice(-200));
+  fs.rmSync(sand, { recursive: true, force: true });
+
+  console.log('Prüfstand: alle Fälle bestanden');
+} finally {
+  fs.rmSync(ordner, { recursive: true, force: true });
+}
