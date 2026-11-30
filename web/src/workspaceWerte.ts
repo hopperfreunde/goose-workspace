@@ -25,7 +25,7 @@ import { LetzteEingabe } from './LetzteEingabe';
 
 export function werteVon(v: any) {
   const { d, s, set, dlg, mvVals, cur, curLive, chats, projects, q, leave, finish, projItems, left, arRows, delRows, seg, looseOver, pinned, loose, dash, sliceAktiv, sliceProj, pr, curV, st, modelOpt, modelHint, alle, models, mode, lastUser, agentSel, actNeu, f, klarKey, klarAb, actRev, timeline, acts, actAgents, actFilters, ncId, ncP, useRecipe, ncLocked, blocked, startNc, g, gooseOk } = ableiten(v);
-  return {
+  const werte: any = {
     // Kopfleiste
     gooseText: !d.connected ? 'Backend nicht erreichbar' : gooseOk ? 'goose acp verbunden' : g && g.status === 'starting' ? 'Goose startet' : 'Goose nicht verbunden, Neustart läuft',
     gooseVer: (g && g.version ? 'Goose ' + g.version : 'ACP') + (d.stand && d.stand.nummer ? ' · Workspace v0.' + String(d.stand.nummer).padStart(3, '0') : ''),
@@ -73,7 +73,7 @@ export function werteVon(v: any) {
       onWartenSofort: (id: string) => { void v.wartenSofort(id); },
       items: buildTranscript(d.events).items, hasChat: !!cur, loading: !!d.loadingChat && !!(cur && cur.session_id), creating: !!(cur && cur.creating), isLoose: !!cur && !cur.project_id, isRecipe: false, folder: cur ? cur.folder : '',
       // Dieselbe Karte über der Eingabe auch am Ende des Verlaufs: Kleine Bildschirme zeigen sie dort im Chat, große wie bisher über der Eingabe (gesteuert in styles.css).
-      unten: () => v.dock,
+      unten: () => werte.dock,
       permission: curLive.permission, rueckfrage: (curLive as any).rueckfrage || null, onRueckfrage: (id: string, antworten: any[]) => api('/api/chats/' + cur.id + '/rueckfrage', { body: { id, antworten } }).then(() => undefined).catch((e) => v.notify(e.message)), error: curLive.error, running: !!(cur && cur.running), actSel: s.actSel, actOpen: s.actOpen,
       onChip: (id) => { const sb = (d.subs || []).find((x) => x.toolCallId === id); if (sb) { v.setState({ actOpen: true, rightTab: 'act' }); v.pickAgent(sb.sid); } else v.setState({ actOpen: true, rightTab: 'act', actSel: id, actFilter: 'alle', actAgent: null }); },
       onPerm: (optionId) => api('/api/chats/' + cur.id + '/permission', { body: { rid: curLive.permission.rid, optionId } }).catch((e) => v.notify(e.message)),
@@ -297,4 +297,5 @@ export function werteVon(v: any) {
     goArchive: () => { v.setState({ tab: 'archive' }); v.loadTrash(); },
     toastOpen: !!s.toast, toastText: s.toast || ''
   };
+  return werte;
 }

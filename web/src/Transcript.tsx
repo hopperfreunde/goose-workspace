@@ -183,15 +183,22 @@ export function Transcript(p: TranscriptProps) {
   const toEnd = () => { const el = scroller.current; if (!el) return; stick.current = true; el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' }); setAway(false); };
   const [edit, setEdit] = React.useState<{ id: string; text: string } | null>(null);
   const canRewind = !p.running && !p.permission && !p.loading;
+  // Die Karte (Freigabe, Frage, Fertig, Unterbrochen) steht auf kleinen Bildschirmen im Verlauf.
+  // Sie wird hier einmal erzeugt, damit der Sprung ans Ende auch dann greift, wenn nur die Karte
+  // neu ist und sich sonst kein Eintrag geaendert hat.
+  const untenInhalt = p.unten?.() ?? null;
+  const karteDa = !!untenInhalt;
   // Neue Nutzernachricht: immer ans Ende springen, auch wenn zuvor nach oben gescrollt wurde
   const userCount = p.items.reduce((n, i) => n + (i.kind === 'user' ? 1 : 0), 0);
   const prevUser = useRef(userCount);
+  const prevKarte = useRef(karteDa);
   useEffect(() => {
     const el = scroller.current; if (!el) return;
     const neu = userCount > prevUser.current; prevUser.current = userCount;
-    if (neu && !p.jump) { stick.current = true; setAway(false); el.scrollTop = el.scrollHeight; return; }
+    const karteNeu = karteDa && !prevKarte.current; prevKarte.current = karteDa;
+    if ((neu || karteNeu) && !p.jump) { stick.current = true; setAway(false); el.scrollTop = el.scrollHeight; return; }
     if (stick.current && !p.jump) el.scrollTop = el.scrollHeight;
-  }, [p.items, p.permission, p.error]);
+  }, [p.items, p.permission, p.error, karteDa]);
   // Sprungmarken im Arbeitsverlauf: Abschnitt eines Vorhabens anhand seiner Überschrift «▶ Nr. N · …» finden
   const goTo = (key: string, occ = 0) => {
     const el = scroller.current; if (!el) return false;
@@ -443,7 +450,7 @@ export function Transcript(p: TranscriptProps) {
         ))}
         {p.error && !p.running && !p.items.some((i) => i.kind === 'error') && <ErrorCard title="Verbindung oder Lauf fehlgeschlagen" text={p.error} onRetry={p.onRetry} />}
         {/* Karte über der Eingabe: auf kleinen Bildschirmen steht sie hier im Verlauf und scrollt mit, auf großen bleibt sie über der Eingabe. */}
-        {(() => { const u = p.unten?.(); return u ? <div className="dockImVerlauf">{u}</div> : null; })()}
+        {untenInhalt ? <div className="dockImVerlauf">{untenInhalt}</div> : null}
       </div>
     </div>
     {zoom && <Lightbox src={zoom} onClose={() => setZoom(null)} />}
