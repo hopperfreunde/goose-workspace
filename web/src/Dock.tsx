@@ -183,12 +183,18 @@ export function Dock(p: {
   unterbrochen?: { chatId: string; u: Unterbrochen } | null; onUnterbrochenWeg?: () => void; notify?: (m: string) => void;
   fertig?: React.ReactNode;
 }) {
-  if (p.perm) return <FreigabeBlock perm={p.perm} onPerm={p.onPerm} />;
-  if (p.aktion) return <div style={css('margin:0 0 10px')}><AktionKarte key={p.aktion.id} ak={p.aktion} onSend={(option, text) => p.onAktion(p.aktion!.id, option, text)} /></div>;
-  if (p.rueckfrage) return <div style={css('margin:0 0 10px')}><RueckfrageKarte key={p.rueckfrage.id} rf={p.rueckfrage} onSend={(a) => p.onRueckfrage(p.rueckfrage!.id, a)} /></div>;
-  if (p.frage) return <FrageBlock key={p.frage.id} fragen={p.frage.fragen} onSend={p.onFrage} onClose={() => p.onFrageWeg(p.frage!.id)} />;
-  if (p.unterbrochen) return <UnterbrochenBlock key={p.unterbrochen.chatId + p.unterbrochen.u.at} chatId={p.unterbrochen.chatId} u={p.unterbrochen.u} onClose={() => p.onUnterbrochenWeg?.()} notify={(m) => p.notify?.(m)} />;
-  return p.fertig || null;
+  // Der Inhalt steckt in einem eigenen Halter, damit die Oberfläche dieselbe Karte an zwei Stellen zeigen kann:
+  // über der Eingabe (große Bildschirme) oder am Ende des Verlaufs (kleine Bildschirme, gescrollt wird der Chat).
+  // Sichtbar ist immer nur eine der beiden Fassungen, gesteuert über .dockhalter und .dockImVerlauf in styles.css.
+  let inhalt: React.ReactNode = null;
+  if (p.perm) inhalt = <FreigabeBlock perm={p.perm} onPerm={p.onPerm} />;
+  else if (p.aktion) inhalt = <div style={css('margin:0 0 10px')}><AktionKarte key={p.aktion.id} ak={p.aktion} onSend={(option, text) => p.onAktion(p.aktion!.id, option, text)} /></div>;
+  else if (p.rueckfrage) inhalt = <div style={css('margin:0 0 10px')}><RueckfrageKarte key={p.rueckfrage.id} rf={p.rueckfrage} onSend={(a) => p.onRueckfrage(p.rueckfrage!.id, a)} /></div>;
+  else if (p.frage) inhalt = <FrageBlock key={p.frage.id} fragen={p.frage.fragen} onSend={p.onFrage} onClose={() => p.onFrageWeg(p.frage!.id)} />;
+  else if (p.unterbrochen) inhalt = <UnterbrochenBlock key={p.unterbrochen.chatId + p.unterbrochen.u.at} chatId={p.unterbrochen.chatId} u={p.unterbrochen.u} onClose={() => p.onUnterbrochenWeg?.()} notify={(m) => p.notify?.(m)} />;
+  else inhalt = p.fertig || null;
+  if (!inhalt) return null;
+  return <div className="dockhalter">{inhalt}</div>;
 }
 
 export type Kontext = { used: number; schwelle: number; limit: number; anteil: number; summary: number; komp?: { von: number; auf: number; at: number } | null; pending?: boolean; pendingSeit?: number };

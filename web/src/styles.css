@@ -162,6 +162,19 @@ svg[width="15"], svg[width="16"], svg[width="17"] { width: 18px; height: 18px; }
 /* Schmale und niedrige Bildschirme: sichtbare Höhe, gedeckelte Karten, sichere Ränder */
 .appShell{height:100vh;height:100dvh}
 .dockkarte{max-height:60vh;overflow-y:auto;overscroll-behavior:contain}
+/* Karten über der Eingabe (Freigabe, Frage, Rückfrage, Fertig, Unterbrochen) stehen zweimal im Baum:
+   einmal am gewohnten Platz über der Eingabe, einmal am Ende des Verlaufs. Sichtbar ist immer nur eine Fassung.
+   Auf großen Bildschirmen bleibt alles wie bisher, auf kleinen Bildschirmen scrollt die Karte mit dem Verlauf
+   und nimmt dem Eingabefeld keinen Platz mehr weg. */
+.dockImVerlauf{display:block}
+@media (min-width:901px){
+  .dockImVerlauf{display:none}
+}
+@media (max-width:900px){
+  .eingabeZone .dockhalter{display:none}
+  /* Im Verlauf wächst die Karte mit und wird nicht in sich selbst scrollbar; gescrollt wird der Chat. */
+  .dockImVerlauf .dockkarte{max-height:none !important;overflow-y:visible}
+}
 @media (max-width:860px), (max-height:760px){
   .dockkarte{max-height:min(46vh,380px);max-height:min(46dvh,380px)}
   .eingabeZone{padding:6px 12px calc(10px + env(safe-area-inset-bottom))}

@@ -21,6 +21,9 @@ export type TranscriptProps = {
   // Arbeitsverlauf: gegliederte Anzeige mit Kopfkarte je Vorhaben, Phasen und Kapseln (Schritt S7)
   verlaufAnsicht?: boolean;
   items: Item[];
+  // Karte über der Eingabe am Ende des Verlaufs zeigen (Freigabe, Frage, Rückfrage, Fertig, Unterbrochen):
+  // auf kleinen Bildschirmen scrollt sie dann mit dem Chat, auf großen bleibt sie über der Eingabe sichtbar.
+  unten?: () => React.ReactNode;
   showThinking: boolean;
   hasChat: boolean;
   loading: boolean;
@@ -439,6 +442,8 @@ export function Transcript(p: TranscriptProps) {
           </div>
         ))}
         {p.error && !p.running && !p.items.some((i) => i.kind === 'error') && <ErrorCard title="Verbindung oder Lauf fehlgeschlagen" text={p.error} onRetry={p.onRetry} />}
+        {/* Karte über der Eingabe: auf kleinen Bildschirmen steht sie hier im Verlauf und scrollt mit, auf großen bleibt sie über der Eingabe. */}
+        {(() => { const u = p.unten?.(); return u ? <div className="dockImVerlauf">{u}</div> : null; })()}
       </div>
     </div>
     {zoom && <Lightbox src={zoom} onClose={() => setZoom(null)} />}
