@@ -20,6 +20,7 @@ import * as ablauf from '../ablauf.ts';
 import * as ziel from '../ziel.ts';
 import * as vorschau from '../vorschau.ts';
 import * as groesseRoute from './groesse.ts';
+import * as hueterRoute from './hueter.ts';
 import type { Haupt } from '../main.ts';
 import http from 'node:http';
 import { WEITER } from './weiter.ts';
@@ -254,6 +255,8 @@ export async function routenVorhaben(req: http.IncomingMessage, res: http.Server
         // Größenwächter: Übersicht für Dashboard und Vorhabenliste, Kürzen nur nach Bestätigung als Vorhaben
         if (parts[4] === 'groesse' && !parts[5] && m === 'GET') return haupt.json(res, 200, groesseRoute.uebersicht(p.folder, pl, url.searchParams.has('frisch')));
         if (parts[4] === 'groesse' && parts[5] === 'kuerzen' && !parts[6] && m === 'POST') { const r = groesseRoute.kuerzenAnlegen(p.folder, pl, b.datei); if (r.neu) plan.savePlan(p.folder, pl); return out(r.neu ? 201 : 200, { created: r.id, neu: r.neu }); }
+        // Hüter: Stellschrauben, Stand und bisheriger Weg (nur lesen, gedreht wird nur im Lauf)
+        if (parts[4] === 'hueter' && !parts[5] && m === 'GET') return haupt.json(res, 200, hueterRoute.uebersicht(p.folder));
         if (parts[4] === 'items' && !parts[5] && m === 'POST') { const it = plan.createItem(p.folder, pl, b); plan.savePlan(p.folder, pl); return out(201, { created: it.id }); }
         // Arbeitspakete: anlegen (mit Vorhaben), zuordnen, umbenennen, auflösen, einreihen (optional mit Stopplinie am Paketende)
         if (parts[4] === 'pakete' && !parts[5] && m === 'POST') { const k = plan.createPaket(pl, b.name, b.ids); plan.savePlan(p.folder, pl); return out(201, { created: k.id }); }

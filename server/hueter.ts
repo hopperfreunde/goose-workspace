@@ -61,7 +61,7 @@ export function stellen(folder: string, schluessel: string, v: number, grund: st
   return { ok: true, text: r.name + ': ' + alt + ' → ' + neu + ' (' + grund + ')', alt, neu };
 }
 
-type Zeile = { at: string; art: 'aenderung' | 'behalten' | 'zurueckgenommen' | 'vorschlag' | 'verworfen'; schluessel?: string; alt?: number; neu?: number; grund?: string; quoteVorher?: number; quoteNachher?: number; versuche?: number };
+export type Zeile = { at: string; art: 'aenderung' | 'behalten' | 'zurueckgenommen' | 'vorschlag' | 'verworfen'; schluessel?: string; alt?: number; neu?: number; grund?: string; quoteVorher?: number; quoteNachher?: number; versuche?: number };
 function zeile(folder: string, z: Zeile) {
   try { fs.mkdirSync(ordner(folder), { recursive: true }); fs.appendFileSync(evoDatei(folder), JSON.stringify(z) + '\n', 'utf8'); } catch { /* Protokoll verloren */ }
   try {
@@ -71,14 +71,26 @@ function zeile(folder: string, z: Zeile) {
   } catch { /* */ }
 }
 
-type Stand = { zaehler: number; seitAenderung: number; letzterVorschlag: number; offen: { schluessel: string; alt: number; neu: number; at: string; quoteVorher: number; versucheVorher: number } | null };
-function stand(folder: string): Stand {
+export type Stand = { zaehler: number; seitAenderung: number; letzterVorschlag: number; offen: { schluessel: string; alt: number; neu: number; at: string; quoteVorher: number; versucheVorher: number } | null };
+export function stand(folder: string): Stand {
   const j = lies(folder, standDatei(folder));
   return {
     zaehler: Math.max(0, Math.round(Number(j?.zaehler) || 0)), seitAenderung: Math.max(0, Math.round(Number(j?.seitAenderung) || 0)),
     letzterVorschlag: Math.max(0, Math.round(Number(j?.letzterVorschlag) || 0)),
     offen: j?.offen && typeof j.offen === 'object' && typeof j.offen.schluessel === 'string' ? { schluessel: String(j.offen.schluessel), alt: Number(j.offen.alt), neu: Number(j.offen.neu), at: String(j.offen.at || ''), quoteVorher: Number(j.offen.quoteVorher) || 0, versucheVorher: Number(j.offen.versucheVorher) || 0 } : null,
   };
+}
+
+// Der bisherige Weg des Hüters als Liste (neueste zuletzt), für die Anzeige im Dashboard.
+// Kaputte Zeilen fallen weg; eine leere Liste heißt schlicht «noch nichts geändert».
+export function verlauf(folder: string, hoechstens = 20): Zeile[] {
+  let roh = ''; try { roh = fs.readFileSync(evoDatei(folder), 'utf8'); } catch { return []; }
+  return roh.split(/\r?\n/).filter(Boolean).slice(-hoechstens).map((l) => { try { return JSON.parse(l) as Zeile; } catch { return null; } }).filter(Boolean) as Zeile[];
+}
+
+// Die letzten Vorschläge für den Menschen, die noch keine Stellschraube waren (Vorschlagsdatei).
+export function vorschlaege(folder: string): string {
+  try { const t = fs.readFileSync(vorschlagDatei(folder), 'utf8'); return t.slice(-2000); } catch { return ''; }
 }
 
 const quote = (es: leiter.Eintrag[]) => (es.length ? Math.round((es.filter((e) => e.erfolg).length / es.length) * 100) / 100 : 0);
@@ -116,6 +128,9 @@ export async function nachLauf(h: Haken): Promise<void> {
     st.letzterVorschlag = st.zaehler;
     schreib(h.folder, standDatei(h.folder), JSON.stringify(st, null, 2) + '\n');
     await vorschlagen(h, st);
+    // Der Vorschlag kann eine Änderung samt offener Messung hinterlassen haben; ohne diesen Schreibvorgang
+    // wäre sie nur im Speicher und die Rücknahme nach drei Läufen würde nie greifen.
+    schreib(h.folder, standDatei(h.folder), JSON.stringify(st, null, 2) + '\n');
   } catch { /* Hüter ist Beiwerk, nie ein Grund zum Anhalten */ }
 }
 

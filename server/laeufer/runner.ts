@@ -379,6 +379,9 @@ export const runner = {
   aktionWeg(pid: string) { const ac = ablaufChat(pid); const l = haupt.L(ac); if (l.aktion) { l.aktion = null; haupt.pushChat(ac); } },
   halt(pid: string, why: string) {
     const r = RS(pid); const c = r.cur; if (c) { this.pause(c); c.wait = { kind: 'halt', text: why }; }
+    // Auch ein angehaltener Lauf ist ein Lauf: gerade die Fehler sind der Stoff, aus dem der Hüter lernt.
+    // Die Sperre je Vorhaben verhindert, dass ein Abschluss und ein Anhalten kurz hintereinander doppelt zählen.
+    if (c && c.itemId) hueterlauf.nach(pid, c.itemId);
     // Ohne Rückfragen läuft der Lauf weiter, statt auf den Nutzer zu warten: höchstens zweimal je Lauf,
     // damit ein wiederholter Fehler nicht endlos Tokens kostet.
     const selbst = !!c && ohneFragen() && Number((c as any).selbstHalt || 0) < 2;

@@ -4,6 +4,7 @@ import { css } from './css';
 import { api } from './api';
 import { Messungen, type Messung, type Summe } from './Messungen';
 import { GroesseKarte } from './GroesseKarte';
+import { HueterKarte } from './HueterKarte';
 
 type Row = { id: string; name: string; total: number; fertig: number; umgesetzt?: number; bearbeitung: number; features: number; featuresFertig: number; fehlerOffen: number; usd: number; tmin: number; tmax: number; smin: number; smax: number; unk: boolean; lern?: { n: number; imBereich: number; abw?: number }; messungen?: Messung[]; summe?: Summe; lauf?: { active: boolean; cur: { itemId: string; waiting: boolean; stille?: number } | null } };
 const usd = (x: number) => (x < 0.01 ? x.toFixed(4) : x.toFixed(2)).replace('.', ',') + ' USD';
@@ -72,6 +73,7 @@ function Card({ r, onOpen }: { r: Row; onOpen?: (id: string) => void }) {
       </div>
       <Messungen rows={r.messungen} summe={r.summe} compact projectId={r.id} />
       <GroesseKarte projectId={r.id} />
+      <HueterKarte projectId={r.id} />
     </div>
   );
 }
