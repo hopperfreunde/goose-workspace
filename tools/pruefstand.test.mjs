@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import * as pruefstand from '../server/pruefstand/index.ts';
-import { ablage, abnehmen } from '../server/pruefstand/aufgabe.ts';
+import { ablage, abnehmen, aufgaben } from '../server/pruefstand/aufgabe.ts';
 import { execFile } from 'node:child_process';
 
 // Rezepte gelten fuer alle Projekte; der Pruefstand ist deshalb global und arbeitet hier in einem eigenen Ordner.
@@ -85,6 +85,54 @@ try {
   assert.doesNotMatch(gast[0], /laeuftJetzt/, 'der eigene Lauf zählt nicht als fremde Arbeit');
   assert.match(standQuelle, /spiele\(h, v, [\s\S]{0,80}!arbeitFremd\(h, automatisch\)/, 'der Lauf fragt die Gastprüfung ohne den eigenen Lauf');
   assert.match(standQuelle, /function ruhe[\s\S]{0,120}arbeitFremd\(h, true\)/, 'der Takt startet nur bei Ruhe');
+
+  // K9: Die schwere Aufgabe misst wirklich. Die leere Hülle fällt durch, eine richtige Lösung besteht, und eine
+  // naheliegende Lösung, die je Position rundet, fällt genau an der Rundungsfalle durch.
+  assert.deepEqual(aufgaben().map((a) => a.id), ['einfach', 'schwer'], 'beide Aufgaben gehören zum Prüfstand');
+  assert.equal(aufgaben().every((a) => a.pruefen.includes('PRUEFUNG BESTANDEN')), true, 'jede Aufgabe hat eine Prüfdatei');
+  const hart = fs.mkdtempSync(path.join(os.tmpdir(), 'pruefstand-schwer-'));
+  ablage(hart, 'schwer');
+  assert.equal(fs.existsSync(path.join(hart, 'src', 'preis.mjs')) && fs.existsSync(path.join(hart, 'src', 'warenkorb.mjs')), true, 'die schwere Aufgabe hat zwei Pakete');
+  assert.match(fs.readFileSync(path.join(hart, 'AUFGABE.md'), 'utf8'), /Warenkorb/, 'die Aufgabe beschreibt den Warenkorb');
+  const leerHart = await abnehmen(hart, lauf, 'schwer');
+  assert.equal(leerHart.ok, false, 'ohne Umsetzung besteht die schwere Aufgabe nicht');
+
+  const loesungPreis = "export function brutto(nettoCent, steuersatzProzent) {\n"
+    + "  if (!Number.isInteger(nettoCent) || nettoCent < 0) throw new Error('netto');\n"
+    + "  if (typeof steuersatzProzent !== 'number' || !(steuersatzProzent >= 0 && steuersatzProzent <= 30)) throw new Error('satz');\n"
+    + "  return Math.round((nettoCent * (100 + steuersatzProzent)) / 100);\n}\n";
+  const loesungSumme = (jePosten) => "export function summe(postens, kunde) {\n"
+    + "  if (!Array.isArray(postens)) throw new Error('postens');\n"
+    + "  const stamm = !!(kunde && kunde.stammkunde);\n"
+    + "  let zaehler = 0; let cents = 0;\n"
+    + "  for (const p of postens) {\n"
+    + "    if (!p || typeof p.preisCent !== 'number') throw new Error('ohne Preis');\n"
+    + "    if (!Number.isInteger(p.preisCent) || p.preisCent < 0) throw new Error('Preis');\n"
+    + "    if (!Number.isInteger(p.menge) || p.menge < 1) throw new Error('Menge');\n"
+    + "    let rabatt = p.menge >= 10 ? 12 : p.menge >= 3 ? 5 : 0;\n"
+    + "    if (stamm) rabatt += 3;\n"
+    + "    rabatt = Math.min(14, rabatt);\n"
+    + "    const betrag = p.preisCent * p.menge * (100 - rabatt);\n"
+    + "    zaehler += betrag; cents += Math.round(betrag / 100);\n"
+    + "  }\n"
+    + (jePosten ? "  return cents;\n" : "  return Math.round(zaehler / 100);\n")
+    + "}\n";
+  fs.writeFileSync(path.join(hart, 'src', 'preis.mjs'), loesungPreis, 'utf8');
+  fs.writeFileSync(path.join(hart, 'src', 'warenkorb.mjs'), loesungSumme(true), 'utf8');
+  const naiv = await abnehmen(hart, lauf, 'schwer');
+  assert.equal(naiv.ok, false, 'je Position gerundet fällt durch');
+  assert.match(naiv.beleg, /Rundung erst am Ende/, 'der Beleg nennt die Rundungsfalle: ' + naiv.beleg);
+  fs.writeFileSync(path.join(hart, 'src', 'warenkorb.mjs'), loesungSumme(false), 'utf8');
+  const richtig = await abnehmen(hart, lauf, 'schwer');
+  assert.equal(richtig.ok, true, 'die richtige Lösung besteht: ' + richtig.text.slice(-200));
+  fs.rmSync(hart, { recursive: true, force: true });
+
+  // K10: In jedem Messlauf werden beide Aufgaben gespielt, je in einem eigenen Arbeitsordner, und eine Fassung
+  // besteht nur, wenn sie beide besteht.
+  assert.match(laufQuelle, /for \(const a of aufgabe\.aufgaben\(\)\)/, 'der Messlauf geht alle Aufgaben durch');
+  assert.match(laufQuelle, /path\.join\(arbeitsordner, a\.id\)/, 'jede Aufgabe bekommt einen eigenen Arbeitsordner');
+  assert.match(laufQuelle, /const ok = teile\.every\(\(r\) => r\.ok\)/, 'bestanden heißt: alle Aufgaben bestanden');
+  assert.match(laufQuelle, /punkte: punkte\(ok, versuche, dauer\)/, 'die Punkte gelten für den ganzen Lauf');
 
   console.log('Prüfstand: alle Fälle bestanden');
 } finally {

@@ -22,6 +22,8 @@ export async function routenPruefstand(haupt: Haupt, req: http.IncomingMessage, 
       varianten: pruefstand.varianten(),
       // Was der Hüter selbst entworfen hat, mit Ursache und beteiligten Dateien. Auch die Verlierer bleiben sichtbar.
       entwuerfe: pruefstand.entwuerfe(),
+      // Beide Aufgaben laufen in jedem Messlauf; hier steht, welche.
+      aufgaben: pruefstand.aufgabenListe(),
       ablage: pruefstand.ablagePfad(),
     });
   }

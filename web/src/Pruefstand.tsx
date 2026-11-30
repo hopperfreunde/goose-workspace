@@ -4,12 +4,14 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { css } from './css';
 import { api } from './api';
 
-type Ergebnis = { variante: string; slug: string; herkunft?: string; ok: boolean; punkte: number; dauer: number; versuche: number; pakete: number; fehler?: string; beleg?: string };
+type Teil = { id: string; name: string; ok: boolean; punkte: number; dauer: number; versuche: number; pakete: number; fehler?: string; beleg?: string };
+type Ergebnis = { variante: string; slug: string; herkunft?: string; ok: boolean; punkte: number; dauer: number; versuche: number; pakete: number; fehler?: string; beleg?: string; aufgaben?: Teil[] };
 type Ablage = { slug: string; name: string; beschreibung?: string; dateien: string[]; fehler?: string };
 type Beleg = { at: string; variante: string; ok: boolean; beleg?: string; fehler?: string };
 type Stand = { an: boolean; laeuft: boolean; seit?: string; schritt?: string; letzterLauf?: string; key?: string; ergebnisse: Ergebnis[]; gewaehlt?: string; hinweis?: string; belege: Beleg[] };
 type Entwurf = { at: string; name: string; grund: string; dateien: string[] };
-type Daten = { stand: Stand; belege: Beleg[]; leerlauf: { ruhe: boolean; stilleSek: number }; ziel: string; dateien: { key: string; name: string }[]; varianten: Ablage[]; entwuerfe?: Entwurf[]; ablage: string };
+type Aufgabe = { id: string; name: string; kurz: string };
+type Daten = { stand: Stand; belege: Beleg[]; leerlauf: { ruhe: boolean; stilleSek: number }; ziel: string; dateien: { key: string; name: string }[]; varianten: Ablage[]; entwuerfe?: Entwurf[]; aufgaben?: Aufgabe[]; ablage: string };
 
 const sub = 'font-size:11.5px;color:var(--mu);line-height:1.45;';
 const btn = 'padding:5px 9px;border:1px solid var(--bd);border-radius:7px;background:transparent;color:var(--tx);cursor:pointer;font-size:11.5px;white-space:nowrap;';
@@ -59,7 +61,7 @@ export function Pruefstand({ notify }: { notify: (t: string) => void }) {
     <div style={css('display:flex;flex-direction:column;gap:8px;border:1px solid var(--bd);border-radius:10px;padding:10px')}>
       <div style={css('display:flex;align-items:center;gap:8px;flex-wrap:wrap')}>
         <span style={css('font-size:13px;font-weight:600')}>Prüfstand</span>
-        <span style={css(sub)}>Feste Aufgabe · gemessen wird am Befehl, nicht an der Meinung · der Hüter entwirft eigene Varianten</span>
+        <span style={css(sub)}>Feste Aufgaben · gemessen wird am Befehl, nicht an der Meinung · der Hüter entwirft eigene Varianten</span>
         <span style={css('flex:1 1 60px')} />
         <button style={css(btn + 'border-color:var(--acc);color:var(--acc)')} disabled={arbeitet || s.laeuft} onClick={starten}>{s.laeuft ? 'läuft …' : 'Jetzt messen'}</button>
       </div>
@@ -68,6 +70,9 @@ export function Pruefstand({ notify }: { notify: (t: string) => void }) {
           : s.letzterLauf ? <>Letzter Lauf {wann(s.letzterLauf)}: <b>{s.gewaehlt || 'ohne Ergebnis'}</b></> : <>Noch kein Lauf. Gemessen wird mit <span style={css(mono)}>{d.ziel}</span>.</>}
         {' · '}{ruhe}
       </div>
+      {(d.aufgaben || []).length > 0 && <div style={css(sub)}>
+        Gemessen wird in jedem Lauf an: {(d.aufgaben || []).map((a) => a.name.split(':')[0] + ' (' + a.kurz + ')').join(' und ')}. Bestanden ist nur, wer beide besteht.
+      </div>}
       {s.hinweis && <div style={css(sub + 'color:var(--warn)')}>{s.hinweis}</div>}
       <label style={css('display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--mu)')}>
         <input type="checkbox" checked={s.an} onChange={(e) => schalter(e.target.checked)} style={css('width:14px;height:14px;accent-color:var(--acc)')} />
@@ -93,11 +98,20 @@ export function Pruefstand({ notify }: { notify: (t: string) => void }) {
 
       {s.ergebnisse.length > 0 && <div style={css('display:flex;flex-direction:column;gap:2px')}>
         {s.ergebnisse.map((r) => (
-          <div key={r.slug} style={css('display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:8px;align-items:baseline;font-size:11.5px;color:var(--mu)')}>
-            <span style={css('color:' + (r.ok ? 'var(--ok)' : 'var(--err)') + ';white-space:nowrap')}>{bester(r)}</span>
-            <span style={css('overflow:hidden;text-overflow:ellipsis;white-space:nowrap')} title={r.beleg || r.fehler}>{r.variante}</span>
-            <span style={css('white-space:nowrap;font-variant-numeric:tabular-nums')} title="Punkte: bestanden zählt, wenige Versuche und Tempo helfen">{r.punkte} P · {r.versuche} Versuche · {dauer(r.dauer)}</span>
-            <span style={css('white-space:nowrap')}>{r.slug === 'ist' ? 'jetzt' : r.herkunft === 'ablage' ? 'Ablage' : 'Hüter'}</span>
+          <div key={r.slug} style={css('display:flex;flex-direction:column;gap:1px')}>
+            <div style={css('display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:8px;align-items:baseline;font-size:11.5px;color:var(--mu)')}>
+              <span style={css('color:' + (r.ok ? 'var(--ok)' : 'var(--err)') + ';white-space:nowrap')}>{bester(r)}</span>
+              <span style={css('overflow:hidden;text-overflow:ellipsis;white-space:nowrap')} title={r.beleg || r.fehler}>{r.variante}</span>
+              <span style={css('white-space:nowrap;font-variant-numeric:tabular-nums')} title="Punkte: bestanden zählt, wenige Versuche und Tempo helfen">{r.punkte} P · {r.versuche} Versuche · {dauer(r.dauer)}</span>
+              <span style={css('white-space:nowrap')}>{r.slug === 'ist' ? 'jetzt' : r.herkunft === 'ablage' ? 'Ablage' : 'Hüter'}</span>
+            </div>
+            {(r.aufgaben || []).map((t) => (
+              <div key={t.id} style={css('display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:baseline;font-size:11px;color:var(--mu);padding-left:10px')}>
+                <span style={css('color:' + (t.ok ? 'var(--ok)' : 'var(--err)') + ';white-space:nowrap')}>{t.ok ? 'ok' : 'nein'}</span>
+                <span style={css('overflow:hidden;text-overflow:ellipsis;white-space:nowrap')} title={t.beleg || t.fehler}>{t.name}</span>
+                <span style={css('white-space:nowrap;font-variant-numeric:tabular-nums')}>{t.punkte} P · {t.versuche} Versuche · {dauer(t.dauer)}</span>
+              </div>
+            ))}
           </div>
         ))}
       </div>}

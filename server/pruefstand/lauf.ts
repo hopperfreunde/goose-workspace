@@ -10,7 +10,8 @@ import { artVon, grundVon } from '../laeufer/abnahmefehler.ts';
 import type { Haupt } from '../main.ts';
 
 export type Variante = { slug: string; name: string; herkunft: 'jetzt' | 'hueter' | 'ablage'; key?: string; dateien: Record<string, string> };
-export type Ergebnis = { variante: string; slug: string; herkunft?: string; ok: boolean; punkte: number; dauer: number; versuche: number; pakete: number; fehler?: string; beleg?: string; abgebrochen?: boolean };
+export type AufgabeTeil = { id: string; name: string; ok: boolean; punkte: number; dauer: number; versuche: number; pakete: number; fehler?: string; beleg?: string };
+export type Ergebnis = { variante: string; slug: string; herkunft?: string; ok: boolean; punkte: number; dauer: number; versuche: number; pakete: number; fehler?: string; beleg?: string; abgebrochen?: boolean; aufgaben?: AufgabeTeil[] };
 
 // Pfade in einer Variante sind relativ zum Rezeptsatz. Was aus dem Ordner herausführt oder kein Rezept/Werkzeug ist,
 // bleibt draußen: der Sandkasten soll nur Rezepte vergleichen, nicht das Dateisystem sehen.
@@ -35,9 +36,35 @@ function punkte(ok: boolean, versuche: number, dauer: number) {
   return (ok ? 100 : 0) - Math.min(6, versuche) * 6 - Math.min(20, Math.round(dauer / 60000));
 }
 
+// Ein Messlauf spielt immer alle Aufgaben: erst die leichte, dann die schwere. Bestanden ist nur, wer beide besteht;
+// die Punkte werden summiert, damit ein Vorsprung bei einer Aufgabe nicht einen Fehlschlag bei der anderen verdeckt.
 export async function spiele(h: Haupt, v: Variante, arbeitsordner: string, rezeptquelle: string, weiter?: () => boolean): Promise<Ergebnis> {
+  const teile: Ergebnis[] = [];
+  for (const a of aufgabe.aufgaben()) {
+    const r = await spieleAufgabe(h, v, path.join(arbeitsordner, a.id), rezeptquelle, weiter, a);
+    teile.push(r);
+    // Wer mittendrin Platz machen muss, bricht den ganzen Lauf ab: halbe Messungen sind nicht vergleichbar.
+    if (r.abgebrochen) return { ...r, aufgaben: teile.map(teil) };
+  }
+  const ok = teile.every((r) => r.ok);
+  const dauer = teile.reduce((s, r) => s + r.dauer, 0);
+  const versuche = teile.reduce((s, r) => s + r.versuche, 0);
+  const schlecht = teile.find((r) => !r.ok);
+  return {
+    variante: v.name, slug: v.slug, herkunft: v.herkunft, ok, punkte: punkte(ok, versuche, dauer), dauer, versuche,
+    pakete: teile.reduce((s, r) => s + r.pakete, 0),
+    fehler: schlecht ? '[' + schlecht.variante + '] ' + (schlecht.fehler || 'nicht bestanden') : undefined,
+    beleg: schlecht?.beleg,
+    aufgaben: teile.map(teil),
+  };
+}
+
+const teil = (r: Ergebnis): AufgabeTeil => ({ id: r.slug, name: r.variante, ok: r.ok, punkte: r.punkte, dauer: r.dauer, versuche: r.versuche, pakete: r.pakete, fehler: r.fehler, beleg: r.beleg });
+
+// Eine Aufgabe für eine Rezeptfassung im Sandkasten durchspielen.
+async function spieleAufgabe(h: Haupt, v: Variante, arbeitsordner: string, rezeptquelle: string, weiter: (() => boolean) | undefined, a: aufgabe.Aufgabe): Promise<Ergebnis> {
   const t0 = Date.now();
-  const roh: Ergebnis = { variante: v.name, slug: v.slug, herkunft: v.herkunft, ok: false, punkte: 0, dauer: 0, versuche: 0, pakete: 0 };
+  const roh: Ergebnis = { variante: a.name, slug: a.id, herkunft: v.herkunft, ok: false, punkte: 0, dauer: 0, versuche: 0, pakete: 0 };
   const ende = (x: Partial<Ergebnis>): Ergebnis => {
     const r = { ...roh, ...x }; r.dauer = Date.now() - t0; r.punkte = punkte(r.ok, r.versuche, r.dauer); return r;
   };
@@ -53,7 +80,7 @@ export async function spiele(h: Haupt, v: Variante, arbeitsordner: string, rezep
   try {
     fs.rmSync(arbeitsordner, { recursive: true, force: true });
     fs.mkdirSync(repo, { recursive: true });
-    aufgabe.ablage(repo);
+    aufgabe.ablage(repo, a.id);
     kopiere(rezeptquelle, rezepte);
     // Die Variante legt ihre Dateien über den Werkstattstand: ein geänderter Anweisungsblock oder ein ganzer
     // Rezeptsatz aus der Ablage. Grundlage, Werkzeug und alle übrigen Rezepte sind bei allen Varianten gleich.
@@ -66,7 +93,7 @@ export async function spiele(h: Haupt, v: Variante, arbeitsordner: string, rezep
     if (!fs.existsSync(ctl)) return ende({ fehler: 'Im Rezeptsatz fehlt scripts/agentctl.py' });
 
     fs.mkdirSync(path.join(repo, 'plan', 'lauf'), { recursive: true });
-    fs.writeFileSync(path.join(repo, 'plan', 'lauf', 'pruefstand.md'), aufgabe.AUFGABE, 'utf8');
+    fs.writeFileSync(path.join(repo, 'plan', 'lauf', 'pruefstand.md'), a.text, 'utf8');
     await g(['init', '-q'], repo); await g([...KOPF, 'add', '-A'], repo); await g([...KOPF, 'commit', '-q', '-m', 'Ausgangsstand'], repo);
 
     const A = (args: string[]) => ablauf.exec('python', [ctl, ...args], repo, 15 * 60000);
@@ -136,7 +163,7 @@ export async function spiele(h: Haupt, v: Variante, arbeitsordner: string, rezep
     const st = h.readJsonSafe(path.join(repo, 'plan', 'state.json')) as any;
     const ziel = String(st?.integrations_worktree || '');
     if (!ziel || !fs.existsSync(ziel)) return ende({ fehler: 'Der zusammengeführte Stand ist nicht auffindbar', beleg: roh.beleg });
-    const ab = await aufgabe.abnehmen(ziel, (cmd, args, cwd) => ablauf.exec(cmd, args, cwd, 120000));
+    const ab = await aufgabe.abnehmen(ziel, (cmd, args, cwd) => ablauf.exec(cmd, args, cwd, 120000), a.id);
     return ende({ ok: ab.ok, beleg: ab.ok ? undefined : (ab.beleg || 'Die Abnahme schlug fehl'), fehler: ab.ok ? undefined : 'Abnahme nicht bestanden' });
   } catch (e: any) {
     return ende({ fehler: String(e?.message || e).slice(0, 300), beleg: roh.beleg });

@@ -99,7 +99,10 @@ async function kandidaten(h: Haupt, key: string, text: string, bisher: Beleg[]):
     + 'Antworte ausschließlich mit JSON: {"varianten":[{"name":"kurz","hypothese":"Ursache in einem Satz",'
     + '"dateien":[{"key":"subrecipes/umsetzer","anweisung":"vollständiger neuer Anweisungstext"}]}]}. '
     + 'Ohne überzeugende Ursache antworte mit {"varianten":[]}.';
-  const user = 'Aufgabe des Prüfstands:\n' + aufgabe.AUFGABE.slice(0, 1200)
+  // Beide Aufgaben, denn ein Lauf muss beide bestehen: was bei der schweren scheitert, ist die Ursache, an der der
+  // Hüter ansetzen soll.
+  const aufgabentexte = aufgabe.aufgaben().map((a) => '### ' + a.name + '\n' + a.text.slice(0, 900)).join('\n\n');
+  const user = 'Aufgaben des Prüfstands:\n' + aufgabentexte
     + '\n\nSo läuft der Lauf: Der Planer zerlegt die Aufgabe, der Umsetzer setzt Pakete um, der Prüfer urteilt, danach wird zusammengeführt. '
     + 'Geprüft wird am Ende mit node pruefen.mjs; nur dieses Ergebnis zählt.\n\n'
     + 'Fehlschläge der letzten Läufe:\n' + (bisher.length ? bisher.map((b) => '- [' + b.variante + '] ' + (b.beleg || b.fehler || 'ohne Angabe')).join('\n') : 'noch keine')
@@ -133,6 +136,9 @@ async function kandidaten(h: Haupt, key: string, text: string, bisher: Beleg[]):
   }
   return out;
 }
+
+// Welche Aufgaben in jedem Lauf gespielt werden, für die Anzeige.
+export function aufgabenListe() { return aufgabe.aufgaben().map((a) => ({ id: a.id, name: a.name, kurz: a.kurz })); }
 
 // Die zuletzt vom Hüter entworfenen Varianten (mit ihrem vollen Text), damit der Lauf sie spielen kann und die
 // Anzeige zeigt, was er sich ausgedacht hat – auch die Verlierer.
