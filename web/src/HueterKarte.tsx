@@ -1,4 +1,4 @@
-// Hüter in der Projektkarte: was er gedreht hat, was gerade gemessen wird und was er dir vorschlägt.
+// Hüter im Reiter Rezepte: was er gedreht hat, was gerade gemessen wird und was er dir vorschlägt.
 // Reine Anzeige. Gedreht wird nur nach einem Lauf, und eine Änderung wird nach drei Läufen bewertet oder zurückgenommen.
 import React, { useEffect, useState } from 'react';
 import { css } from './css';
@@ -18,7 +18,7 @@ const ART: Record<string, { t: string; c: string }> = {
 const wann = (iso: string) => { const d = new Date(iso); return isNaN(d.getTime()) ? '' : d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) + ' ' + d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }); };
 const name = (d: Daten, s?: string) => d.werte.find((w) => w.schluessel === s)?.name || s || '';
 
-export function HueterKarte({ projectId }: { projectId: string }) {
+export function HueterKarte({ projectId, titel }: { projectId: string; titel?: string }) {
   const [d, setD] = useState<Daten | null>(null);
   const [offen, setOffen] = useState(false);
   const url = '/api/projects/' + projectId + '/plan/hueter';
@@ -28,21 +28,23 @@ export function HueterKarte({ projectId }: { projectId: string }) {
     load(); const t = setInterval(load, 60000);
     return () => { on = false; clearInterval(t); };
   }, [url]);
-  // Ohne einen einzigen Schritt gibt es nichts zu zeigen: der Hüter sammelt erst Messdaten.
-  if (!d || !d.verlauf.length) return null;
+  // Bei den Rezepten steht der Hüter für jedes Projekt, auch solange er noch nichts gedreht hat: sonst wäre die
+  // Anzeige unsichtbar und es sähe aus, als gäbe es ihn nicht. Seine Stellschrauben klappen auf Wunsch auf.
+  if (!d) return null;
   const o = d.stand.offen;
   const geaendert = d.verlauf.filter((z) => z.art !== 'verworfen').length;
   const satz = o
     ? name(d, o.schluessel) + ' steht auf ' + o.neu + ' statt ' + o.alt + ', wird nach drei weiteren Läufen gemessen'
-    : 'hat ' + geaendert + (geaendert === 1 ? ' Stellschraube für die Architektur gedreht' : ' Stellschrauben für die Architektur gedreht');
+    : geaendert ? 'hat ' + geaendert + (geaendert === 1 ? ' Stellschraube für die Architektur gedreht' : ' Stellschrauben für die Architektur gedreht')
+      : 'hat noch keine Stellschraube gedreht und sammelt Messungen';
   const quote = d.lage.versuche ? Math.round(d.lage.quote * 100) + ' %' : 'noch keine Messung';
   return (
     <div style={css('border:1px solid var(--bd);border-radius:10px;padding:8px 12px;display:flex;flex-direction:column;gap:8px')}>
       <div style={css('display:flex;align-items:center;gap:8px;flex-wrap:wrap')}>
-        <span style={css('font-size:12.5px;font-weight:600')}>Hüter</span>
+        <span style={css('font-size:12.5px;font-weight:600')}>Hüter{titel ? ' · ' + titel : ''}</span>
         <span style={css(sub + 'flex:1 1 180px;min-width:0')}>{satz}</span>
         <span style={css(sub + 'white-space:nowrap')} title="Gemessene Umsetzerversuche und wie viele davon erfolgreich waren">Umsetzer {d.lage.versuche} Versuche · {quote}</span>
-        <button onClick={() => setOffen(!offen)} style={css('height:24px;padding:0 10px;border:1px solid var(--bd);border-radius:7px;background:transparent;color:var(--tx);cursor:pointer;font-size:11.5px')}>{offen ? 'zuklappen' : 'Verlauf'}</button>
+        <button onClick={() => setOffen(!offen)} style={css('height:24px;padding:0 10px;border:1px solid var(--bd);border-radius:7px;background:transparent;color:var(--tx);cursor:pointer;font-size:11.5px')}>{offen ? 'zuklappen' : d.verlauf.length ? 'Verlauf' : 'Stellschrauben'}</button>
       </div>
       {offen && (
         <div style={css('display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--bd);padding-top:8px')}>
@@ -54,7 +56,7 @@ export function HueterKarte({ projectId }: { projectId: string }) {
               </span>
             ))}
           </div>
-          <div style={css('display:flex;flex-direction:column;gap:3px;margin-top:2px')}>
+          {d.verlauf.length > 0 && <div style={css('display:flex;flex-direction:column;gap:3px;margin-top:2px')}>
             {d.verlauf.map((z, i) => (
               <div key={i} style={css(zeileStil)}>
                 <span style={css('color:' + (ART[z.art]?.c || 'var(--mu)') + ';flex:0 0 auto;min-width:86px')}>{ART[z.art]?.t || z.art}</span>
@@ -63,7 +65,7 @@ export function HueterKarte({ projectId }: { projectId: string }) {
                 <span style={css('flex:0 0 auto')}>{wann(z.at)}</span>
               </div>
             ))}
-          </div>
+          </div>}
           {d.vorschlaege && <div style={css(sub + 'border-top:1px dashed var(--bd);padding-top:6px;white-space:pre-wrap')} title="Vorschläge, die keine Stellschraube waren und dich brauchen">{d.vorschlaege.trim().slice(-600)}</div>}
           <div style={css(sub)}>Geändert wird nur nach einem Lauf, immer eine Schraube, innerhalb fester Grenzen. Wird der Erfolg nicht besser, nimmt der Hüter die Änderung selbst zurück.</div>
         </div>
