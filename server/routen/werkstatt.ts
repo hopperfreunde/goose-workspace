@@ -1,54 +1,52 @@
-// Routen der Werkstatt: die Rezepte eines Projekts als lebende Dateien mit Fassungen, Verlauf und Wirkung.
-// Reine Dateiarbeit über server/werkstatt.ts; gedacht für den Reiter Rezepte (Knopf «Werkstatt»).
+// Routen der Werkstatt: der Rezeptsatz, mit dem alle Projekte laufen, als lebende Dateien mit Fassungen, Verlauf und
+// Wirkung. Reine Dateiarbeit über server/werkstatt.ts; gedacht für den Reiter Rezepte (Knopf «Werkstatt»).
 // Wichtig für die Anzeige: jede Fassung bekommt ihre Zeilenbilanz gegenüber der vorigen, damit man sieht, was sich
 // geändert hat. Der Hüter trägt nach der Messung Quote und Urteil nach; bis dahin steht die Fassung offen.
-import fs from 'node:fs';
 import * as werkstatt from '../werkstatt.ts';
 import type { Haupt } from '../main.ts';
 import http from 'node:http';
 import { WEITER } from './weiter.ts';
 
 // Fassung für die Anzeige: mit Zeilenbilanz zur vorigen Fassung und lesbarem Urteil.
-function fassungenMitWirkung(pid: string, key: string) {
-  const l = werkstatt.listeFassungen(pid, key);
+function fassungenMitWirkung(key: string) {
+  const l = werkstatt.listeFassungen(key);
   return l.map((f) => {
-    const neu = werkstatt.fassungstext(pid, key, f.n);
-    const alt = f.n > 1 ? werkstatt.fassungstext(pid, key, f.n - 1) : null;
+    const neu = werkstatt.fassungstext(key, f.n);
+    const alt = f.n > 1 ? werkstatt.fassungstext(key, f.n - 1) : null;
     return { ...f, delta: neu != null && alt != null ? werkstatt.delta(alt, neu) : null };
   });
 }
 
 export async function routenWerkstatt(haupt: Haupt, req: http.IncomingMessage, res: http.ServerResponse, url: URL, m: string, parts: string[]) {
-  if (!(parts[1] === 'projects' && parts[2] && parts[3] === 'werkstatt')) return WEITER;
-  const p = haupt.db.project(parts[2]); if (!p) throw haupt.httpError(404, 'Projekt nicht gefunden');
-  if (!fs.existsSync(p.folder)) throw haupt.httpError(409, 'Der Projektordner existiert nicht mehr');
-  const was = parts[4] || '';
-  // Beim ersten Aufruf entsteht die Werkstatt (Kopie der Rezepte des Projekts, fehlende Dateien kommen nach).
-  const meta = werkstatt.oeffnen(p.id, p.folder, haupt.templatePath());
-  const ordner = { rezepte: werkstatt.DATEN + '/' + p.id + '/rezepte', quelle: meta.basis };
-  const wirksam = { profile: !!werkstatt.rezeptordnerFuer(p.folder), agenten: !!werkstatt.agentenordnerFuer(p.folder) };
+  if (parts[1] !== 'werkstatt') return WEITER;
+  const was = parts[2] || '';
+  // Beim ersten Aufruf entsteht die Werkstatt (Kopie der Rezepte aus der Vorlage, fehlende Dateien kommen nach).
+  const meta = werkstatt.oeffnen(haupt.templatePath());
+  const ordner = { rezepte: werkstatt.rezeptordnerVon(), quelle: meta.basis };
+  const wirksam = { profile: !!werkstatt.rezeptordnerFuer(), agenten: !!werkstatt.agentenordnerFuer() };
 
   // Übersicht: Dateien, Verlauf, Schalter. Die Dateiinhalte kommen erst beim Öffnen einer Datei.
   if (!was && m === 'GET') {
     return haupt.json(res, 200, {
-      projekt: { id: p.id, name: p.name }, ordner, wirksam, hueter: werkstatt.hueterRezepte(p.id),
-      dateien: werkstatt.dateien(p.id).map((d) => ({ key: d.key, name: d.name, groesse: d.groesse, fassungen: d.fassungen })),
-      verlauf: werkstatt.verlauf(p.id, 40).reverse(),
+      ordner, wirksam, hueter: werkstatt.hueterRezepte(),
+      projekte: haupt.db.projects().length,
+      dateien: werkstatt.dateien().map((d) => ({ key: d.key, name: d.name, groesse: d.groesse, fassungen: d.fassungen })),
+      verlauf: werkstatt.verlauf(40).reverse(),
     });
   }
 
   // Eine Datei: Inhalt, Fassungen und Wirkung.
   if (was === 'datei' && m === 'GET') {
     const key = String(url.searchParams.get('key') || '');
-    const text = werkstatt.lies(p.id, key);
+    const text = werkstatt.lies(key);
     if (text == null) throw haupt.httpError(404, 'Diese Rezeptdatei gibt es in der Werkstatt nicht');
-    return haupt.json(res, 200, { key, text, ordner, wirksam, hueter: werkstatt.hueterRezepte(p.id), fassungen: fassungenMitWirkung(p.id, key) });
+    return haupt.json(res, 200, { key, text, ordner, wirksam, hueter: werkstatt.hueterRezepte(), fassungen: fassungenMitWirkung(key) });
   }
 
   // Den Inhalt einer bestimmten Fassung lesen (zum Ansehen, bevor man zurückspringt).
   if (was === 'fassung' && m === 'GET') {
     const key = String(url.searchParams.get('key') || ''); const n = Number(url.searchParams.get('n'));
-    const text = werkstatt.fassungstext(p.id, key, n);
+    const text = werkstatt.fassungstext(key, n);
     if (text == null) throw haupt.httpError(404, 'Diese Fassung gibt es nicht');
     return haupt.json(res, 200, { key, n, text });
   }
@@ -57,23 +55,23 @@ export async function routenWerkstatt(haupt: Haupt, req: http.IncomingMessage, r
   const b: any = await haupt.readBody(req, 300_000);
 
   // Von Hand ändern. Dieselbe Prüfung wie beim Hüter: Struktur und Sicherheitsregeln bleiben.
-  if (was === 'datei' && !parts[5]) {
-    const r = werkstatt.schreiben(p.id, String(b.key || ''), String(b.text ?? ''), { grund: String(b.grund || 'Von Hand geändert').slice(0, 300), art: 'hand' });
+  if (was === 'datei' && !parts[3]) {
+    const r = werkstatt.schreiben(String(b.key || ''), String(b.text ?? ''), { grund: String(b.grund || 'Von Hand geändert').slice(0, 300), art: 'hand' });
     if (!r.ok) throw haupt.httpError(400, r.grund || 'Die Änderung wurde nicht übernommen');
-    return haupt.json(res, 200, { ...r, fassungen: fassungenMitWirkung(p.id, String(b.key || '')) });
+    return haupt.json(res, 200, { ...r, fassungen: fassungenMitWirkung(String(b.key || '')) });
   }
 
   // Zurück auf eine frühere Fassung. Das ist selbst wieder eine neue Fassung, keine gelöschte Zeile.
-  if (was === 'zurueck' && !parts[5]) {
-    const r = werkstatt.zurueck(p.id, String(b.key || ''), Number(b.n), String(b.grund || '').slice(0, 300));
+  if (was === 'zurueck' && !parts[3]) {
+    const r = werkstatt.zurueck(String(b.key || ''), Number(b.n), String(b.grund || '').slice(0, 300));
     if (!r.ok) throw haupt.httpError(400, r.grund || 'Zurückspringen nicht möglich');
-    return haupt.json(res, 200, { ...r, fassungen: fassungenMitWirkung(p.id, String(b.key || '')) });
+    return haupt.json(res, 200, { ...r, fassungen: fassungenMitWirkung(String(b.key || '')) });
   }
 
   // Schalter: darf der Hüter die Anweisungen der Rezepte selbst fortschreiben?
-  if (was === 'hueter' && !parts[5]) {
-    werkstatt.setHueterRezepte(p.id, b.an !== false);
-    return haupt.json(res, 200, { hueter: werkstatt.hueterRezepte(p.id) });
+  if (was === 'hueter' && !parts[3]) {
+    werkstatt.setHueterRezepte(b.an !== false);
+    return haupt.json(res, 200, { hueter: werkstatt.hueterRezepte() });
   }
 
   throw haupt.httpError(404, 'Unbekannter Werkstatt-Aufruf');

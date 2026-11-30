@@ -8,8 +8,12 @@ import * as pruefstand from '../server/pruefstand/index.ts';
 import { ablage, abnehmen } from '../server/pruefstand/aufgabe.ts';
 import { execFile } from 'node:child_process';
 
-const pid = 'test-pruefstand-' + process.pid;
-const ordner = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'data', 'pruefstand', pid);
+// Rezepte gelten fuer alle Projekte; der Pruefstand ist deshalb global und arbeitet hier in einem eigenen Ordner.
+const ordner = fs.mkdtempSync(path.join(os.tmpdir(), 'pruefstand-daten-'));
+process.env.GOOSE_PRUEFSTAND_DATEN = ordner;
+// Auch die Werkstatt bleibt aussen vor: der Pruefstand liest ihre Rezepte, soll aber nicht vom echten Stand abhaengen.
+const wsDaten = fs.mkdtempSync(path.join(os.tmpdir(), 'pruefstand-werkstatt-'));
+process.env.GOOSE_WERKSTATT_DATEN = wsDaten;
 
 // Ein Haupt mit genau den Feldern, die der Takt und die Anzeige anfassen.
 const haupt = (o = {}) => ({
@@ -22,26 +26,25 @@ const haupt = (o = {}) => ({
 
 try {
   // K1: Ohne Datei ist der Prüfstand eingeschaltet, aber es läuft nichts
-  const s0 = pruefstand.stand(pid);
+  const s0 = pruefstand.stand();
   assert.equal(s0.an, true, 'im Leerlauf messen ist voreingestellt');
   assert.equal(s0.laeuft, false);
   assert.deepEqual(s0.ergebnisse, []);
   assert.deepEqual(s0.belege, []);
 
   // K2: Der Schalter wirkt und überlebt das Neuladen
-  pruefstand.setAn(pid, false);
-  assert.equal(pruefstand.stand(pid).an, false, 'der Schalter wird gespeichert');
-  pruefstand.setAn(pid, true);
-  assert.equal(pruefstand.stand(pid).an, true);
+  pruefstand.setAn(false);
+  assert.equal(pruefstand.stand().an, false, 'der Schalter wird gespeichert');
+  pruefstand.setAn(true);
+  assert.equal(pruefstand.stand().an, true);
 
   // K3: Der Belegkasten liefert den jüngsten Fehlschlag zuerst – dort steht, woran es lag
-  fs.mkdirSync(ordner, { recursive: true });
   fs.writeFileSync(path.join(ordner, 'belege.jsonl'), [
     JSON.stringify({ at: '2026-11-30T08:00:00Z', variante: 'Jetzige Fassung', ok: false, beleg: 'Pruefer: Kriterium fehlt' }),
     JSON.stringify({ at: '2026-11-30T08:05:00Z', variante: 'Vorschlag 1', ok: true }),
     JSON.stringify({ at: '2026-11-30T08:10:00Z', variante: 'Vorschlag 2', ok: false, beleg: 'Merge: Konflikt' }),
   ].join('\n') + '\n', 'utf8');
-  const b = pruefstand.belege(pid);
+  const b = pruefstand.belege();
   assert.equal(b.length, 3);
   assert.equal(b[0].beleg, 'Merge: Konflikt', 'neuester Beleg zuerst');
   assert.match(b[2].beleg || '', /Kriterium fehlt/, 'der älteste Beleg bleibt erhalten');
@@ -52,10 +55,10 @@ try {
   assert.equal(pruefstand.leerlauf(haupt({ bereit: false })).ruhe, false, 'ohne Goose wird nicht gemessen');
   assert.equal(pruefstand.leerlauf(haupt({ einschaetzer: true })).ruhe, false, 'eine laufende Einschätzung ist keine Ruhe');
 
-  // K5: Ohne Projekt startet nichts, und der Takt hält bei fehlender Werkstatt still an
-  assert.equal(pruefstand.starten(haupt(), 'gibtsnicht').ok, false);
+  // K5: Ohne Werkstatt startet nichts, und der Takt hält still an
+  assert.equal(pruefstand.zielRezept(haupt()), 'subrecipes/umsetzer', 'ohne Werkstatt gilt der Umsetzer');
+  assert.equal(pruefstand.starten(haupt(), { key: 'gibtsnicht' }).ok, false);
   assert.doesNotThrow(() => pruefstand.takt(haupt()), 'der Takt darf nie etwas anhalten');
-  assert.equal(pruefstand.zielRezept(pid, { folder: '/tmp' }), 'subrecipes/umsetzer', 'ohne Werkstatt gilt der Umsetzer');
 
   // K6: Der Maßstab selbst stimmt – die leere Hülle fällt durch, eine richtige Lösung besteht
   const sand = fs.mkdtempSync(path.join(os.tmpdir(), 'pruefstand-sand-'));
@@ -72,4 +75,5 @@ try {
   console.log('Prüfstand: alle Fälle bestanden');
 } finally {
   fs.rmSync(ordner, { recursive: true, force: true });
+  fs.rmSync(wsDaten, { recursive: true, force: true });
 }

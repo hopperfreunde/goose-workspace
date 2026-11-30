@@ -48,7 +48,7 @@ export function HueterKarte({ projectId, titel, onWerkstatt }: { projectId: stri
         <span style={css(sub + 'flex:1 1 180px;min-width:0')}>{satz}</span>
         <span style={css(sub + 'white-space:nowrap')} title="Gemessene Umsetzerversuche und wie viele davon erfolgreich waren">Umsetzer {d.lage.versuche} Versuche · {quote}</span>
         <button onClick={() => setOffen(!offen)} style={css('height:24px;padding:0 10px;border:1px solid var(--bd);border-radius:7px;background:transparent;color:var(--tx);cursor:pointer;font-size:11.5px')}>{offen ? 'zuklappen' : d.verlauf.length ? 'Verlauf' : 'Stellschrauben'}</button>
-        {onWerkstatt && <button onClick={onWerkstatt} title="Die Rezepte dieses Projekts als lebende Dateien: Fassungen, Wirkung und Zurückspringen" style={css('height:24px;padding:0 10px;border:1px solid var(--acc);border-radius:7px;background:transparent;color:var(--acc);cursor:pointer;font-size:11.5px;white-space:nowrap')}>Werkstatt →</button>}
+        {onWerkstatt && <button onClick={onWerkstatt} title="Die Rezepte, mit denen alle Projekte laufen, als lebende Dateien: Fassungen, Wirkung und Zurückspringen" style={css('height:24px;padding:0 10px;border:1px solid var(--acc);border-radius:7px;background:transparent;color:var(--acc);cursor:pointer;font-size:11.5px;white-space:nowrap')}>Werkstatt →</button>}
       </div>
       {offen && (
         <div style={css('display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--bd);padding-top:8px')}>

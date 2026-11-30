@@ -34,10 +34,10 @@ export function kill(p: ChildProcess) {
   try { if (process.platform === 'win32' && p.pid) spawn('taskkill', ['/PID', String(p.pid), '/T', '/F'], { windowsHide: true }); else p.kill('SIGTERM'); } catch { /* schon beendet */ }
 }
 
-// Wo die Agentenbausteine liegen: die Werkstatt des Projekts (weiterentwickelte Rezepte samt Werkzeug), sonst im
+// Wo die Agentenbausteine liegen: die Werkstatt (weiterentwickelte Rezepte samt Werkzeug für alle Projekte), sonst im
 // Projekt, sonst die installierte Fassung in Goose, sonst die Vorlage der App.
 export function agentsDir(repo: string, template: string): { dir: string; agentctl: string } | null {
-  const w = werkstatt.agentenordnerFuer(repo); if (w) return { dir: w, agentctl: path.join(w, 'scripts', 'agentctl.py') };
+  const w = werkstatt.agentenordnerFuer(); if (w) return { dir: w, agentctl: path.join(w, 'scripts', 'agentctl.py') };
   const cands = [
     path.join(repo, '.goose-agents'),
     path.join((process.platform === 'win32' ? path.join(os.homedir(), 'AppData', 'Roaming', 'Block', 'goose', 'config', 'recipes') : path.join(os.homedir(), '.config', 'goose', 'recipes')), 'agentensystem_v2'),

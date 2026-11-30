@@ -32,11 +32,11 @@ export const wegVon = (id: ProfilId) => PROFILE.find((p) => p.id === id)!.weg;
 // Runden und Zeitgrenze je Teilrezept (Obergrenze für die Kopie, das Rezept selbst kann weniger festlegen)
 export const grenzen = (id: ProfilId) => (id === 'quick' ? { maxTurns: 22, timeoutMin: 15 } : { maxTurns: 45, timeoutMin: 35 });
 
-// Ordner mit Haupt und Teilrezepten: zuerst die Werkstatt (der lebende, aenderbare Stand des Projekts), dann im
+// Ordner mit Haupt und Teilrezepten: zuerst die Werkstatt (der lebende, aenderbare Stand für alle Projekte), dann im
 // Projekt, dann in der Vorlage, sonst die in der App eingebauten Fassungen. Eine Werkstatt gibt es nur, wenn der
 // Mensch sie einmal geoeffnet hat; vorher bleibt alles wie bisher.
 export function ordner(repo: string, template: string): string {
-  const w = werkstatt.rezeptordnerFuer(repo); if (w) return w;
+  const w = werkstatt.rezeptordnerFuer(); if (w) return w;
   for (const d of [path.join(repo, '.goose-agents', 'profile'), path.join(template, 'profile')]) if (fs.existsSync(path.join(d, 'hauptrezept.yaml'))) return d;
   return EINGEBAUT;
 }

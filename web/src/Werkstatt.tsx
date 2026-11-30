@@ -1,4 +1,4 @@
-// Werkstatt: die Rezepte eines Projekts als lebende Dateien. Links die Dateien, rechts die gewählte Datei mit
+// Werkstatt: die Rezepte, mit denen alle Projekte laufen, als lebende Dateien. Links die Dateien, rechts die gewählte Datei mit
 // Fassungen, Zeilenbilanz, Wirkung (Erfolgsquote vorher → nachher) und dem Knopf zurück auf eine alte Fassung.
 // Geändert wird entweder hier von Hand oder vom Hüter nach einem Lauf; beide Wege laufen über dieselbe Prüfung.
 import React, { useCallback, useEffect, useState } from 'react';
@@ -11,7 +11,7 @@ type Delta = { plus: number; minus: number; gleich: number };
 type Fassung = { n: number; at: string; grund: string; art: string; vorher?: number; nachher?: number; versuche?: number; urteil?: string; delta: Delta | null };
 type Ordner = { rezepte: string; quelle: string };
 type Wirksam = { profile: boolean; agenten: boolean };
-type Uebersicht = { projekt: { id: string; name: string }; ordner: Ordner; wirksam: Wirksam; hueter: boolean; dateien: Datei[]; verlauf: { at: string; key: string; art: string; grund?: string; delta?: Delta }[] };
+type Uebersicht = { projekte: number; ordner: Ordner; wirksam: Wirksam; hueter: boolean; dateien: Datei[]; verlauf: { at: string; key: string; art: string; grund?: string; delta?: Delta }[] };
 type Detail = { key: string; text: string; ordner: Ordner; wirksam: Wirksam; hueter: boolean; fassungen: Fassung[] };
 
 const sub = 'font-size:11.5px;color:var(--mu);line-height:1.45;';
@@ -40,14 +40,14 @@ function vergleich(a: string, b: string): { t: ' ' | '+' | '-'; s: string }[] {
   return out;
 }
 
-export function Werkstatt({ projectId, titel, notify, onBack }: { projectId: string; titel?: string; notify: (t: string) => void; onBack: () => void }) {
+export function Werkstatt({ titel, notify, onBack }: { titel?: string; notify: (t: string) => void; onBack: () => void }) {
   const [u, setU] = useState<Uebersicht | null>(null);
   const [sel, setSel] = useState('');
   const [d, setD] = useState<Detail | null>(null);
   const [ansicht, setAnsicht] = useState<{ art: 'text' | 'diff' | 'edit'; n?: number }>({ art: 'text' });
   const [buf, setBuf] = useState('');
   const [arbeitet, setArbeitet] = useState(false);
-  const basis = '/api/projects/' + projectId + '/werkstatt';
+  const basis = '/api/werkstatt';
 
   const ladeUebersicht = useCallback(() => api<Uebersicht>(basis).then((r) => { setU(r); setSel((s) => s || r.dateien[0]?.key || ''); }).catch((e) => notify(e.message)), [basis, notify]);
   useEffect(() => { ladeUebersicht(); }, [ladeUebersicht]);
@@ -89,13 +89,13 @@ export function Werkstatt({ projectId, titel, notify, onBack }: { projectId: str
           {u.wirksam.profile && u.wirksam.agenten ? 'Läufe lesen diese Dateien' : 'Wird noch nicht von den Läufen benutzt'}
         </span>
       </div>
-      <div style={css(sub)}>Diese Rezepte liegen ausserhalb des Git-Repositorys von <b>{u.projekt.name}</b> in <span style={css(mono)}>{u.ordner.rezepte}</span>. Sie überstehen ein Einspielen des Programms. Jede Änderung wird als Fassung gesichert; zurückgesprungen wird mit einem Knopf, auch das ist wieder eine Fassung.</div>
+      <div style={css(sub)}>Diese Rezepte gelten für alle Projekte und liegen ausserhalb des Git-Repositorys in <span style={css(mono)}>{u.ordner.rezepte}</span>. Sie überstehen ein Einspielen des Programms. Jede Änderung wird als Fassung gesichert; zurückgesprungen wird mit einem Knopf, auch das ist wieder eine Fassung.</div>
       <label style={css('display:flex;align-items:center;gap:9px;font-size:12.5px;padding:7px 10px;border:1px solid var(--bd);border-radius:9px')}>
         <input type="checkbox" checked={u.hueter} onChange={(e) => schalter(e.target.checked)} style={css('width:15px;height:15px;accent-color:var(--acc)')} />
         <span style={css('flex:1 1 0;min-width:0')}>Der Hüter darf die Anweisungen dieser Rezepte selbst fortschreiben. Jede Änderung erscheint hier als Fassung und wird nach drei Läufen gemessen; wird die Rolle schlechter, springt die Datei zurück.</span>
       </label>
 
-      <Pruefstand projectId={projectId} notify={notify} />
+      <Pruefstand notify={notify} />
 
       <div style={css('display:grid;grid-template-columns:230px minmax(0,1fr);gap:10px;align-items:start')}>
         <div style={css('display:flex;flex-direction:column;gap:2px;border:1px solid var(--bd);border-radius:10px;padding:6px;max-height:70vh;overflow:auto')}>
@@ -141,7 +141,7 @@ export function Werkstatt({ projectId, titel, notify, onBack }: { projectId: str
 
             {ansicht.art === 'edit'
               ? <textarea value={buf} onChange={(e) => setBuf(e.target.value)} spellCheck={false} style={css(mono + 'width:100%;box-sizing:border-box;height:46vh;padding:10px;border:1px solid var(--acc);border-radius:9px;background:var(--bg);color:var(--tx);resize:vertical')} />
-              : <Ansicht projectId={projectId} d={d} art={ansicht.art} n={ansicht.n} />}
+              : <Ansicht d={d} art={ansicht.art} n={ansicht.n} />}
           </>}
         </div>
       </div>
@@ -151,10 +151,10 @@ export function Werkstatt({ projectId, titel, notify, onBack }: { projectId: str
 
 // Text einer Datei oder Vergleich zweier Fassungen. Der Diff zeigt nur den Unterschied, damit ein kleiner Wandel
 // auch klein aussieht; unveränderte Zeilen bleiben blass als Zusammenhang stehen.
-function Ansicht({ projectId, d, art, n }: { projectId: string; d: Detail; art: 'text' | 'diff' | 'edit'; n?: number }) {
+function Ansicht({ d, art, n }: { d: Detail; art: 'text' | 'diff' | 'edit'; n?: number }) {
   const [alt, setAlt] = useState<string | null>(null);
   const [neu, setNeu] = useState<string | null>(null);
-  const basis = '/api/projects/' + projectId + '/werkstatt';
+  const basis = '/api/werkstatt';
   useEffect(() => {
     let on = true;
     if (art !== 'diff' || n == null) { setAlt(null); setNeu(null); return; }

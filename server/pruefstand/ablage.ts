@@ -5,12 +5,10 @@
 // Reine Dateiarbeit: eine kaputte Variante fällt still weg, sie hält nie einen Lauf an.
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { daten } from './pfade.ts';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const DATEN = path.join(ROOT, 'data', 'pruefstand');
-
-export const ordner = (pid: string) => path.join(DATEN, pid, 'varianten');
+// Die Ablage gilt für alle Projekte: ein Rezeptsatz, eine Sammlung von Varianten.
+export const ordner = () => path.join(daten(), 'varianten');
 const metaDatei = (d: string) => path.join(d, 'variant.json');
 
 export type Eintrag = { slug: string; name: string; beschreibung?: string; dateien: string[]; angelegt?: string; fehler?: string };
@@ -46,15 +44,15 @@ function sammle(wurzel: string): { dateien: string[]; abgelehnt: string[] } {
   return { dateien: dateien.sort(), abgelehnt };
 }
 
-export function pfad(pid: string): string { return ordner(pid); }
+export function pfad(): string { return ordner(); }
 
-export function liste(pid: string): Eintrag[] {
+export function liste(): Eintrag[] {
   let namen: string[] = [];
-  try { namen = fs.readdirSync(ordner(pid)); } catch { return []; }
+  try { namen = fs.readdirSync(ordner()); } catch { return []; }
   const out: Eintrag[] = [];
   for (const n of namen) {
     if (!sauberSlug(n)) continue;
-    const d = path.join(ordner(pid), n);
+    const d = path.join(ordner(), n);
     try { if (!fs.statSync(d).isDirectory()) continue; } catch { continue; }
     const m = liesJson(metaDatei(d)) || {};
     const s = sammle(d);
@@ -68,9 +66,9 @@ export function liste(pid: string): Eintrag[] {
 }
 
 // Eine Variante vollständig lesen. Was nicht sauber ist, kommt nicht in den Sandkasten, sondern in die Fehlerliste.
-export function lesen(pid: string, slug: string): Inhalt | null {
+export function lesen(slug: string): Inhalt | null {
   if (!sauberSlug(slug)) return null;
-  const d = path.join(ordner(pid), slug);
+  const d = path.join(ordner(), slug);
   try { if (!fs.statSync(d).isDirectory()) return null; } catch { return null; }
   const m = liesJson(metaDatei(d)) || {};
   const s = sammle(d);
@@ -82,13 +80,13 @@ export function lesen(pid: string, slug: string): Inhalt | null {
 
 // Einen vorhandenen Rezeptsatz als Variante ablegen. Das ist der Weg, auf dem ein Mensch eine andere Fassung
 // baut: ablegen, im Ordner ändern, beim nächsten Lauf tritt sie mit an.
-export function ablegen(pid: string, slug: string, name: string, quelle: string): { ok: boolean; grund?: string; dateien?: string[]; uebergangen?: string[] } {
+export function ablegen(slug: string, name: string, quelle: string): { ok: boolean; grund?: string; dateien?: string[]; uebergangen?: string[] } {
   if (!sauberSlug(slug)) return { ok: false, grund: 'Ungültiger Name (nur Kleinbuchstaben, Ziffern, - und _)' };
   let ist = false; try { ist = fs.statSync(quelle).isDirectory(); } catch { /* fehlt */ }
   if (!ist) return { ok: false, grund: 'Der Quellordner fehlt: ' + quelle };
   const s = sammle(quelle);
   if (!s.dateien.length) return { ok: false, grund: 'Im Quellordner liegen keine Rezeptdateien' };
-  const d = path.join(ordner(pid), slug);
+  const d = path.join(ordner(), slug);
   try { fs.rmSync(d, { recursive: true, force: true }); fs.mkdirSync(d, { recursive: true }); } catch (e: any) { return { ok: false, grund: String(e?.message || e) }; }
   for (const rel of s.dateien) {
     const t = lies(path.join(quelle, rel)); if (t == null) continue;
@@ -103,8 +101,8 @@ export function ablegen(pid: string, slug: string, name: string, quelle: string)
   return { ok: true, dateien: s.dateien, uebergangen: s.abgelehnt };
 }
 
-export function entfernen(pid: string, slug: string): { ok: boolean; grund?: string } {
+export function entfernen(slug: string): { ok: boolean; grund?: string } {
   if (!sauberSlug(slug)) return { ok: false, grund: 'Ungültiger Name' };
-  try { fs.rmSync(path.join(ordner(pid), slug), { recursive: true, force: true }); return { ok: true }; }
+  try { fs.rmSync(path.join(ordner(), slug), { recursive: true, force: true }); return { ok: true }; }
   catch (e: any) { return { ok: false, grund: String(e?.message || e) }; }
 }

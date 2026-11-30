@@ -1,44 +1,65 @@
-// Werkstatt: die Rezepte eines Projekts als lebende Dateien ausserhalb seines Git-Repositorys.
-// Bisher lagen die Rezepte in server/vorlagen/file (wird beim Einspielen ersetzt) oder im Projektordner (versioniert
-// im Git). Beides passt nicht zu einem Rezept, das sich langsam weiterentwickeln soll: nach einem Einspielen wäre die
-// Verbesserung weg, im Git wuerde sie mit dem Vorhaben verwechselt. Deshalb spiegelt die Werkstatt den Rezeptsatz
-// eines Projekts nach data/werkstatt/<projektId>/rezepte. Daten/ wird beim Einspielen nie angefasst und liegt nicht
-// im Git. Jede Aenderung wird als Fassung gesichert; der alte Stand bleibt nachlesbar und ist mit einem Griff zurueck.
-// Reine Dateiarbeit: Fehler dürfen keinen Lauf anhalten.
+// Werkstatt: der Rezeptsatz, mit dem alle Projekte laufen, als lebende Dateien ausserhalb eines Git-Repositorys.
+// Rezepte gelten global; es gibt keine projektbezogenen Rezepte. Deshalb liegt der Satz genau einmal unter
+// data/werkstatt (Rezepte, Fassungen, Verlauf) und wird von jedem Lauf gelesen, egal in welchem Projekt er läuft.
+// Bisher lag er je Projekt unter data/werkstatt/<projektId>; ein alter Stand wird beim ersten Öffnen übernommen.
+// Daten/ wird beim Einspielen nie angefasst und liegt nicht im Git. Jede Änderung wird als Fassung gesichert; der alte
+// Stand bleibt nachlesbar und ist mit einem Griff zurück. Reine Dateiarbeit: Fehler dürfen keinen Lauf anhalten.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-export const DATEN = path.join(ROOT, 'data', 'werkstatt');
+const STANDARD = path.join(ROOT, 'data', 'werkstatt');
 const EINGEBAUT = path.join(ROOT, 'server', 'vorlagen');
+
+// Der Ort ist überschreibbar, damit Prüfungen in einem eigenen Ordner arbeiten und den echten Stand nicht anfassen.
+export function daten(): string { return process.env.GOOSE_WERKSTATT_DATEN?.trim() || STANDARD; }
 
 export type Datei = { key: string; name: string; pfad: string; text: string; groesse: number; fassungen: number };
 export type Fassung = { n: number; at: string; grund: string; art: string; vorher?: number; nachher?: number; versuche?: number; urteil?: string };
 export type Delta = { plus: number; minus: number; gleich: number };
 export type Ereignis = { at: string; key: string; art: string; von?: number; nach?: number; grund?: string; delta?: Delta };
-export type Meta = { projektId: string; folder: string; vorlage: string; basis: string; angelegt: string; hueterRezepte: boolean };
+export type Meta = { vorlage: string; basis: string; angelegt: string; hueterRezepte: boolean; herkunft?: string };
 
-const ordner = (pid: string) => path.join(DATEN, pid);
-const rezeptordner = (pid: string) => path.join(ordner(pid), 'rezepte');
-const fassungordner = (pid: string) => path.join(ordner(pid), 'fassungen');
-const metaDatei = (pid: string) => path.join(ordner(pid), 'meta.json');
-const verlaufDatei = (pid: string) => path.join(ordner(pid), 'verlauf.jsonl');
+const rezeptordner = () => path.join(daten(), 'rezepte');
+const fassungordner = () => path.join(daten(), 'fassungen');
+const metaDatei = () => path.join(daten(), 'meta.json');
+const verlaufDatei = () => path.join(daten(), 'verlauf.jsonl');
 
 const sauberKey = (key: string) => /^[A-Za-z0-9_][A-Za-z0-9_.\-\/]{0,160}$/.test(key) && !key.includes('..') && !key.includes('//');
-const dateiVon = (pid: string, key: string) => path.join(rezeptordner(pid), key + '.yaml');
-const fassungVon = (pid: string, key: string, n: number) => path.join(fassungordner(pid), key, 'v' + n + '.yaml');
-const fassungMeta = (pid: string, key: string) => path.join(fassungordner(pid), key, 'meta.json');
+const dateiVon = (key: string) => path.join(rezeptordner(), key + '.yaml');
+const fassungVon = (key: string, n: number) => path.join(fassungordner(), key, 'v' + n + '.yaml');
+const fassungMeta = (key: string) => path.join(fassungordner(), key, 'meta.json');
 
 function liesJson(f: string): any { try { return JSON.parse(fs.readFileSync(f, 'utf8').replace(/^\uFEFF/, '')); } catch { return null; } }
 function schreibJson(f: string, o: any) { try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(o, null, 2) + '\n', 'utf8'); } catch { /* Einstellung bleibt */ } }
 function liesText(f: string): string | null { try { return fs.readFileSync(f, 'utf8').replace(/^\uFEFF/, ''); } catch { return null; } }
 
-// Wo der Rezeptsatz eines Projekts herkommt: sein eigenes .goose-agents, sonst die zentrale Vorlage, sonst die in der
-// App eingebauten Fassungen. Der Wurzelordner ist so gewaehlt, dass die Schluessel (profile/quick_fix, orchestrator)
-// in allen Quellen gleich heissen.
-export function basis(folder: string, vorlage: string): string {
-  for (const d of [path.join(folder, '.goose-agents'), vorlage, EINGEBAUT]) {
+// Früher lag die Werkstatt je Projekt unter data/werkstatt/<projektId>/rezepte. Beim ersten Öffnen zieht der zuletzt
+// benutzte Stand an den gemeinsamen Platz; die alten Ordner wandern nach _alt und bleiben nachlesbar.
+function umziehen() {
+  const w = daten();
+  if (fs.existsSync(path.join(w, 'rezepte'))) return;
+  let namen: string[] = []; try { namen = fs.readdirSync(w); } catch { return; }
+  const alt = namen.filter((n) => !n.startsWith('_') && fs.existsSync(path.join(w, n, 'rezepte', 'profile', 'hauptrezept.yaml')))
+    .map((n) => ({ n, at: String(liesJson(path.join(w, n, 'meta.json'))?.angelegt || '') }))
+    .sort((a, b) => b.at.localeCompare(a.at));
+  if (!alt.length) return;
+  const q = path.join(w, alt[0].n);
+  try {
+    fs.cpSync(path.join(q, 'rezepte'), path.join(w, 'rezepte'), { recursive: true });
+    if (fs.existsSync(path.join(q, 'fassungen'))) fs.cpSync(path.join(q, 'fassungen'), path.join(w, 'fassungen'), { recursive: true });
+    if (fs.existsSync(path.join(q, 'verlauf.jsonl'))) fs.copyFileSync(path.join(q, 'verlauf.jsonl'), path.join(w, 'verlauf.jsonl'));
+    const m = liesJson(path.join(q, 'meta.json')) || {};
+    schreibJson(metaDatei(), { vorlage: String(m.vorlage || ''), basis: String(m.basis || ''), angelegt: String(m.angelegt || new Date().toISOString()), hueterRezepte: m.hueterRezepte !== false, herkunft: 'übernommen aus dem Projektordner ' + alt[0].n });
+  } catch { return; }
+  for (const x of alt) { try { fs.mkdirSync(path.join(w, '_alt'), { recursive: true }); fs.renameSync(path.join(w, x.n), path.join(w, '_alt', x.n)); } catch { /* bleibt liegen */ } }
+}
+
+// Woher der Rezeptsatz beim ersten Anlegen kommt: die zentrale Vorlage, sonst die in der App eingebauten Fassungen.
+// Der Wurzelordner ist so gewählt, dass die Schlüssel (profile/quick_fix, orchestrator) in allen Quellen gleich heissen.
+export function basis(vorlage: string): string {
+  for (const d of [vorlage, EINGEBAUT]) {
     if (d && fs.existsSync(path.join(d, 'profile', 'hauptrezept.yaml'))) return d;
   }
   return EINGEBAUT;
@@ -65,53 +86,44 @@ function spiegeln(quelle: string, ziel: string) {
   walk('');
 }
 
-export function meta(pid: string): Meta | null { return liesJson(metaDatei(pid)); }
+export function meta(): Meta | null { return liesJson(metaDatei()); }
 
-// Wo der lebende Rezeptsatz eines Projekts liegt. Der Prüfstand braucht den Ordner, um eine Variante daraus
-// abzulegen; alles andere bleibt hier drin.
-export function rezeptordnerVon(pid: string): string { return rezeptordner(pid); }
+// Ist die Werkstatt angelegt? Nur dann lesen die Läufe aus ihr.
+export function angelegt(): boolean { return !!meta() && fs.existsSync(path.join(rezeptordner(), 'profile', 'hauptrezept.yaml')); }
 
-// Werkstatt eines Projekts anlegen und auffrischen (beim ersten Oeffnen und bei jedem Anzeigen).
-export function oeffnen(pid: string, folder: string, vorlage: string): Meta {
-  let m = meta(pid);
+// Wo der lebende Rezeptsatz liegt. Der Prüfstand braucht den Ordner, um eine Variante daraus abzulegen.
+export function rezeptordnerVon(): string { return rezeptordner(); }
+
+// Werkstatt anlegen und auffrischen (beim ersten Oeffnen und bei jedem Anzeigen).
+export function oeffnen(vorlage: string): Meta {
+  umziehen();
+  let m = meta();
+  const b = basis(m?.vorlage || vorlage);
   if (!m) {
-    const b = basis(folder, vorlage);
-    try { fs.mkdirSync(rezeptordner(pid), { recursive: true }); } catch { /* */ }
-    spiegeln(b, rezeptordner(pid));
-    m = { projektId: pid, folder, vorlage, basis: b, angelegt: new Date().toISOString(), hueterRezepte: true };
-    schreibJson(metaDatei(pid), m);
+    try { fs.mkdirSync(rezeptordner(), { recursive: true }); } catch { /* */ }
+    spiegeln(b, rezeptordner());
+    m = { vorlage, basis: b, angelegt: new Date().toISOString(), hueterRezepte: true };
+    schreibJson(metaDatei(), m);
   } else {
-    const b = basis(folder, m.vorlage || vorlage);
-    if (fs.existsSync(rezeptordner(pid))) spiegeln(b, rezeptordner(pid));
-    if (m.basis !== b || m.folder !== folder) { m = { ...m, basis: b, folder }; schreibJson(metaDatei(pid), m); }
+    if (fs.existsSync(rezeptordner())) spiegeln(b, rezeptordner());
+    if (m.basis !== b || m.vorlage !== vorlage) { m = { ...m, basis: b, vorlage }; schreibJson(metaDatei(), m); }
   }
   return m;
 }
 
-const findeNachOrdner = (folder: string): Meta | null => {
-  const z = path.resolve(folder).toLowerCase();
-  let namen: string[] = [];
-  try { namen = fs.readdirSync(DATEN); } catch { return null; }
-  for (const n of namen) { const m = meta(n); if (m && path.resolve(String(m.folder || '')).toLowerCase() === z) return m; }
-  return null;
-};
-export function projektZu(folder: string): string | null { return findeNachOrdner(folder)?.projektId || null; }
-
-// Die wirksamen Ordner fuer einen Lauf. Gibt es fuer dieses Projekt keine Werkstatt, bleibt alles wie bisher.
-export function rezeptordnerFuer(folder: string): string | null {
-  const m = findeNachOrdner(folder); if (!m) return null;
-  const d = path.join(rezeptordner(m.projektId), 'profile');
+// Die wirksamen Ordner fuer einen Lauf. Gibt es keine Werkstatt, bleibt alles wie bisher.
+export function rezeptordnerFuer(): string | null {
+  const d = path.join(rezeptordner(), 'profile');
   return fs.existsSync(path.join(d, 'hauptrezept.yaml')) ? d : null;
 }
-export function agentenordnerFuer(folder: string): string | null {
-  const m = findeNachOrdner(folder); if (!m) return null;
-  const d = rezeptordner(m.projektId);
+export function agentenordnerFuer(): string | null {
+  const d = rezeptordner();
   return fs.existsSync(path.join(d, 'scripts', 'agentctl.py')) ? d : null;
 }
 
 // Alle Rezeptdateien der Werkstatt: Schluessel, Inhalt, Anzahl Fassungen. Nur YAML, nur lesbar.
-export function dateien(pid: string): Datei[] {
-  const wurzel = rezeptordner(pid); const out: Datei[] = [];
+export function dateien(): Datei[] {
+  const wurzel = rezeptordner(); const out: Datei[] = [];
   const walk = (rel: string) => {
     let ents: fs.Dirent[] = [];
     try { ents = fs.readdirSync(path.join(wurzel, rel), { withFileTypes: true }); } catch { return; }
@@ -122,25 +134,25 @@ export function dateien(pid: string): Datei[] {
       if (!/\.ya?ml$/i.test(e.name)) continue;
       const key = r.replace(/\.ya?ml$/i, ''); if (!sauberKey(key)) continue;
       const text = liesText(path.join(wurzel, r)); if (text == null) continue;
-      out.push({ key, name: e.name, pfad: r, text, groesse: Buffer.byteLength(text, 'utf8'), fassungen: listeFassungen(pid, key).length });
+      out.push({ key, name: e.name, pfad: r, text, groesse: Buffer.byteLength(text, 'utf8'), fassungen: listeFassungen(key).length });
     }
   };
   walk('');
   return out.sort((a, b) => a.key.localeCompare(b.key));
 }
 
-export function lies(pid: string, key: string): string | null { return sauberKey(key) ? liesText(dateiVon(pid, key)) : null; }
+export function lies(key: string): string | null { return sauberKey(key) ? liesText(dateiVon(key)) : null; }
 
-export function listeFassungen(pid: string, key: string): Fassung[] {
+export function listeFassungen(key: string): Fassung[] {
   if (!sauberKey(key)) return [];
-  const j = liesJson(fassungMeta(pid, key)); const l: any[] = Array.isArray(j?.liste) ? j.liste : [];
-  return l.filter((f) => fs.existsSync(fassungVon(pid, key, Number(f.n)))).map((f) => ({
+  const j = liesJson(fassungMeta(key)); const l: any[] = Array.isArray(j?.liste) ? j.liste : [];
+  return l.filter((f) => fs.existsSync(fassungVon(key, Number(f.n)))).map((f) => ({
     n: Number(f.n), at: String(f.at || ''), grund: String(f.grund || ''), art: String(f.art || ''),
     vorher: f.vorher == null ? undefined : Number(f.vorher), nachher: f.nachher == null ? undefined : Number(f.nachher),
     versuche: f.versuche == null ? undefined : Number(f.versuche), urteil: f.urteil ? String(f.urteil) : undefined,
   }));
 }
-export function fassungstext(pid: string, key: string, n: number): string | null { return sauberKey(key) ? liesText(fassungVon(pid, key, n)) : null; }
+export function fassungstext(key: string, n: number): string | null { return sauberKey(key) ? liesText(fassungVon(key, n)) : null; }
 
 // Zeilenbilanz zweier Staende. Kein vollstaendiger Vergleich, aber eine ehrliche Zahl fuer die Anzeige.
 const zeilen = (t: string) => t.replace(/\r\n/g, '\n').replace(/\s+$/, '').split('\n');
@@ -172,54 +184,54 @@ function pruefen(alt: string, neu: string): { ok: boolean; grund?: string } {
 // Variante schon vor dem Lauf weg, statt erst beim Schreiben zu scheitern.
 export function pruefenText(alt: string, neu: string): { ok: boolean; grund?: string } { return pruefen(alt, neu); }
 
-function ereignis(pid: string, e: Ereignis) {
-  try { fs.mkdirSync(ordner(pid), { recursive: true }); fs.appendFileSync(verlaufDatei(pid), JSON.stringify(e) + '\n', 'utf8'); } catch { /* Protokoll verloren */ }
+function ereignis(e: Ereignis) {
+  try { fs.mkdirSync(daten(), { recursive: true }); fs.appendFileSync(verlaufDatei(), JSON.stringify(e) + '\n', 'utf8'); } catch { /* Protokoll verloren */ }
 }
-export function verlauf(pid: string, hoechstens = 60): Ereignis[] {
-  let roh = ''; try { roh = fs.readFileSync(verlaufDatei(pid), 'utf8'); } catch { return []; }
+export function verlauf(hoechstens = 60): Ereignis[] {
+  let roh = ''; try { roh = fs.readFileSync(verlaufDatei(), 'utf8'); } catch { return []; }
   return roh.split(/\r?\n/).filter(Boolean).slice(-hoechstens).map((l) => { try { return JSON.parse(l) as Ereignis; } catch { return null; } }).filter(Boolean) as Ereignis[];
 }
 
 // Eine neue Fassung schreiben. Die erste Aenderung sichert vorher den Ausgangsstand als Fassung 1, damit der Weg
 // lueckenlos ist. Die Fassungen sind fortschreibend; auch ein Zurueck ist eine neue Fassung, keine geloeschte Zeile.
-export function schreiben(pid: string, key: string, text: string, o: { grund: string; art?: string; ohnePruefung?: boolean }): { ok: boolean; grund?: string; von?: number; nach?: number; delta?: Delta } {
+export function schreiben(key: string, text: string, o: { grund: string; art?: string; ohnePruefung?: boolean }): { ok: boolean; grund?: string; von?: number; nach?: number; delta?: Delta } {
   if (!sauberKey(key)) return { ok: false, grund: 'Ungueltiger Dateiname' };
-  const f = dateiVon(pid, key); const alt = liesText(f);
+  const f = dateiVon(key); const alt = liesText(f);
   if (alt == null) return { ok: false, grund: 'Diese Rezeptdatei gibt es in der Werkstatt nicht' };
   const neu = String(text ?? '').replace(/\r\n/g, '\n');
   if (neu === alt.replace(/\r\n/g, '\n')) return { ok: false, grund: 'Der Inhalt ist unveraendert' };
   if (!o.ohnePruefung) { const p = pruefen(alt, neu); if (!p.ok) return p; }
   const at = new Date().toISOString();
-  const j = liesJson(fassungMeta(pid, key)) || { aktuell: 0, liste: [] };
+  const j = liesJson(fassungMeta(key)) || { aktuell: 0, liste: [] };
   const liste: any[] = Array.isArray(j.liste) ? j.liste : [];
   let n = Math.max(0, Math.round(Number(j.aktuell) || 0));
   if (!n) {
     n = 1;
-    fs.mkdirSync(path.dirname(fassungVon(pid, key, n)), { recursive: true });
-    fs.writeFileSync(fassungVon(pid, key, n), alt, 'utf8');
+    fs.mkdirSync(path.dirname(fassungVon(key, n)), { recursive: true });
+    fs.writeFileSync(fassungVon(key, n), alt, 'utf8');
     liste.push({ n, at, grund: 'Ausgangsstand vor der ersten Aenderung', art: 'ausgang' });
   }
   const nach = n + 1;
-  fs.mkdirSync(path.dirname(fassungVon(pid, key, nach)), { recursive: true });
-  fs.writeFileSync(fassungVon(pid, key, nach), neu, 'utf8');
+  fs.mkdirSync(path.dirname(fassungVon(key, nach)), { recursive: true });
+  fs.writeFileSync(fassungVon(key, nach), neu, 'utf8');
   liste.push({ n: nach, at, grund: String(o.grund || '').slice(0, 400), art: o.art || 'aenderung' });
-  schreibJson(fassungMeta(pid, key), { aktuell: nach, liste });
+  schreibJson(fassungMeta(key), { aktuell: nach, liste });
   try { fs.writeFileSync(f, neu, 'utf8'); } catch { return { ok: false, grund: 'Die Datei liess sich nicht schreiben' }; }
   const d = delta(alt, neu);
-  ereignis(pid, { at, key, art: o.art === 'zurueck' ? 'zurueck' : 'aendern', von: n, nach, grund: String(o.grund || '').slice(0, 300), delta: d });
+  ereignis({ at, key, art: o.art === 'zurueck' ? 'zurueck' : 'aendern', von: n, nach, grund: String(o.grund || '').slice(0, 300), delta: d });
   return { ok: true, von: n, nach, delta: d };
 }
 
-export function zurueck(pid: string, key: string, n: number, grund = ''): { ok: boolean; grund?: string; von?: number; nach?: number; delta?: Delta } {
-  const text = fassungstext(pid, key, n);
+export function zurueck(key: string, n: number, grund = ''): { ok: boolean; grund?: string; von?: number; nach?: number; delta?: Delta } {
+  const text = fassungstext(key, n);
   if (text == null) return { ok: false, grund: 'Diese Fassung gibt es nicht' };
-  return schreiben(pid, key, text, { grund: grund || ('Zurueck auf Fassung ' + n), art: 'zurueck', ohnePruefung: true });
+  return schreiben(key, text, { grund: grund || ('Zurueck auf Fassung ' + n), art: 'zurueck', ohnePruefung: true });
 }
 
 // Die Wirkung einer Fassung nachtragen: die Erfolgsquote vor und nach der Aenderung und das Urteil. Der Hüter
 // schreibt das hierher, sobald gemessen ist; bis dahin steht die Fassung offen.
-export function beurteilen(pid: string, key: string, n: number, u: { vorher?: number; nachher?: number; versuche?: number; urteil: string }) {
-  const f = fassungMeta(pid, key); const j = liesJson(f); if (!j || !Array.isArray(j.liste)) return;
+export function beurteilen(key: string, n: number, u: { vorher?: number; nachher?: number; versuche?: number; urteil: string }) {
+  const f = fassungMeta(key); const j = liesJson(f); if (!j || !Array.isArray(j.liste)) return;
   const e = j.liste.find((x: any) => Number(x.n) === n); if (!e) return;
   if (u.vorher != null) e.vorher = u.vorher; if (u.nachher != null) e.nachher = u.nachher;
   if (u.versuche != null) e.versuche = u.versuche; e.urteil = u.urteil;
@@ -227,8 +239,8 @@ export function beurteilen(pid: string, key: string, n: number, u: { vorher?: nu
 }
 
 // Schalter: darf der Hüter die Anweisungen der Rezepte selbst fortschreiben? Der Mensch kann ihn jederzeit umlegen.
-export function hueterRezepte(pid: string): boolean { return meta(pid)?.hueterRezepte !== false; }
-export function setHueterRezepte(pid: string, an: boolean) { const m = meta(pid); if (!m) return; schreibJson(metaDatei(pid), { ...m, hueterRezepte: !!an }); }
+export function hueterRezepte(): boolean { return meta()?.hueterRezepte !== false; }
+export function setHueterRezepte(an: boolean) { const m = meta(); if (!m) return; schreibJson(metaDatei(), { ...m, hueterRezepte: !!an }); }
 
 // ---------- Anweisungsblock (instructions) lesen und ersetzen ----------
 // Die Rezepte sind YAML mit einem Blocktext hinter "instructions: |". Nur diesen Block darf der Hüter umschreiben;

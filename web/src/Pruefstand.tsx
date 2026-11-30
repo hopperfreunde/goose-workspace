@@ -17,11 +17,11 @@ const inp = 'flex:1 1 120px;min-width:0;padding:4px 7px;border:1px solid var(--b
 const wann = (iso?: string) => { if (!iso) return ''; const d = new Date(iso); return isNaN(d.getTime()) ? '' : d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) + ' ' + d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }); };
 const dauer = (ms: number) => ms < 60000 ? Math.round(ms / 1000) + ' s' : Math.round(ms / 60000) + ' min';
 
-export function Pruefstand({ projectId, notify }: { projectId: string; notify: (t: string) => void }) {
+export function Pruefstand({ notify }: { notify: (t: string) => void }) {
   const [d, setD] = useState<Daten | null>(null);
   const [arbeitet, setArbeitet] = useState(false);
   const [name, setName] = useState('');
-  const basis = '/api/projects/' + projectId + '/pruefstand';
+  const basis = '/api/pruefstand';
 
   const laden = useCallback(() => api<Daten>(basis).then(setD).catch((e) => notify(e.message)), [basis, notify]);
   useEffect(() => { laden(); }, [laden]);

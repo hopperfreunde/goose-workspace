@@ -124,7 +124,8 @@ export type Haken = { folder: string; post: (t: string) => void; rolle: string; 
 export async function nachLauf(h: Haken): Promise<void> {
   try {
     const st = stand(h.folder); st.zaehler += 1;
-    const pid = werkstatt.projektZu(h.folder);
+    // Die Rezepte gelten für alle Projekte; der Hüter greift auf denselben gemeinsamen Satz zu.
+    const rezepteDa = werkstatt.angelegt();
     if (st.offen) {
       // Bewertung erst nach drei weiteren abgeschlossenen Läufen: eine Änderung braucht Messdaten, keine Vermutung.
       if (st.zaehler - st.seitAenderung >= 3) await bewerten(h, st);
@@ -134,8 +135,8 @@ export async function nachLauf(h: Haken): Promise<void> {
     // Eine Rezeptänderung wird genauso gemessen wie eine Zahl. Fehlt die Werkstatt inzwischen, ist die Messung
     // gegenstandslos und wird still fallen gelassen.
     if (st.offenRezept) {
-      if (!pid) st.offenRezept = null;
-      else if (st.zaehler - st.seitAenderung >= 3) await bewerteRezept(h, st, pid);
+      if (!rezepteDa) st.offenRezept = null;
+      else if (st.zaehler - st.seitAenderung >= 3) await bewerteRezept(h, st);
       schreib(h.folder, standDatei(h.folder), JSON.stringify(st, null, 2) + '\n');
       return;
     }
@@ -171,7 +172,7 @@ async function bewerten(h: Haken, st: Stand) {
 
 // Wirkung einer Rezeptänderung: gleiche Regel wie bei den Zahlen. Fällt die Quote der Rolle um mehr als 15 Punkte,
 // springt die Datei auf die vorige Fassung zurück (als neue Fassung, der Weg bleibt lesbar). Sonst bleibt sie stehen.
-async function bewerteRezept(h: Haken, st: Stand, pid: string) {
+async function bewerteRezept(h: Haken, st: Stand) {
   const o = st.offenRezept!; const es = leiter.lies(h.folder);
   const m = o.rolle;
   const nach = es.filter((e) => String(e.rolle || '').replace(/^rolle-/, '') === m && String(e.at) >= o.at);
@@ -181,14 +182,14 @@ async function bewerteRezept(h: Haken, st: Stand, pid: string) {
   const prozent = (x: number) => Math.round(x * 100);
   const schlechter = qv > 0 && qn < qv - 0.15;
   if (schlechter) {
-    const r = werkstatt.zurueck(pid, o.key, o.von, 'Rücknahme durch den Hüter, Erfolg von ' + prozent(qv) + ' auf ' + prozent(qn) + ' Prozent gefallen');
-    werkstatt.beurteilen(pid, o.key, o.nach, { vorher: prozent(qv), nachher: prozent(qn), versuche: nach.length, urteil: 'verschlechtert' });
+    const r = werkstatt.zurueck(o.key, o.von, 'Rücknahme durch den Hüter, Erfolg von ' + prozent(qv) + ' auf ' + prozent(qn) + ' Prozent gefallen');
+    werkstatt.beurteilen(o.key, o.nach, { vorher: prozent(qv), nachher: prozent(qn), versuche: nach.length, urteil: 'verschlechtert' });
     zeile(h.folder, { at: new Date().toISOString(), art: 'zurueckgenommen', rezept: o.key, alt: o.nach, neu: o.von, grund: r.ok ? 'Erfolg der Rolle gefallen' : (r.grund || 'Rücknahme nicht möglich'), quoteVorher: qv, quoteNachher: qn, versuche: nach.length });
     h.post('↩ Hüter: Rezept ' + o.key + ' wieder auf Fassung ' + o.von + ' zurückgenommen. Die Erfolgsquote der Rolle fiel von '
       + prozent(qv) + ' auf ' + prozent(qn) + ' Prozent (' + nach.length + ' Versuche seit der Änderung).');
   } else {
     const besser = qn > qv + 0.05;
-    werkstatt.beurteilen(pid, o.key, o.nach, { vorher: prozent(qv), nachher: prozent(qn), versuche: nach.length, urteil: besser ? 'verbessert' : 'gehalten' });
+    werkstatt.beurteilen(o.key, o.nach, { vorher: prozent(qv), nachher: prozent(qn), versuche: nach.length, urteil: besser ? 'verbessert' : 'gehalten' });
     zeile(h.folder, { at: new Date().toISOString(), art: 'behalten', rezept: o.key, alt: o.von, neu: o.nach, grund: besser ? 'Erfolg der Rolle gestiegen' : 'Erfolg der Rolle hielt', quoteVorher: qv, quoteNachher: qn, versuche: nach.length });
     h.post('✓ Hüter: Rezept ' + o.key + ' bleibt in Fassung ' + o.nach + '. Erfolgsquote der Rolle '
       + prozent(qv) + ' → ' + prozent(qn) + ' Prozent (' + nach.length + ' Versuche).');
@@ -213,11 +214,11 @@ export function merkeRezept(folder: string, o: { key: string; von: number; nach:
 // Welches Rezept gehört zur schwächsten Rolle? Die Datei mit dem passenden goose_model und der niedrigsten Quote
 // bei mindestens zwei Versuchen. Nur Rezepte mit instructions-Block kommen in Frage; das Hauptrezept (der Verteiler,
 // der selbst nichts umsetzt) zuletzt.
-function schwaechstesRezept(pid: string, es: leiter.Eintrag[]) {
+function schwaechstesRezept(es: leiter.Eintrag[]) {
   const rollen = leiter.summe(es).zeilen.filter((z) => z.versuche >= 2);
   if (!rollen.length) return null;
   const schlecht = [...rollen].sort((a, b) => a.quote - b.quote)[0];
-  const alle = werkstatt.dateien(pid).map((d) => ({ key: d.key, text: d.text, anweisung: werkstatt.anweisung(d.text) }))
+  const alle = werkstatt.dateien().map((d) => ({ key: d.key, text: d.text, anweisung: werkstatt.anweisung(d.text) }))
     .filter((x) => x.anweisung && x.anweisung.length > 160);
   const passend = alle.filter((x) => {
     const m = (/^\s*goose_model:\s*["']?([\w.\-\/]+)/m.exec(x.text) || [])[1] || '';
@@ -235,9 +236,8 @@ async function vorschlagen(h: Haken, st: Stand) {
   // Zweite Stellschraube: die Anweisungen eines Rezepts. Sie ist nur im Spiel, wenn die Werkstatt angelegt ist, der
   // Schalter im Reiter Rezepte an ist und in den letzten Änderungen kein Rezept war. Sonst dreht der Hüter nur noch
   // an Texten, und niemand kann mehr sagen, was gewirkt hat.
-  const pid = werkstatt.projektZu(h.folder);
-  const rezeptErlaubt = !!pid && werkstatt.hueterRezepte(pid) && !/\"rezept\"/.test(bisher);
-  const rz = pid && rezeptErlaubt ? schwaechstesRezept(pid, es) : null;
+  const rezeptErlaubt = werkstatt.angelegt() && werkstatt.hueterRezepte() && !/\"rezept\"/.test(bisher);
+  const rz = rezeptErlaubt ? schwaechstesRezept(es) : null;
   const system = 'Du bist der Hüter einer Agentenarchitektur (Planer, Umsetzer, Prüfer). Du arbeitest nicht an Vorhaben, '
     + 'sondern an der Ursache wiederkehrender Fehler. Du bekommst: die Erinnerung an konkrete Fehler, die gemessene '
     + 'Erfolgsquote je Rolle und Modell, die letzten Urteile der Vorhaben und die erlaubten Stellschrauben mit Grenzen. '
@@ -287,7 +287,7 @@ async function vorschlagen(h: Haken, st: Stand) {
   }
   // Rezeptanweisung: nur der Block instructions wird ersetzt, die Struktur der Datei bleibt. Die Prüfung in
   // server/werkstatt.ts entscheidet danach, ob die Änderung überhaupt zulässig ist (Struktur, Länge, Hausregeln).
-  if (rz && j.rezept && typeof j.rezept === 'object' && String(j.rezept.key || '') === rz.key && pid) {
+  if (rz && j.rezept && typeof j.rezept === 'object' && String(j.rezept.key || '') === rz.key) {
     const altAnw = rz.anweisung;
     let neuAnw = String(j.rezept.anweisung || '').replace(/\r\n/g, '\n').trim();
     // Die Hausregel zu Commit und Push ist keine Textform, sondern eine Grenze: fehlt sie in der neuen Fassung,
@@ -296,7 +296,7 @@ async function vorschlagen(h: Haken, st: Stand) {
     if (altAnw.includes(hausregel) && !neuAnw.includes(hausregel)) neuAnw = neuAnw + '\n' + hausregel;
     if (neuAnw.length >= 120 && neuAnw.length <= 8000 && neuAnw !== altAnw && neuAnw.length < altAnw.length * 1.6) {
       const neuText = werkstatt.setzeAnweisung(rz.text, neuAnw);
-      const res = werkstatt.schreiben(pid, rz.key, neuText, { grund: (beobachtung || hypothese || 'Anweisung nachgeschärft').slice(0, 300), art: 'hueter' });
+      const res = werkstatt.schreiben(rz.key, neuText, { grund: (beobachtung || hypothese || 'Anweisung nachgeschärft').slice(0, 300), art: 'hueter' });
       if (res.ok && res.von != null && res.nach != null) {
         const vor = es.filter((e) => String(e.rolle || '').replace(/^rolle-/, '') === rz.rolle).slice(-12); const qv = quote(vor);
         st.offenRezept = { key: rz.key, von: res.von, nach: res.nach, rolle: rz.rolle, at: new Date().toISOString(), quoteVorher: qv, versucheVorher: vor.length };
