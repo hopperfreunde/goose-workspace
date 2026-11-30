@@ -67,6 +67,10 @@ function spiegeln(quelle: string, ziel: string) {
 
 export function meta(pid: string): Meta | null { return liesJson(metaDatei(pid)); }
 
+// Wo der lebende Rezeptsatz eines Projekts liegt. Der Prüfstand braucht den Ordner, um eine Variante daraus
+// abzulegen; alles andere bleibt hier drin.
+export function rezeptordnerVon(pid: string): string { return rezeptordner(pid); }
+
 // Werkstatt eines Projekts anlegen und auffrischen (beim ersten Oeffnen und bei jedem Anzeigen).
 export function oeffnen(pid: string, folder: string, vorlage: string): Meta {
   let m = meta(pid);

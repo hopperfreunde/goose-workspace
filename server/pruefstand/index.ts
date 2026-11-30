@@ -10,6 +10,7 @@ import * as werkstatt from '../werkstatt.ts';
 import * as hueter from '../hueter.ts';
 import * as leiter from '../leiter.ts';
 import * as aufgabe from './aufgabe.ts';
+import * as ablage from './ablage.ts';
 import { spiele, type Ergebnis, type Variante } from './lauf.ts';
 import { runs } from '../laeufer/zustand.ts';
 import type { Haupt } from '../main.ts';
@@ -105,6 +106,45 @@ async function kandidaten(h: Haupt, pid: string, key: string, text: string, bish
   return out;
 }
 
+// Varianten aus der Ablage: ganze Rezeptsätze, die dort abgelegt wurden. Sie treten immer mit an, auch wenn der
+// Hüter gerade nichts vorschlägt. Was die Werkstattprüfung nicht durchlässt, leer ist oder den Rahmen sprengt,
+// fällt still weg – ein unbrauchbares Angebot darf den Lauf nicht aufhalten.
+function ablageVarianten(pid: string, hoechstens = 3): { varianten: Variante[]; abgelehnt: string[] } {
+  const out: Variante[] = []; const abgelehnt: string[] = [];
+  for (const e of ablage.liste(pid)) {
+    if (out.length >= hoechstens) { abgelehnt.push(e.name + ': höchstens ' + hoechstens + ' Ablagevarianten je Lauf'); break; }
+    const inhalt = ablage.lesen(pid, e.slug);
+    if (!inhalt || !Object.keys(inhalt.dateien).length) { abgelehnt.push(e.name + ': leer'); continue; }
+    let grund = '';
+    for (const [rel, text] of Object.entries(inhalt.dateien)) {
+      if (!/\.ya?ml$/i.test(rel)) continue;
+      const alt = werkstatt.lies(pid, rel.replace(/\.ya?ml$/i, ''));
+      if (alt == null) continue; // neue Datei: im Sandkasten erlaubt, übernommen wird sie nicht
+      const p = werkstatt.pruefenText(alt, text);
+      if (!p.ok) { grund = rel + ': ' + (p.grund || 'unzulässig'); break; }
+    }
+    if (grund) { abgelehnt.push(e.name + ' — ' + grund); continue; }
+    out.push({ slug: 'a' + (out.length + 1), name: inhalt.name, herkunft: 'ablage', dateien: inhalt.dateien });
+  }
+  return { varianten: out, abgelehnt };
+}
+
+// Einen gewinnenden Rezeptsatz in die Werkstatt übernehmen: Rezepte werden zu Fassungen. Werkzeugdateien und neue
+// Dateien bleiben draußen, weil die Werkstatt nur Rezepte verwaltet und der Prüfstand kein Programm ersetzt.
+function uebernehmeSatz(pid: string, v: Variante, grund: string): { uebernommen: string[]; abgelehnt: string[]; fassungen: { key: string; von: number; nach: number }[] } {
+  const uebernommen: string[] = []; const abgelehnt: string[] = []; const fassungen: { key: string; von: number; nach: number }[] = [];
+  for (const [rel, text] of Object.entries(v.dateien)) {
+    if (!/\.ya?ml$/i.test(rel)) { abgelehnt.push(rel + ' (kein Rezept)'); continue; }
+    const key = rel.replace(/\.ya?ml$/i, '');
+    if (!werkstatt.lies(pid, key)) { abgelehnt.push(rel + ' (neu)'); continue; }
+    const w = werkstatt.schreiben(pid, key, text, { grund, art: 'pruefstand' });
+    if (w.ok) { uebernommen.push(key + ' Fassung ' + w.nach); fassungen.push({ key, von: Number(w.von), nach: Number(w.nach) }); }
+    else if (/unveraendert/i.test(String(w.grund || ''))) continue;
+    else abgelehnt.push(key + ': ' + (w.grund || 'nicht übernehmbar'));
+  }
+  return { uebernommen, abgelehnt, fassungen };
+}
+
 // Ein Durchlauf: jetzige Fassung gegen die Kandidaten, nacheinander und unter gleichen Bedingungen.
 async function durchlauf(h: Haupt, pid: string, key: string, automatisch: boolean) {
   const p = h.db.project(pid); if (!p) return;
@@ -119,8 +159,11 @@ async function durchlauf(h: Haupt, pid: string, key: string, automatisch: boolea
     const bisher = belege(pid, 8);
     setze({ laeuft: true, seit: new Date().toISOString(), schritt: 'Der Hüter überlegt Varianten', key, hinweis: '' });
     const kand = automatisch || s0.an ? await kandidaten(h, pid, key, text, bisher) : [];
-    const varianten: Variante[] = [{ slug: 'ist', name: 'Jetzige Fassung', key, text }]
-      .concat(kand.map((k, i) => ({ slug: 'v' + (i + 1), name: k.name, key, text: k.neu })));
+    const eigen = ablageVarianten(pid, 3);
+    const jetzige: Variante = { slug: 'ist', name: 'Jetzige Fassung', herkunft: 'jetzt', key, dateien: {} };
+    const vomHueter: Variante[] = kand.map((k, i) => ({ slug: 'v' + (i + 1), name: k.name, herkunft: 'hueter', key, dateien: { [key + '.yaml']: k.neu } }));
+    const varianten: Variante[] = [jetzige, ...vomHueter, ...eigen.varianten];
+    const notiz = eigen.abgelehnt.length ? 'Ablage: ' + eigen.abgelehnt.join(' · ') : '';
     const laufId = new Date().toISOString().replace(/[:.]/g, '-');
     const ergebnisse: Ergebnis[] = [];
     for (const v of varianten) {
@@ -142,13 +185,23 @@ async function durchlauf(h: Haupt, pid: string, key: string, automatisch: boolea
     let gewaehlt = 'Jetzige Fassung bleibt';
     if (beste && beste.ok && (!ist?.ok || beste.punkte >= ist.punkte + 6)) {
       const v = varianten.find((x) => x.slug === beste.slug)!;
-      const w = werkstatt.schreiben(pid, key, v.text, { grund: 'Prüfstand: «' + v.name + '» besteht die feste Aufgabe' + (ist?.ok ? ' mit ' + (beste.punkte - ist!.punkte) + ' Punkten Vorsprung' : ', die jetzige Fassung nicht'), art: 'pruefstand' });
-      if (w.ok && w.von != null && w.nach != null) {
-        hueter.merkeRezept(p.folder, { key, von: w.von, nach: w.nach, rolle: key.split('/').pop() || key, grund: 'Prüfstand: «' + v.name + '» gewinnt' });
-        gewaehlt = 'Fassung ' + w.nach + ' aus «' + v.name + '» übernommen';
-      } else gewaehlt = 'Vorschlag verworfen: ' + (w.grund || 'nicht übernehmbar');
+      const grund = 'Prüfstand: «' + v.name + '» besteht die feste Aufgabe' + (ist?.ok ? ' mit ' + (beste.punkte - ist!.punkte) + ' Punkten Vorsprung' : ', die jetzige Fassung nicht');
+      if (v.herkunft === 'ablage') {
+        // Ein Rezeptsatz wird Datei für Datei zur Fassung; Werkzeug und neue Dateien bleiben draußen.
+        const u = uebernehmeSatz(pid, v, grund);
+        for (const f of u.fassungen) hueter.merkeRezept(p.folder, { key: f.key, von: f.von, nach: f.nach, rolle: f.key.split('/').pop() || f.key, grund: 'Prüfstand: «' + v.name + '» gewinnt' });
+        gewaehlt = u.uebernommen.length
+          ? 'Satz «' + v.name + '» übernommen: ' + u.uebernommen.join(', ') + (u.abgelehnt.length ? ' · nicht übernommen: ' + u.abgelehnt.join(', ') : '')
+          : 'Satz «' + v.name + '» verworfen: ' + (u.abgelehnt.join(', ') || 'keine übernehmbare Änderung');
+      } else {
+        const w = werkstatt.schreiben(pid, key, v.dateien[key + '.yaml'], { grund, art: 'pruefstand' });
+        if (w.ok && w.von != null && w.nach != null) {
+          hueter.merkeRezept(p.folder, { key, von: w.von, nach: w.nach, rolle: key.split('/').pop() || key, grund: 'Prüfstand: «' + v.name + '» gewinnt' });
+          gewaehlt = 'Fassung ' + w.nach + ' aus «' + v.name + '» übernommen';
+        } else gewaehlt = 'Vorschlag verworfen: ' + (w.grund || 'nicht übernehmbar');
+      }
     }
-    const s = { ...stand(pid), laeuft: false, schritt: '', letzterLauf: new Date().toISOString(), ergebnisse, gewaehlt, key, belege: belege(pid, 12) };
+    const s = { ...stand(pid), laeuft: false, schritt: '', letzterLauf: new Date().toISOString(), ergebnisse, gewaehlt, key, belege: belege(pid, 12), hinweis: notiz };
     schreib(standDatei(pid), s);
     anhaengen(laeufeDatei(pid), { at: new Date().toISOString(), key, quelle: meta.basis, automatisch, ergebnisse, gewaehlt });
   } catch (e: any) {
@@ -190,6 +243,28 @@ let stillSeit = Date.now();
 export function leerlauf(h: Haupt): { ruhe: boolean; stilleSek: number } {
   try { return { ruhe: ruhe(h), stilleSek: Math.max(0, Math.round((Date.now() - stillSeit) / 1000)) }; }
   catch { return { ruhe: false, stilleSek: 0 }; }
+}
+
+// ---------- Ablage: ganze Rezeptsätze als Varianten ----------
+// Ansehen, ablegen und entfernen. Abgelegt wird immer der jetzige Werkstattstand, damit eine Variante von etwas
+// Bekanntem ausgeht und ein Mensch sie danach im Ordner ändern kann.
+export function varianten(pid: string) { return ablage.liste(pid); }
+export function ablagePfad(pid: string): string { return ablage.pfad(pid); }
+
+export function varianteAblegen(h: Haupt, pid: string, o?: { name?: string; slug?: string }): { ok: boolean; text: string; slug?: string } {
+  const p = h.db.project(pid); if (!p) return { ok: false, text: 'Projekt nicht gefunden' };
+  try { werkstatt.oeffnen(pid, p.folder, h.templatePath()); } catch { /* Werkstatt fehlt weiterhin */ }
+  const nummer = ablage.liste(pid).length + 1;
+  const slug = String(o?.slug || '').trim() || 'variante-' + nummer;
+  const name = String(o?.name || '').trim() || 'Variante ' + nummer;
+  const r = ablage.ablegen(pid, slug, name, werkstatt.rezeptordnerVon(pid));
+  if (!r.ok) return { ok: false, text: r.grund || 'Ablegen fehlgeschlagen' };
+  return { ok: true, slug, text: 'Als Variante «' + name + '» abgelegt (' + (r.dateien?.length || 0) + ' Dateien). Ändern kannst du sie in ' + path.join(ablage.pfad(pid), slug) };
+}
+
+export function varianteEntfernen(pid: string, slug: string): { ok: boolean; text: string } {
+  const r = ablage.entfernen(pid, slug);
+  return { ok: r.ok, text: r.ok ? 'Variante «' + slug + '» entfernt' : (r.grund || 'Die Variante liess sich nicht entfernen') };
 }
 
 export function takt(h: Haupt) {

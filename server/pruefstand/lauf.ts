@@ -9,8 +9,13 @@ import * as aufgabe from './aufgabe.ts';
 import { artVon, grundVon } from '../laeufer/abnahmefehler.ts';
 import type { Haupt } from '../main.ts';
 
-export type Variante = { slug: string; name: string; key: string; text: string };
-export type Ergebnis = { variante: string; slug: string; ok: boolean; punkte: number; dauer: number; versuche: number; pakete: number; fehler?: string; beleg?: string; abgebrochen?: boolean };
+export type Variante = { slug: string; name: string; herkunft: 'jetzt' | 'hueter' | 'ablage'; key?: string; dateien: Record<string, string> };
+export type Ergebnis = { variante: string; slug: string; herkunft?: string; ok: boolean; punkte: number; dauer: number; versuche: number; pakete: number; fehler?: string; beleg?: string; abgebrochen?: boolean };
+
+// Pfade in einer Variante sind relativ zum Rezeptsatz. Was aus dem Ordner herausführt oder kein Rezept/Werkzeug ist,
+// bleibt draußen: der Sandkasten soll nur Rezepte vergleichen, nicht das Dateisystem sehen.
+const sicherPfad = (rel: string) => !!rel && !rel.startsWith('/') && !rel.includes('\\') && !rel.split('/').includes('..')
+  && /^[A-Za-z0-9_.\-\/]+$/.test(rel) && /\.(ya?ml|md|py|json|txt)$/i.test(rel);
 
 const g = (args: string[], cwd: string, ms = 120000) => ablauf.exec('git', args, cwd, ms);
 const KOPF = ['-c', 'user.name=Prüfstand', '-c', 'user.email=pruefstand@localhost'];
@@ -32,7 +37,7 @@ function punkte(ok: boolean, versuche: number, dauer: number) {
 
 export async function spiele(h: Haupt, v: Variante, arbeitsordner: string, rezeptquelle: string, weiter?: () => boolean): Promise<Ergebnis> {
   const t0 = Date.now();
-  const roh: Ergebnis = { variante: v.name, slug: v.slug, ok: false, punkte: 0, dauer: 0, versuche: 0, pakete: 0 };
+  const roh: Ergebnis = { variante: v.name, slug: v.slug, herkunft: v.herkunft, ok: false, punkte: 0, dauer: 0, versuche: 0, pakete: 0 };
   const ende = (x: Partial<Ergebnis>): Ergebnis => {
     const r = { ...roh, ...x }; r.dauer = Date.now() - t0; r.punkte = punkte(r.ok, r.versuche, r.dauer); return r;
   };
@@ -47,9 +52,13 @@ export async function spiele(h: Haupt, v: Variante, arbeitsordner: string, rezep
     fs.mkdirSync(repo, { recursive: true });
     aufgabe.ablage(repo);
     kopiere(rezeptquelle, rezepte);
-    // Genau eine Datei unterscheidet die Varianten; Struktur, Werkzeug und die anderen Rezepte sind bei allen gleich.
-    const datei = path.join(rezepte, v.key + '.yaml');
-    fs.mkdirSync(path.dirname(datei), { recursive: true }); fs.writeFileSync(datei, v.text, 'utf8');
+    // Die Variante legt ihre Dateien über den Werkstattstand: ein geänderter Anweisungsblock oder ein ganzer
+    // Rezeptsatz aus der Ablage. Grundlage, Werkzeug und alle übrigen Rezepte sind bei allen Varianten gleich.
+    for (const [rel, text] of Object.entries(v.dateien || {})) {
+      if (!sicherPfad(rel)) continue;
+      const datei = path.join(rezepte, rel);
+      fs.mkdirSync(path.dirname(datei), { recursive: true }); fs.writeFileSync(datei, text, 'utf8');
+    }
     const ctl = path.join(rezepte, 'scripts', 'agentctl.py');
     if (!fs.existsSync(ctl)) return ende({ fehler: 'Im Rezeptsatz fehlt scripts/agentctl.py' });
 

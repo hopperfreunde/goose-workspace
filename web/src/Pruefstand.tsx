@@ -4,20 +4,23 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { css } from './css';
 import { api } from './api';
 
-type Ergebnis = { variante: string; slug: string; ok: boolean; punkte: number; dauer: number; versuche: number; pakete: number; fehler?: string; beleg?: string };
+type Ergebnis = { variante: string; slug: string; herkunft?: string; ok: boolean; punkte: number; dauer: number; versuche: number; pakete: number; fehler?: string; beleg?: string };
+type Ablage = { slug: string; name: string; beschreibung?: string; dateien: string[]; fehler?: string };
 type Beleg = { at: string; variante: string; ok: boolean; beleg?: string; fehler?: string };
 type Stand = { an: boolean; laeuft: boolean; seit?: string; schritt?: string; letzterLauf?: string; key?: string; ergebnisse: Ergebnis[]; gewaehlt?: string; hinweis?: string; belege: Beleg[] };
-type Daten = { stand: Stand; belege: Beleg[]; leerlauf: { ruhe: boolean; stilleSek: number }; ziel: string; dateien: { key: string; name: string }[] };
+type Daten = { stand: Stand; belege: Beleg[]; leerlauf: { ruhe: boolean; stilleSek: number }; ziel: string; dateien: { key: string; name: string }[]; varianten: Ablage[]; ablage: string };
 
 const sub = 'font-size:11.5px;color:var(--mu);line-height:1.45;';
 const btn = 'padding:5px 9px;border:1px solid var(--bd);border-radius:7px;background:transparent;color:var(--tx);cursor:pointer;font-size:11.5px;white-space:nowrap;';
 const mono = "font-family:'JetBrains Mono',monospace;font-size:11.5px;";
+const inp = 'flex:1 1 120px;min-width:0;padding:4px 7px;border:1px solid var(--bd);border-radius:7px;background:transparent;color:var(--tx);font-size:11.5px;';
 const wann = (iso?: string) => { if (!iso) return ''; const d = new Date(iso); return isNaN(d.getTime()) ? '' : d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) + ' ' + d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }); };
 const dauer = (ms: number) => ms < 60000 ? Math.round(ms / 1000) + ' s' : Math.round(ms / 60000) + ' min';
 
 export function Pruefstand({ projectId, notify }: { projectId: string; notify: (t: string) => void }) {
   const [d, setD] = useState<Daten | null>(null);
   const [arbeitet, setArbeitet] = useState(false);
+  const [name, setName] = useState('');
   const basis = '/api/projects/' + projectId + '/pruefstand';
 
   const laden = useCallback(() => api<Daten>(basis).then(setD).catch((e) => notify(e.message)), [basis, notify]);
@@ -31,6 +34,16 @@ export function Pruefstand({ projectId, notify }: { projectId: string; notify: (
     setArbeitet(true);
     try { const r = await api<any>(basis + '/start', { body: {} }); notify(r.text); await laden(); }
     catch (e: any) { notify(e.message); } finally { setArbeitet(false); }
+  };
+  // Eine eigene Variante anlegen: eine Kopie des jetzigen Rezeptsatzes, die danach im Ordner geändert wird.
+  const ablegen = async () => {
+    setArbeitet(true);
+    try { const r = await api<any>(basis + '/varianten', { body: { name: name.trim() || undefined } }); notify(r.text); setName(''); await laden(); }
+    catch (e: any) { notify(e.message); } finally { setArbeitet(false); }
+  };
+  const entfernen = async (slug: string) => {
+    try { const r = await api<any>(basis + '/varianten/' + encodeURIComponent(slug) + '/entfernen', { body: {} }); notify(r.text); await laden(); }
+    catch (e: any) { notify(e.message); }
   };
   const schalter = async (an: boolean) => {
     try { await api(basis + '/an', { body: { an } }); await laden(); } catch (e: any) { notify(e.message); }
@@ -60,13 +73,30 @@ export function Pruefstand({ projectId, notify }: { projectId: string; notify: (
         Im Leerlauf messen. Ohne Vorhaben und ohne Chat läuft die Aufgabe dann von selbst; niemandem wird das Modell weggenommen.
       </label>
 
+      <div style={css('display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--bd);padding-top:6px')}>
+        <span style={css(sub + 'color:var(--tx)')}>Eigene Varianten: ganze Rezeptsätze aus der Ablage</span>
+        {d.varianten.length === 0 && <span style={css(sub)}>Noch keine. «Ablegen» kopiert den jetzigen Rezeptstand; geändert wird danach im Ordner unten.</span>}
+        {d.varianten.map((v) => (
+          <div key={v.slug} style={css('display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--mu)')}>
+            <span style={css('flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap')} title={v.fehler || v.beschreibung || v.slug}>{v.name}</span>
+            <span style={css(sub + 'white-space:nowrap')}>{v.dateien.length} Dateien</span>
+            <button style={css(btn)} onClick={() => entfernen(v.slug)}>entfernen</button>
+          </div>
+        ))}
+        <div style={css('display:flex;gap:6px;align-items:center')}>
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name der neuen Variante" style={css(inp)} />
+          <button style={css(btn)} disabled={arbeitet} onClick={ablegen}>Ablegen</button>
+        </div>
+        <span style={css(sub)}>Ort: <span style={css(mono)}>{d.ablage}</span></span>
+      </div>
+
       {s.ergebnisse.length > 0 && <div style={css('display:flex;flex-direction:column;gap:2px')}>
         {s.ergebnisse.map((r) => (
           <div key={r.slug} style={css('display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:8px;align-items:baseline;font-size:11.5px;color:var(--mu)')}>
             <span style={css('color:' + (r.ok ? 'var(--ok)' : 'var(--err)') + ';white-space:nowrap')}>{bester(r)}</span>
             <span style={css('overflow:hidden;text-overflow:ellipsis;white-space:nowrap')} title={r.beleg || r.fehler}>{r.variante}</span>
             <span style={css('white-space:nowrap;font-variant-numeric:tabular-nums')} title="Punkte: bestanden zählt, wenige Versuche und Tempo helfen">{r.punkte} P · {r.versuche} Versuche · {dauer(r.dauer)}</span>
-            <span style={css('white-space:nowrap')}>{r.slug === 'ist' ? 'jetzt' : 'Vorschlag'}</span>
+            <span style={css('white-space:nowrap')}>{r.slug === 'ist' ? 'jetzt' : r.herkunft === 'ablage' ? 'Ablage' : 'Hüter'}</span>
           </div>
         ))}
       </div>}

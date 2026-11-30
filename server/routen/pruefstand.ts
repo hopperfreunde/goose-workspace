@@ -19,6 +19,8 @@ export async function routenPruefstand(haupt: Haupt, req: http.IncomingMessage, 
       leerlauf: pruefstand.leerlauf(haupt),
       ziel: pruefstand.zielRezept(p.id, p),
       dateien: werkstatt.dateien(p.id).map((d) => ({ key: d.key, name: d.name })),
+      varianten: pruefstand.varianten(p.id),
+      ablage: pruefstand.ablagePfad(p.id),
     });
   }
 
@@ -30,6 +32,19 @@ export async function routenPruefstand(haupt: Haupt, req: http.IncomingMessage, 
     const r = pruefstand.starten(haupt, p.id, { key: b.key ? String(b.key) : undefined, automatisch: false });
     if (!r.ok) throw haupt.httpError(409, r.text);
     return haupt.json(res, 200, { ok: true, text: r.text, stand: pruefstand.stand(p.id) });
+  }
+
+  // Ablage: ganze Rezeptsätze, die neben dem Werkstattstand antreten. Angelegt wird eine Kopie des jetzigen
+  // Stands; geändert wird sie im Ordner, nicht über die Oberfläche.
+  if (was === 'varianten' && !parts[5]) {
+    const r = pruefstand.varianteAblegen(haupt, p.id, { name: b.name ? String(b.name) : undefined, slug: b.slug ? String(b.slug) : undefined });
+    if (!r.ok) throw haupt.httpError(409, r.text);
+    return haupt.json(res, 200, { ok: true, text: r.text, slug: r.slug, varianten: pruefstand.varianten(p.id) });
+  }
+  if (was === 'varianten' && parts[5] && parts[6] === 'entfernen') {
+    const r = pruefstand.varianteEntfernen(p.id, parts[5]);
+    if (!r.ok) throw haupt.httpError(409, r.text);
+    return haupt.json(res, 200, { ok: true, text: r.text, varianten: pruefstand.varianten(p.id) });
   }
 
   // Schalter: darf der Prüfstand im Leerlauf von selbst laufen?
