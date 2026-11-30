@@ -73,7 +73,8 @@ assert.match(quelle, /function karteMerken\(/, 'der Läufer merkt sich die Karte
 assert.match(quelle, /karteMerken\(p\.folder, c\.itemId, pruefkarte\.ausBericht/, 'nach der Prüferrunde wird die Karte geschrieben');
 assert.match(quelle, /karteMerken\(p\.folder, c\.itemId, pruefkarte\.ohnePruefer/, 'auch der Lauf ohne Prüfer bekommt eine Karte');
 assert.match(quelle, /"beleg":"diff, browser, maschine oder keiner"/, 'der Prüfer wird nach der Belegart gefragt');
-assert.match(quelle, /abgeschnitten: diff\.length > 40000/, 'ein gekürzter Diff wird gemeldet');
+// Die Grenze ist seit dem Hüter einstellbar (pruefer.diffMax); gemeldet wird weiter, ob der Diff darüber lag.
+assert.match(quelle, /abgeschnitten: diff\.length > DIFF_MAX/, 'ein gekürzter Diff wird gemeldet');
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log('pruefkarte.test: alle Prüfungen bestanden');

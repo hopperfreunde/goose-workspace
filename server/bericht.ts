@@ -7,7 +7,7 @@ import { BELEG_NAME, type Beleg } from './pruefkarte.ts';
 export type Kriterium = { kriterium: string; erfuellt: boolean | null; grund?: string; k?: string; beleg?: Beleg; fundstelle?: string };
 export type MaschinenLauf = { kommando: string; code: number; ms: number; zeit?: boolean };
 export type BerichtDaten = {
-  nr: string; titel: string; urteil: 'PASS' | 'FAIL'; mitPruefer: boolean;
+  nr: string; titel: string; urteil: 'PASS' | 'FAIL' | 'UNGEPRUEFT'; mitPruefer: boolean;
   kriterien: Kriterium[]; // leer, wenn der Prüfer nicht lief oder keine Kriterien beschrieben sind
   kriterienText?: string[]; // Kriterien aus der Beschreibung, falls der Prüfer nicht lief
   maschine: { ok: boolean; uebersprungen: boolean; laeufe: MaschinenLauf[]; text: string } | null;
@@ -24,7 +24,7 @@ function kriterienAus(doc: string): string[] {
   return teil.split('\n').map((l) => l.replace(/^\s*(?:[-*+]|\d+[.)]|K\d+\s*[.:)])\s*/, '').trim()).filter((l) => l && !/^\(.*\)$/.test(l)).slice(0, 12);
 }
 
-export function daten(id: string, it: { titel?: string; slice?: { happy?: string; nogos?: string[] } | null } | undefined, v: { urteil: 'PASS' | 'FAIL'; text: string; info?: PruefInfo }, doc: string, dateien: string[], abschluss: string): BerichtDaten {
+export function daten(id: string, it: { titel?: string; slice?: { happy?: string; nogos?: string[] } | null } | undefined, v: { urteil: 'PASS' | 'FAIL' | 'UNGEPRUEFT'; text: string; info?: PruefInfo }, doc: string, dateien: string[], abschluss: string): BerichtDaten {
   const i = v.info;
   return {
     nr: id.replace(/^v-/, ''), titel: it?.titel || '', urteil: v.urteil, mitPruefer: !!i?.mitPruefer, kriterien: i?.kriterien || [],
@@ -59,14 +59,17 @@ export function bauen(d: BerichtDaten, fach: number, laenge: number): string {
   const st = stufeVon(fach); const kurz = laenge < 35; const lang = laenge > 65;
   const tx = (t: string) => (st === 'einfach' ? entschaerfen(t) : String(t || '').trim());
   const out: string[] = [MARKE + ' · Nr. ' + d.nr + ' · ' + tx(d.titel)];
-  const ok = d.urteil === 'PASS';
+  const ok = d.urteil === 'PASS'; const ungeprueft = d.urteil === 'UNGEPRUEFT';
   const offen = d.kriterien.filter((k) => k.erfuellt === false);
   const erfuellt = d.kriterien.filter((k) => k.erfuellt === true);
 
   // Urteil
-  out.push('**Urteil:** ' + (ok ? (d.mitPruefer && d.kriterien.length ? 'bestanden' : 'technisch in Ordnung') : 'nicht bestanden') + '.');
+  out.push('**Urteil:** ' + (ungeprueft ? 'ungeprüft' : ok ? (d.mitPruefer && d.kriterien.length ? 'bestanden' : 'technisch in Ordnung') : 'nicht bestanden') + '.');
   const urteil: string[] = [];
-  if (d.mitPruefer && d.kriterien.length) urteil.push(st === 'einfach'
+  if (ungeprueft) urteil.push(st === 'einfach'
+    ? 'Niemand hat bisher nachgewiesen, dass die Punkte der Abnahme wirklich funktionieren. Das Vorhaben ist nicht abgelehnt, gilt aber als ungeprüft.'
+    : 'Ungeprüft: kein Kriterium wurde von der Maschine belegt. Das Vorhaben läuft weiter, ist aber nicht als geprüft anzusehen.');
+  else if (d.mitPruefer && d.kriterien.length) urteil.push(st === 'einfach'
     ? (offen.length ? `Von ${d.kriterien.length} Punkten der Abnahme sind ${offen.length} noch nicht erfüllt.` : `Alle ${d.kriterien.length} Punkte der Abnahme sind laut Prüfer erfüllt.`)
     : `Prüfer: ${erfuellt.length} von ${d.kriterien.length} Abnahmekriterien erfüllt.`);
   else if (d.mitPruefer) urteil.push(st === 'einfach' ? 'Es waren keine Punkte für die Abnahme beschrieben.' : 'Keine Abnahmekriterien beschrieben, der Prüfer hatte nichts zu vergleichen.');

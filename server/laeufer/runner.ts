@@ -19,13 +19,16 @@ import * as zugang from '../zugang.ts';
 import * as rollen from '../rollen.ts';
 import * as leiter from '../leiter.ts';
 import * as eingabe from './eingabe.ts';
-import { artVon, grundVon, type Art } from './abnahmefehler.ts';
+import { artVon, grundVon, type Art } from './abnahmefehler.ts';
+
 import * as pruefbefehl from './pruefbefehl.ts';
+import * as ablaufLauf from './ablauflauf.ts';
 import * as torwaechter from './torwaechter.ts';
+import * as hueterlauf from './hueterlauf.ts';
 import type { Haupt } from '../main.ts';
 
 let haupt: Haupt;
-export function init(h: Haupt) { haupt = h; }
+export function init(h: Haupt) { haupt = h; hueterlauf.init(h); }
 
 // Ohne Rückfragen: der Agent entscheidet alles selbst. Der frühere Schalter «Rückfragen als Karte» (karten) gilt weiter.
 const ohneFragen = () => { const n = haupt.db.getSetting('ohneRueckfragen'); return n !== null ? n === 'on' : haupt.db.getSetting('karten') === 'off'; };
@@ -266,6 +269,7 @@ export const runner = {
       const pl = plan.loadPlan(p.folder); const it = pl.items.find((x) => x.id === c.itemId);
       if (it && it.status === 'bearbeitung') { plan.setStatus(pl, it, 'umgesetzt'); plan.addTalk(it, 'du', 'Umgesetzt, Abnahmekriterien vom Prüfer bestätigt'); if (pruefung) plan.addTalk(it, 'planer', 'Prüfer: ' + pruefung); plan.savePlan(p.folder, pl); }
       const m = measure(p.folder, c, it || null);
+      hueterlauf.nach(pid, c.itemId); // Hüter sieht sich den Lauf an (Hintergrund, einmal je Vorhaben)
       r.cur = null;
       const dev = m.schaetzung && !m.unscharf ? Math.max(m.ist.tok / Math.max(1, m.schaetzung.tokErw), m.ist.netSec / Math.max(1, (m.schaetzung.secMin + m.schaetzung.secMax) / 2)) : 0;
       const fac = Number(haupt.db.getSetting('planDevFactor')) || 1.5;
@@ -449,207 +453,10 @@ export const runner = {
     setNote(pid, 'Arbeitet weiter an Nr. ' + c.itemId.slice(2));
     this.drive(pid).catch((e) => this.halt(pid, 'Fehler im Ablauf: ' + String(e?.message || e).slice(0, 300)));
   },
+  // Der Ablauf als Code liegt in ablauflauf.ts; hier bleibt nur die Verbindung zum Laufzustand.
   async drive(pid: string) {
-    const r = RS(pid); const c = r.cur; const p = haupt.db.project(pid); if (!c || !p || c.modus !== 'ablauf' || c.driving) return;
-    const ag = ablauf.agentsDir(p.folder, haupt.templatePath()); if (!ag) return this.halt(pid, 'agentctl.py nicht gefunden');
-    c.driving = true; this.resume(c);
-    const repo = p.folder; const id = c.itemId; const outDir = path.join(repo, 'plan', 'rezepte'); const logF = path.join(repo, 'plan', 'lauf', id + '.log');
-    // Eskalationsleiter (S15): welche Rollen es gibt, und genug Versuche, damit die dritte Stufe eine Chance bekommt.
-    const da = leiter.vorhanden(haupt.llDir());
-    try { leiter.versucheSichern(repo); } catch { /* Einstellung bleibt, wie sie ist */ }
-    const log = (s: string) => { try { fs.appendFileSync(logF, '[' + new Date().toISOString() + '] ' + s + '\n', 'utf8'); } catch { /* */ } };
-    const A = async (...args: string[]) => { const x = await ablauf.exec('python', [ag.agentctl, ...args], repo, 15 * 60000, {}, c.procs); log('A ' + args.join(' ') + ' -> ' + x.code + '\n' + x.out + x.err); return x; };
-    // R fuehrt ein Rezept aus. rolle und modell erlauben eine andere Stufe der Eskalationsleiter: die Rolle bestimmt
-    // Abo und Zugangskette, modell den LiteLLM Alias, den das Rezept anspricht (S15).
-    const R = async (name: string, params: Record<string, string>, min: number, opts?: { vorspann?: string; maxTurns?: number; rolle?: string; modell?: string }) => {
-      const t0 = Date.now(); const wtp = params.worktree || repo; const x = await haupt.lauf(opts?.rolle || name, (zug) => ablauf.runRecipe(haupt.GOOSE_BIN, ag.dir, name, params, repo, outDir, min * 60000, c.procs!, waechter(pid, c, wtp, 'Nr. ' + id.slice(2) + ' · ' + name + (params.paket_id ? ' ' + params.paket_id : '')), { ...opts, zugang: zug }), (t) => post(pid, t), (e) => { (c.wer ||= []).push(e); });
-      log('Rezept ' + name + ' ' + JSON.stringify(params) + ' -> ' + x.res.code + (x.res.timedOut ? ' (Zeitgrenze)' : '') + '\n' + x.res.out.slice(-4000) + x.res.err.slice(-2000));
-      c.schritt = undefined; c.stille = undefined;
-      if (!x.json) post(pid, `⚠ ${name} lieferte kein auswertbares Ergebnis${x.res.stalled ? ' (beendet: ' + Math.round(STILLE_KILL / 60) + ' Min ohne Aktivität, vermutlich hängender oder endlos laufender Modellaufruf)' : x.res.timedOut ? ' (Zeitgrenze erreicht)' : ''} nach ${Math.round((Date.now() - t0) / 1000)} s.`);
-      return x.json;
-    };
-    const gone = () => r.cur !== c; // sofort angehalten
-    const auftragLesen = () => { try { return fs.readFileSync(path.join(repo, 'plan', 'lauf', id + '.md'), 'utf8'); } catch { return ''; } };
-    // Prüfbefehl berichtigen statt dreimal scheitern: ein Pfad im Plan ist nicht die Arbeit
-    // des Pakets. Siehe pruefbefehl.ts; der Umsetzer verliert dabei keinen Versuch.
-    const rette = pruefbefehl.rettung({ pid, A, post, weg: gone });
-    try {
-      // Schritt 1: Auftrag anlegen oder fortsetzen
-      let st = haupt.readJsonSafe(path.join(repo, 'plan', 'state.json'));
-      if (!st || st.auftrag !== id) {
-        // Reste eines abgebrochenen Laufs wegraeumen: agentctl init scheitert, wenn sein Zweig noch existiert oder der
-        // Integrationsordner liegen geblieben ist. Ohne state.json ist kein Fortschritt verzeichnet, deshalb wird der
-        // alte Zweig nur zur Seite gelegt, nichts geht verloren, und der Ordner wird frei gemacht.
-        const slug = haupt.slugOf(id).slice(0, 40) || 'auftrag'; const alterZweig = 'agent/' + slug;
-        let hatZweig = false; try { await haupt.git(repo, ['rev-parse', '--verify', '--quiet', alterZweig], 30000); hatZweig = true; } catch { /* kein Zweig */ }
-        if (hatZweig) {
-          try { await haupt.raeumeArbeitsordner(repo, path.join(repo.replace(/[\\/]+$/, '') + '.wt', '_integration')); } catch { /* schon frei */ }
-          const neuName = alterZweig + '-alt-' + Date.now();
-          try { await haupt.git(repo, ['branch', '-m', alterZweig, neuName], 60000); post(pid, 'Alter Zweig ' + alterZweig + ' aus einem abgebrochenen Lauf zur Seite gelegt als ' + neuName + '.'); }
-          catch (e: any) { return this.halt(pid, 'Alter Zweig ' + alterZweig + ' liess sich nicht zur Seite legen: ' + String(e.message).slice(0, 200)); }
-        }
-        const x = await A('init', '--auftrag', id); if (gone()) return;
-        if (x.code !== 0) return this.halt(pid, 'agentctl init scheiterte: ' + (x.err || x.out).trim().split(/\r?\n/).slice(-2).join(' ').slice(0, 300));
-        post(pid, '✓ Auftrag ' + id + ' angelegt, Zweig agent/' + id + '.');
-        st = haupt.readJsonSafe(path.join(repo, 'plan', 'state.json'));
-      }
-      // Schritt 2: Planung, wenn noch keine Pakete da sind oder eine Revision ansteht
-      const needPlan = !Array.isArray(st?.pakete) || st.pakete.length === 0;
-      if (needPlan || c.revision) {
-        const rev = c.revision || ''; c.revision = undefined;
-        post(pid, needPlan ? '… Planer zerlegt das Vorhaben in Pakete.' : '… Planer überarbeitet den Plan nach deiner Entscheidung.');
-        if (needPlan) { try { fs.rmSync(path.join(repo, 'plan', 'entwurf.json'), { force: true }); } catch { /* */ } } // kein alter Entwurf aus einem früheren Auftrag
-        const auftragTxt = 'Vorhaben ' + id + ', der vollständige Auftrag steht in der Datei plan/lauf/' + id + '.md. Entscheide technische Einzelheiten und kleine Widersprüche selbst im Sinne der Überschrift des Vorhabens und halte sie als Annahmen im Plan fest. Stelle nur dann Rückfragen, wenn die Antwort das für den Nutzer sichtbare Ergebnis, die Kosten oder die Sicherheit wesentlich ändert. Formuliere jede Rückfrage in einfachem Deutsch ohne Fachwissen.';
-        const planOpts = { vorspann: (await kontext.fuerPlaner(repo, auftragLesen() + '\n' + rev)) + '\n\n' + planregeln.REGEL, maxTurns: 14 }; log('Kontext Planer: ' + planOpts.vorspann.length + ' Zeichen');
-        let pj = await R('planer', { repo, auftrag: auftragTxt, revision_hinweis: rev }, 15, planOpts); if (gone()) return;
-        const qs = (x: any) => (Array.isArray(x?.offene_fragen) ? x.offene_fragen.map((q: any) => String(q).trim()).filter((q: string) => q.includes('?')) : []);
-        // Ein Planer, der ohne Pakete und ohne echte Frage endet, hat nur angekündigt statt geplant: einmal mit Nachdruck wiederholen
-        if (!pj || (!(Number(pj.anzahl_pakete) > 0) && !qs(pj).length)) {
-          post(pid, '⚠ Der Planer endete ohne Plan, zweiter Versuch.');
-          pj = await R('planer', { repo, auftrag: auftragTxt, revision_hinweis: (rev ? rev + ' ' : '') + 'Der erste Versuch endete ohne Plan. Lies plan/lauf/' + id + '.md und den nötigen Code, schreibe plan/entwurf.json vollständig und gib erst danach das Ergebnis zurück.' }, 15, planOpts); if (gone()) return;
-          if (!pj || (!(Number(pj.anzahl_pakete) > 0) && !qs(pj).length)) return this.halt(pid, 'Der Planer hat auch im zweiten Versuch keinen Plan geliefert');
-        }
-        const fr = qs(pj);
-        if (fr.length && ohneFragen()) {
-          // Keine Rückfragen erwünscht: der Planer bekommt seine eigenen Fragen zurück und muss sie selbst entscheiden.
-          post(pid, 'ℹ Der Planer hatte ' + fr.length + (fr.length === 1 ? ' Rückfrage' : ' Rückfragen') + '. Weil ohne Rückfragen durchgelaufen wird, entscheidet er selbst.');
-          const pj2 = await R('planer', { repo, auftrag: auftragTxt, revision_hinweis: (rev ? rev + ' ' : '') + 'Du hattest diese Fragen gestellt: ' + fr.map((q: any) => String(q)).join(' | ') + '. Entscheide sie selbst nach bestem Wissen, triff eine klare Annahme, schreibe die Annahme kurz in den Plan und liefere den vollständigen Plan ohne weitere Fragen.' }, 15, planOpts);
-          if (gone()) return;
-          if (pj2) pj = pj2;
-          if (qs(pj).length) post(pid, 'ℹ Der Planer hat trotz Aufforderung weiter gefragt. Der Ablauf arbeitet mit seinen Annahmen weiter.');
-        } else if (fr.length) { this.pause(c); c.wait = { kind: 'fragen', text: fr.join('\n') }; const rf = await fragenErklaeren(repo, id, fr); if (gone()) return; if (rf) { haupt.L(c.chatId).rueckfrage = rf; haupt.pushChat(c.chatId); post(pid, '❓ Der Planer hat ' + (rf.fragen.length === 1 ? 'eine Frage' : rf.fragen.length + ' Fragen') + ' an dich. Du findest sie als Karte unten, einfach anklicken.'); } else post(pid, '❓ Der Planer braucht Antworten, bevor er weiterplant:\n\n' + fr.map((q: any) => '- ' + String(q)).join('\n') + '\n\nAntworte hier im Eingabefeld.'); setNote(pid, 'Wartet auf dich: Rückfragen des Planers zu Nr. ' + id.slice(2)); return; }
-        // Reine Prüfpakete entfernen, bevor agentctl importiert (Prüfung macht der Prüfer nach dem Ablauf)
-        const saeubern = (f: string) => { const x = planregeln.bereinigeDatei(path.join(repo, f)); if (x.entfernt.length && !x.fehler) post(pid, 'ℹ Pakete ohne Codeänderung aus dem Plan entfernt (die Prüfung übernimmt der Prüfer): ' + x.entfernt.map((q) => q.id).join(', ') + '.'); return x.fehler; };
-        let file = String(pj.datei || 'plan/entwurf.json');
-        const nurPruef = saeubern(file);
-        if (nurPruef) {
-          post(pid, '⚠ Der Plan enthielt nur Prüfpakete, der Planer plant einmal neu.');
-          pj = await R('planer', { repo, auftrag: auftragTxt, revision_hinweis: (rev ? rev + ' ' : '') + nurPruef + ' ' + planregeln.REGEL }, 15, planOpts); if (gone()) return;
-          file = String(pj?.datei || file);
-          if (saeubern(file)) return this.halt(pid, 'Der Planer hat auch im zweiten Versuch nur Prüfpakete geplant');
-        }
-        let imp = await A('import', file, ...(needPlan ? [] : ['--revision'])); if (gone()) return;
-        if (imp.code !== 0) {
-          post(pid, '⚠ Import scheiterte, der Planer bekommt die Fehlermeldung einmal zur Korrektur.');
-          pj = await R('planer', { repo, auftrag: 'Vorhaben ' + id + ', der vollständige Auftrag steht in der Datei plan/lauf/' + id + '.md', revision_hinweis: 'Der Import scheiterte: ' + (imp.err || imp.out).trim().slice(-600) }, 15, planOpts); if (gone()) return;
-          if (saeubern(String(pj?.datei || file))) return this.halt(pid, 'Der korrigierte Plan enthält nur Prüfpakete');
-          imp = await A('import', String(pj?.datei || file), ...(needPlan ? [] : ['--revision'])); if (gone()) return;
-          if (imp.code !== 0) return this.halt(pid, 'Der Plan ließ sich nicht importieren: ' + (imp.err || imp.out).trim().split(/\r?\n/).slice(-2).join(' ').slice(0, 300));
-        }
-        st = haupt.readJsonSafe(path.join(repo, 'plan', 'state.json'));
-        post(pid, '✓ Plan mit ' + (st?.pakete?.length || pj?.anzahl_pakete || '?') + ' Paketen:\n' + (st?.pakete || []).map((x: any) => '- ' + x.id + ': ' + String(x.ziel || '').slice(0, 140)).join('\n'));
-      }
-      // Schritt 3 und 4: Schleife über A next
-      const step4 = async (pk: string, um: any) => {
-        if (um?.status === 'BLOCKIERT') { await A('fail', pk, '--grund', 'blockiert: ' + String(um.hinweis || '').slice(0, 200)); post(pid, '✕ ' + pk + ' blockiert: ' + String(um.hinweis || '').slice(0, 200)); return; }
-        { const wtp = repo.replace(/[\\/]+$/, '') + '.wt' + path.sep + pk; if (fs.existsSync(wtp)) { try { const eol = await pruefung.zeilenenden(wtp, 'HEAD'); if (eol.length) { log('Zeilenenden angeglichen: ' + eol.join(', ')); post(pid, 'ℹ Zeilenenden angeglichen in: ' + eol.join(', ')); } } catch { /* nur Komfort */ } } }
-        let ch = await A('check', pk); if (gone()) return;
-        if (/ERGEBNIS=FAIL/.test(ch.out)) {
-          const art = artVon(ch.out); const grund = grundVon(ch.out);
-          if (art !== 'code') {
-            // Fehlendes Werkzeug oder falscher Ordner: die Arbeit des Pakets ist daran nicht schuld.
-            const rr = await rette.check(pk, art as Art, grund); if (gone()) return;
-            if (!rr.ok) { await A('fail', pk, '--grund', ('[' + art + '] ' + grund).slice(0, 200), '--art', art); post(pid, '✕ ' + pk + ' Abnahme nicht möglich: ' + grund.slice(0, 200)); return; }
-            ch = { ...ch, out: rr.out };
-          } else {
-            await A('fail', pk, '--grund', grund.slice(0, 200), '--art', 'code');
-            post(pid, '✕ ' + pk + ' Abnahmekommandos fehlgeschlagen: ' + grund.slice(0, 200)); return;
-          }
-        }
-        if (/PRUEFER=JA/.test(ch.out)) {
-          const pr = await R('pruefer', { repo, paket_id: pk }, 10); if (gone()) return;
-          if (pr?.urteil === 'FAIL') { const g = (pr.gruende || []).join('; ').slice(0, 300); await A('fail', pk, '--grund', 'Pruefer: ' + g, '--art', 'code'); post(pid, '✕ ' + pk + ' Prüfer: ' + g); return; }
-        }
-        const mg = await A('merge', pk); if (gone()) return;
-        post(pid, mg.code === 0 ? '✓ ' + pk + ' erledigt und in den Integrationszweig übernommen.' : '⚠ ' + pk + ' Merge: ' + (mg.err || mg.out).trim().split(/\r?\n/).slice(-1)[0]);
-      };
-      for (let guard = 0; guard < 60; guard++) {
-        const nx = ablauf.lastJsonLine((await A('next')).out); if (gone()) return;
-        const akt = String(nx?.aktion || '');
-        if (akt === 'STARTEN') {
-          const ids: string[] = nx.pakete || []; const runs: Promise<void>[] = [];
-          for (const pk of ids) {
-            let sx = ablauf.lastJsonLine((await A('start', pk)).out); if (gone()) return;
-            if (!sx?.worktree && sx?.nicht_gestartet) {
-              // Der Plan nennt einen Pfad, den es im Arbeitsordner nicht gibt, oder ein fehlendes Werkzeug.
-              sx = await rette.start(pk, String(sx.art || 'abnahme') as Art, String(sx.grund || '')); if (gone()) return;
-            }
-            if (!sx?.worktree) { post(pid, '⚠ ' + pk + ' ließ sich nicht starten' + (sx?.grund ? ': ' + String(sx.grund).slice(0, 200) : '') + '.'); continue; }
-            post(pid, '… ' + pk + ' wird umgesetzt' + (sx.versuch > 1 ? ' (Versuch ' + sx.versuch + ')' : '') + '.');
-            const paketX = (haupt.readJsonSafe(path.join(repo, 'plan', 'state.json'))?.pakete || []).find((x: any) => x.id === pk);
-            const uOpts = { vorspann: await kontext.fuerUmsetzer(String(sx.worktree), paketX, auftragLesen()), maxTurns: 20 }; log('Kontext Umsetzer ' + pk + ': ' + uOpts.vorspann.length + ' Zeichen');
-            // Eskalationsleiter (S15): Der wievielte Versuch entscheidet die Stufe. Fehlt die Rolle einer Stufe, bleibt es
-            // bei der vorigen, damit ein Projekt ohne Zusatzrollen sich verhaelt wie bisher.
-            const stufe = leiter.stufeFuer(Number(sx.versuch) || 1, (r) => da.has(r));
-            if (stufe.nr > 1) post(pid, '🔺 ' + pk + ': Der vorige Versuch ist gescheitert, jetzt arbeitet Stufe ' + stufe.nr + ' (' + stufe.name + ', ' + rollen.anzeigeName(leiter.alias(stufe.rolle)) + ').');
-            const tU = Date.now();
-            runs.push(R('umsetzer', { repo, paket_id: pk, worktree: String(sx.worktree) }, 20, { ...uOpts, rolle: stufe.rolle, modell: leiter.alias(stufe.rolle) }).then((um) => {
-              // Messung je Stufe: Tokens aus dem LiteLLM Protokoll im Zeitfenster dieses Versuchs, Dauer von der Uhr.
-              leiter.messe(repo, haupt.llDir(), { paket: pk, versuch: Number(sx.versuch) || 1, stufe, seit: tU, erfolg: String(um?.status || '').toUpperCase() === 'ERLEDIGT' });
-              return gone() ? undefined : step4(pk, um);
-            }));
-          }
-          await Promise.all(runs); if (gone()) return; continue;
-        }
-        if (akt === 'WARTEN') { for (const pk of nx.in_arbeit || []) { await step4(pk, null); if (gone()) return; } continue; }
-        if (akt === 'ESKALATION') {
-          const parts: string[] = [];
-          for (const pk of nx.pakete || []) { const e = await R('eskalation', { repo, paket_id: pk }, 10); if (gone()) return; parts.push(`**${pk}** (${e?.kategorie || '?'}): ${e?.begruendung || ''}\nVorschlag: ${e?.vorschlag || ''}\nFrage: ${e?.frage_an_nutzer || ''}`); }
-          if (ohneFragen()) {
-            // Ohne Rückfragen entscheidet der Planer die Eskalation selbst; höchstens zweimal, danach wird angehalten.
-            (c as any).selbstEskalation = Number((c as any).selbstEskalation || 0) + 1;
-            if ((c as any).selbstEskalation <= 2) {
-              post(pid, '↻ Eskalation, ein Paket ist zweimal gescheitert:\n\n' + parts.join('\n\n') + '\n\nWeil ohne Rückfragen durchgelaufen wird, entscheidet der Planer das selbst und plant die Nachbesserung (Runde ' + (c as any).selbstEskalation + ' von 2).');
-              c.revision = 'Die Umsetzung ist zweimal gescheitert. ' + parts.map((x) => x.replace(/\n/g, ' ')).join(' | ') + ' Entscheide das selbst, ohne Rückfrage: ändere den Plan so, dass der nächste Versuch gelingt, und schreibe die Annahme kurz in den Plan.';
-              (c as any).nachbessern = true;
-              return;
-            }
-            return this.halt(pid, 'Auch nach zwei selbst entschiedenen Eskalationen kommt Nr. ' + id.slice(2) + ' nicht durch: ' + parts.join(' ').slice(0, 300));
-          }
-          this.pause(c); c.wait = { kind: 'eskalation', text: parts.join('\n\n') };
-          post(pid, '⚠ Eskalation, ein Paket ist zweimal gescheitert:\n\n' + parts.join('\n\n') + '\n\nSchreib hier deine Entscheidung. Der Planer überarbeitet den Plan danach.');
-          setNote(pid, 'Wartet auf dich: Eskalation in Nr. ' + id.slice(2)); this.aktionZeigen(pid, 'Eskalation: ein Paket ist zweimal gescheitert', parts.join('\n\n')); return;
-        }
-        if (akt === 'FERTIG') break;
-        return this.halt(pid, 'agentctl meldet ' + (akt || 'nichts') + (nx?.grund ? ': ' + nx.grund : ''));
-      }
-      // Schritt 6: Abschluss ohne Push, dann Abnahmekriterien prüfen und zusammenführen
-      const ab = await A('abschluss'); if (gone()) return;
-      post(pid, '✓ Alle Pakete erledigt. ' + ab.out.trim().split(/\r?\n/).slice(-3).join(' ').slice(0, 300));
-      st = haupt.readJsonSafe(path.join(repo, 'plan', 'state.json'));
-      post(pid, '… Maschinelle Prüfung (Typprüfung und Build).'); setNote(pid, 'Maschinelle Prüfung von Nr. ' + id.slice(2));
-      let v: Pruefung;
-      try { v = await verify(p, c, st, undefined, false, () => { post(pid, '… Prüfer kontrolliert die Abnahmekriterien des Vorhabens.'); setNote(pid, 'Prüfer kontrolliert die Abnahmekriterien von Nr. ' + id.slice(2)); }); } catch (e: any) { return this.halt(pid, 'Prüfung der Abnahmekriterien fehlgeschlagen: ' + String(e?.message || e).slice(0, 200)); }
-      if (gone()) return;
-      if (v.urteil === 'FAIL') {
-        const pl0 = plan.loadPlan(repo); const it0 = pl0.items.find((x) => x.id === id);
-        if (it0) { plan.addTalk(it0, 'planer', 'Prüfer: Abnahmekriterien nicht erfüllt. ' + v.text); plan.savePlan(repo, pl0); }
-        const gross = /Zeilen, erlaubt/.test(v.text);
-        if (gross) {
-          (c as any).groesseRunden = Number((c as any).groesseRunden || 0) + 1;
-          if ((c as any).groesseRunden <= 2) {
-            post(pid, '⚠ Der Größenhelfer greift: ' + v.text.slice(0, 400) + '\n\nDer Planer bessert von selbst nach, ohne Rückfrage (Runde ' + (c as any).groesseRunden + ' von 2).');
-            c.revision = 'Der Größenwächter meldet zu große Dateien: ' + v.text + ' Teile die betroffenen Dateien in kleinere Dateien nach Themen auf, nur verschieben, keine neuen Funktionen und keine Umbenennungen von außen genutzter Namen. Danach liegt jede Datei unter der erlaubten Zeilenzahl, Typprüfung und Build laufen.';
-            (c as any).nachbessern = true;
-            return;
-          }
-          return this.halt(pid, 'Der Größenhelfer kommt auch nach zwei Nachbesserungen nicht durch: ' + v.text.slice(0, 300));
-        }
-        c.revision = 'Der Prüfer sieht Abnahmekriterien nicht erfüllt: ' + v.text;
-        return this.halt(pid, 'Der Prüfer sieht Abnahmekriterien nicht erfüllt: ' + v.text.slice(0, 300) + '. Antworte mit «weiter», dann plant der Planer die Nachbesserung.');
-      }
-      let merged = '';
-      const br = String(st?.integrations_branch || 'agent/' + id); const base = String(st?.basis_branch || 'master');
-      const ident = ['-c', 'user.name=Goose WebUI', '-c', 'user.email=goose-webui@localhost'];
-      try {
-        const head = (await haupt.git(repo, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim(); const dirty = (await haupt.git(repo, ['status', '--porcelain', '--untracked-files=no', '--', '.', ':(exclude)plan'])).trim();
-        if (head === base && !dirty && mergeErlaubt()) { await haupt.git(repo, [...ident, 'merge', '--no-ff', '-m', 'Merge ' + br + ' (Goose Weboberfläche)', br], 120000); const sn = await projektstand.setzen(haupt.git, repo, [id], 'Deep Architecture'); merged = ' In ' + base + ' zusammengeführt' + (sn ? ', Projekt Stand ' + sn : '') + '.'; }
-        else merged = ' Zweig ' + br + ' wartet auf Übernahme (' + (head !== base ? 'anderer Zweig ausgecheckt' : dirty ? 'ungesicherte Änderungen' : mergeAus()) + ').';
-      } catch (e: any) { try { await haupt.git(repo, ['merge', '--abort']); } catch { /* */ } merged = ' Merge fehlgeschlagen: ' + String(e.message).slice(0, 120); }
-      this.pause(c);
-      await berichtPosten(pid, repo, id, v, String(st?.basis_commit || ''), br, 'Nr. ' + id.slice(2) + ' umgesetzt.' + merged);
-      this.finish(pid, c, v.text + '.' + merged);
-    } finally { c.driving = false; if (r.cur === c && !c.wait) { /* läuft weiter oder wurde beendet */ } if (r.cur !== c) this.pause(c); if ((c as any).nachbessern && r.cur === c) { (c as any).nachbessern = false; setTimeout(() => this.drive(pid).catch((e) => this.halt(pid, String(e?.message || e))), 50); } }
+    const r = RS(pid); const c = r.cur; const p = haupt.db.project(pid); if (!c || !p) return;
+    return ablaufLauf.drive({ haupt, pid, r, c, p, halt: (a, b) => this.halt(a, b), pause: (x) => this.pause(x), resume: (x) => this.resume(x), finish: (a, b, t) => this.finish(a, b, t), aktionZeigen: (a, b, t) => this.aktionZeigen(a, b, t), ohneFragen, mergeErlaubt, mergeAus });
   },
   // Direktlauf: kleine, sichere Vorhaben ohne Orchestrator. Eine einzelne Sitzung arbeitet in einem eigenen Worktree auf dem Zweig
   // vorhaben/v-N, das Backend committet, lässt die Abnahmekriterien prüfen und führt den Zweig in den Basiszweig zusammen.

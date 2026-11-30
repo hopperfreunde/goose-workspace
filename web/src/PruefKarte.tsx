@@ -12,7 +12,7 @@ import { btn, ghost, mono, nrOf, small, type Item } from './vorhabenDaten';
 
 type Beleg = 'maschine' | 'diff' | 'browser' | 'keiner';
 type Kriterium = { k: string; text: string; erfuellt: boolean | null; beleg: Beleg; grund?: string; fundstelle?: string };
-type Karte = { urteil: 'PASS' | 'FAIL'; at: string; mitPruefer: boolean; abgeschnitten?: boolean; kriterien: Kriterium[] };
+type Karte = { urteil: 'PASS' | 'FAIL' | 'UNGEPRUEFT'; at: string; mitPruefer: boolean; abgeschnitten?: boolean; kriterien: Kriterium[] };
 
 const BELEG_NAME: Record<Beleg, string> = { maschine: 'Maschine', diff: 'nur im Diff', browser: 'Browser', keiner: 'nicht belegt' };
 const BELEG_FARBE: Record<Beleg, string> = { maschine: 'var(--ok)', diff: 'var(--warn)', browser: 'var(--ok)', keiner: 'var(--mu)' };
@@ -77,7 +77,8 @@ export function PruefKarte({ base, item, notify, onDone, onRevision, offenStart 
   });
 
   // Genau ein Hauptknopf, passend zum Zustand: nicht bestätigt heisst Revision, eingespielt heisst Passt,
-  // noch nicht vorgemerkt heisst vormerken. Alles andere steckt im aufgeklappten Teil.
+  // noch nicht vorgemerkt heisst vormerken. «Ungeprüft» blockiert nicht, wird aber als Abzeichen deutlich gezeigt.
+  // Alles andere steckt im aufgeklappten Teil.
   let haupt: { t: string; run: () => void; farbe?: string } | null = null;
   if (item.status === 'umgesetzt') {
     if (karte?.urteil === 'FAIL' && onRevision) haupt = { t: 'Revision beschreiben', run: () => onRevision(), farbe: 'var(--warn)' };
@@ -88,12 +89,12 @@ export function PruefKarte({ base, item, notify, onDone, onRevision, offenStart 
 
   return (
     <div role="group" aria-label={'Prüfkarte Nr. ' + nrOf(item.id)} onContextMenu={onMenu ? (e) => { e.preventDefault(); e.stopPropagation(); onMenu(e.currentTarget); } : undefined}
-      style={css('border:1px solid var(--bd);border-left:3px solid ' + (karte ? (karte.urteil === 'FAIL' ? 'var(--err)' : 'var(--ok)') : 'var(--bd)') + ';border-radius:10px;background:var(--pan);padding:7px 9px;display:flex;flex-direction:column;gap:6px')}>
+      style={css('border:1px solid var(--bd);border-left:3px solid ' + (karte ? (karte.urteil === 'FAIL' ? 'var(--err)' : karte.urteil === 'UNGEPRUEFT' ? 'var(--warn)' : 'var(--ok)') : 'var(--bd)') + ';border-radius:10px;background:var(--pan);padding:7px 9px;display:flex;flex-direction:column;gap:6px')}>
       <div style={css('display:flex;align-items:center;flex-wrap:wrap;gap:4px 7px')}>
         <button onClick={() => setOffen(!offen)} aria-expanded={offen} title={offen ? 'Zuklappen' : 'Aufklappen: Kriterien, Haken und Parkplatz'} style={css(ghost + 'padding:0 4px;font-size:12px')}>{offen ? '▾' : '▸'}</button>
         <span style={css(mono + 'flex:0 0 auto;font-size:11px;font-weight:600;color:var(--mu)')}>Nr. {nrOf(item.id)}</span>
         <span role="button" tabIndex={0} onClick={() => setOffen(true)} onKeyDown={(e) => { if (e.key === 'Enter') setOffen(true); }} style={css('flex:1 1 60px;min-width:60px;font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer')}>{item.titel}</span>
-        {karte ? <span style={css(chip(karte.urteil === 'FAIL' ? 'var(--err)' : 'var(--ok)'))}>{karte.urteil === 'FAIL' ? 'nicht bestätigt' : 'bestätigt'}</span> : <span style={css(chip('var(--mu)'))}>ohne Prüfer</span>}
+        {karte ? <span style={css(chip(karte.urteil === 'FAIL' ? 'var(--err)' : karte.urteil === 'UNGEPRUEFT' ? 'var(--warn)' : 'var(--ok)'))} title={karte.urteil === 'UNGEPRUEFT' ? 'Niemand hat bisher nachgewiesen, dass die Kriterien wirklich funktionieren. Das Vorhaben ist nicht abgelehnt, gilt aber als ungeprüft.' : ''}>{karte.urteil === 'FAIL' ? 'nicht bestätigt' : karte.urteil === 'UNGEPRUEFT' ? 'ungeprüft' : 'bestätigt'}</span> : <span style={css(chip('var(--mu)'))}>ohne Prüfer</span>}
         {onMenu && <button onClick={(e) => { e.stopPropagation(); onMenu(e.currentTarget); }} aria-haspopup="menu" title="Weitere Aktionen: Revision beschreiben, verwerfen, endgültig löschen" style={css(ghost + 'flex:0 0 auto;padding:0 6px;font-size:13px;line-height:1')}>⋯</button>}
         {teile.map((t) => <span key={t} style={css(small + 'font-size:11px')}>{t}</span>)}
         {karte?.abgeschnitten && <span style={css(chip('var(--warn)'))} title="Der Diff war für den Prüfer gekürzt. Was nicht gezeigt wurde, ist ungeprüft.">Diff gekürzt</span>}

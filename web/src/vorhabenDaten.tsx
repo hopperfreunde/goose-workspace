@@ -14,7 +14,7 @@ export type Item = {
   eltern: string | null; teil: number | null; gruppe: boolean; abhaengig: string[]; schwere: 'blockiert' | 'stoert' | 'kosmetisch' | null; zu: string | null; chat: string | null;
   schaetzung?: Estimate | null; weg?: 'direkt' | 'orchestrator'; laufnotizen?: Laufnotiz[];
   profil?: ProfilId | null; profilRolle?: string | null; profilEff?: ProfilId; profilVorschlag?: ProfilId;
-  pruefung?: { urteil: 'PASS' | 'FAIL'; at: string; mitPruefer: boolean; abgeschnitten?: boolean; kriterien: { k: string; text: string; erfuellt: boolean | null; beleg: 'maschine' | 'diff' | 'browser' | 'keiner'; grund?: string; fundstelle?: string }[] } | null;
+  pruefung?: { urteil: 'PASS' | 'FAIL' | 'UNGEPRUEFT'; at: string; mitPruefer: boolean; abgeschnitten?: boolean; kriterien: { k: string; text: string; erfuellt: boolean | null; beleg: 'maschine' | 'diff' | 'browser' | 'keiner'; grund?: string; fundstelle?: string }[] } | null;
   abnahme?: { k: string; text: string; at: string }[];
   parkplatz?: { id: string; text: string; at: string }[];
 };

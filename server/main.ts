@@ -66,6 +66,8 @@ import { init as hauptInit8 } from './routen/sprache.ts';
 import { init as hauptInit9 } from './routen/anbieter.ts';
 import { init as hauptInit11 } from './routen/chats.ts';
 import { HttpError, httpError } from './httpFehler.ts';
+import * as statisch from './statisch.ts';
+import * as vurl from './vorschauurl.ts';
 import { anhaengeZuBloecken, anhaengeZuText } from './anhaenge.ts';
 // Wird der Server ohne die gewohnte Umgebung gestartet (etwa von einem Helfer ueber WMI), fehlt Git im Suchpfad,
 // und Projektstand, Commitwache und Groessenpruefung scheitern mit «spawn git ENOENT». Darum ergaenzt der Server
@@ -389,6 +391,8 @@ const llView = async (withUp = true) => {
 const templatePath = () => db.getSetting('agentsTemplate') || path.join(BASE_FOLDER, '_vorlage', '.goose-agents');
 // Das Token bleibt Ã¼ber Neustarts gleich, sonst verlieren offene Fenster die Verbindung. Bei der Freigabe im Netz ersetzt eine Anmeldung es.
 const TOKEN = (() => { let t = db.getSetting('appToken'); if (!t || !/^[0-9a-f]{48}$/.test(t)) { t = crypto.randomBytes(24).toString('hex'); db.setSetting('appToken', t); } return t; })();
+// Wo die Oberfläche liegt; die Auslieferung selbst steht in statisch.ts.
+const ORTE = { dist: DIST, ansichten: ANSICHTEN, token: TOKEN };
 // Heimnetz: Der Server hoert auf allen Schnittstellen, damit die Oberflaeche auch von anderen Geraeten im Haus erreichbar ist.
 // Erlaubt bleiben localhost und blanke IP-Adressen mit der richtigen Nummer; fremde Domainnamen bleiben gesperrt (Schutz gegen DNS Rebinding).
 const LAN = process.env.GOOSE_LAN !== '0'; // GOOSE_LAN=0 startet wieder nur lokal
@@ -1308,35 +1312,6 @@ function auftragOf(p: { id: string; folder: string }) {
 // Stufe 1: feste Pruefungen durch die App. Stufe 2: inhaltliche Pruefung durch den Orchestrator im Chat.
 // Ausfuehrung nur ueber den eigenen Knopf, die App fuehrt git selbst aus.
 type Check = { name: string; ok: boolean | null; detail: string };
-// ---------- Vorschau Web ----------
-// Nur lokale Adressen: der Rahmen zeigt die Entwicklungsseite des Projekts, und die ErreichbarkeitsprÃ¼fung lÃ¤uft vom Backend aus, darf also nicht beliebige Ziele abfragen.
-function isLocalHost(h: string): boolean { h = h.toLowerCase(); return h === 'localhost' || h === '127.0.0.1' || h === '[::1]' || h === '::1' || h.endsWith('.localhost'); }
-// Speichern darf jede http oder https Adresse (auch ohne Schema eingegeben). Der Rahmen zeigt nur lokale Adressen, externe Ã¶ffnet die OberflÃ¤che in einem eigenen Tab.
-function cleanPreviewUrl(raw: unknown): string {
-  let t = String(raw ?? '').trim(); if (!t) throw httpError(400, 'Keine Adresse angegeben');
-  // Adresse aus der App selbst, zum Beispiel /ansichten/galerie/. Sie gilt auf jedem Geraet, auch am Handy.
-  if (t.startsWith('/') && !t.startsWith('//')) { if (t.includes('\\') || /\s/.test(t)) throw httpError(400, 'Ungueltige Adresse'); return t; }
-  if (!/^[a-z][a-z0-9+.\-]*:\/\//i.test(t)) t = (isLocalHost(t.split(/[/:?#]/)[0]) ? 'http://' : 'https://') + t;
-  let u: URL; try { u = new URL(t); } catch { throw httpError(400, 'Das ist keine gÃ¼ltige Adresse. Beispiel: http://localhost:5173'); }
-  if (u.protocol !== 'http:' && u.protocol !== 'https:') throw httpError(400, 'Nur http oder https ist erlaubt');
-  if (u.username || u.password) throw httpError(400, 'Adressen mit Benutzername oder Kennwort sind nicht erlaubt');
-  return u.href;
-}
-function cleanLocalPreviewUrl(raw: unknown): string {
-  const href = cleanPreviewUrl(raw); if (!isLocalHost(new URL(href).hostname)) throw httpError(400, 'Die ErreichbarkeitsprÃ¼fung gilt nur fÃ¼r lokale Adressen (localhost oder 127.0.0.1)');
-  return href;
-}
-function guessPreviewUrl(folder: string): string {
-  const pj = readJsonSafe(path.join(folder, 'package.json')); const dev = String(pj?.scripts?.dev || pj?.scripts?.start || '');
-  const port = /--port[ =](\d{2,5})/.exec(dev)?.[1] || (/next/.test(dev) ? '3000' : /react-scripts/.test(dev) ? '3000' : '5173');
-  return 'http://localhost:' + port;
-}
-async function probePreview(url: string) {
-  const t0 = Date.now(); const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 2500);
-  try { const r = await fetch(url, { signal: ctl.signal, redirect: 'manual' }); r.body?.cancel().catch(() => {}); return { ok: true, status: r.status, ms: Date.now() - t0 }; }
-  catch (e: any) { return { ok: false, error: e?.name === 'AbortError' ? 'Keine Antwort innerhalb von 2,5 Sekunden' : 'Nicht erreichbar' }; }
-  finally { clearTimeout(timer); }
-}
 // ---------- Projektplaner (Vorhabenliste): Bewertung durch ein Modell Ã¼ber LiteLLM, Kosten rechnet planner.ts ----------
 async function plannerContext() {
   const v: any = ll.configView(llDir(), llMeta()); if (!v.ok) throw httpError(409, 'LiteLLM Konfiguration nicht lesbar: ' + (v.error || ''));
@@ -1542,31 +1517,6 @@ function readBody(req: http.IncomingMessage, limit = 1_000_000): Promise<any> {
 function needChat(id: string): Chat { const c = db.chat(id); if (!c) throw httpError(404, 'Chat nicht gefunden'); return c; }
 function needSession(c: Chat): string { if (!c.session_id) throw httpError(409, 'Der Chat wird noch angelegt'); if (goose.status !== 'ready') throw httpError(503, 'Goose ist nicht verbunden'); return c.session_id; }
 
-const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8', '.woff2': 'font/woff2', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
-// Eigene Seiten des Agenten aus data/ansichten. Sie kommen von der App selbst und duerfen deshalb im
-// Vorschau-Reiter erscheinen; fremde Seiten bleiben ausgesperrt.
-function serveAnsicht(res: http.ServerResponse, rel: string) {
-  let p = rel === '/ansichten' ? '/' : rel.slice('/ansichten'.length);
-  if (p === '' || p.endsWith('/')) p += 'index.html';
-  const file = path.resolve(ANSICHTEN, '.' + p);
-  if (!file.startsWith(ANSICHTEN + path.sep)) return json(res, 403, { error: 'verboten' });
-  if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return json(res, 404, { error: 'nicht gefunden' });
-  res.writeHead(200, { 'content-type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-frame-options': 'SAMEORIGIN', 'content-security-policy': "frame-ancestors 'self'" });
-  res.end(fs.readFileSync(file));
-}
-function serveStatic(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
-  let rel = decodeURIComponent(url.pathname);
-  if (rel === '/ansichten' || rel.startsWith('/ansichten/')) return serveAnsicht(res, rel);
-  if (rel === '/' || !path.extname(rel)) rel = '/index.html';
-  const file = path.resolve(DIST, '.' + rel);
-  if (!file.startsWith(DIST + path.sep)) return json(res, 403, { error: 'verboten' });
-  if (!fs.existsSync(file)) return json(res, 404, { error: 'nicht gefunden' });
-  let body: Buffer | string = fs.readFileSync(file);
-  if (rel === '/index.html') body = body.toString('utf8').replace('__APP_TOKEN__', TOKEN);
-  res.writeHead(200, { 'content-type': MIME[path.extname(file)] || 'application/octet-stream', 'cache-control': rel === '/index.html' ? 'no-store' : 'max-age=3600', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-frame-options': 'SAMEORIGIN', 'content-security-policy': "frame-ancestors 'self'" });
-  res.end(body);
-}
-
 const server = http.createServer(async (req, res) => {
   try {
     // Schutz gegen DNS Rebinding und fremde Webseiten
@@ -1574,7 +1524,7 @@ const server = http.createServer(async (req, res) => {
     const origin = req.headers.origin;
     if (origin && !originErlaubt(origin)) return json(res, 403, { error: 'Origin nicht erlaubt' });
     const url = new URL(req.url || '/', `http://${req.headers.host}`);
-    if (!url.pathname.startsWith('/api/')) return serveStatic(req, res, url);
+    if (!url.pathname.startsWith('/api/')) return statisch.serveStatic(res, url, ORTE);
     const token = req.headers['x-token'] || url.searchParams.get('token');
     if (token !== TOKEN) return json(res, 401, { error: 'Token fehlt oder ist falsch' });
     const m = req.method || 'GET';
@@ -1840,9 +1790,9 @@ const server = http.createServer(async (req, res) => {
     if (parts[1] === 'projects' && parts[2] && parts[3] === 'preview') {
       const p = db.project(parts[2]); if (!p) throw httpError(404, 'Projekt nicht gefunden');
       const key = 'preview.' + p.id;
-      if (m === 'GET' && !parts[4]) { const saved = db.getSetting(key); return json(res, 200, { url: saved || guessPreviewUrl(p.folder), saved: !!saved }); }
-      if (m === 'PUT' && !parts[4]) { const b = await readBody(req); const u = cleanPreviewUrl(b.url); db.setSetting(key, u); return json(res, 200, { url: u, saved: true }); }
-      if (m === 'GET' && parts[4] === 'check') return json(res, 200, await probePreview(cleanLocalPreviewUrl(url.searchParams.get('url'))));
+      if (m === 'GET' && !parts[4]) { const saved = db.getSetting(key); return json(res, 200, { url: saved || vurl.guessPreviewUrl(p.folder), saved: !!saved }); }
+      if (m === 'PUT' && !parts[4]) { const b = await readBody(req); const u = vurl.cleanPreviewUrl(b.url); db.setSetting(key, u); return json(res, 200, { url: u, saved: true }); }
+      if (m === 'GET' && parts[4] === 'check') return json(res, 200, await vurl.probePreview(vurl.cleanLocalPreviewUrl(url.searchParams.get('url'))));
     }
     if (parts[1] === 'projects' && parts[2] && parts[3] === 'archive' && m === 'POST') {
       const p = db.project(parts[2]);

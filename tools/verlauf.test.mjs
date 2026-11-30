@@ -50,7 +50,8 @@ for (const teil of ["'Auftrag', 'Planung', 'Umsetzung', 'Prüfung', 'Ergebnis'",
   assert.ok(quelle.includes(teil), 'VerlaufGliederung enthält ' + teil);
 }
 // 9. Der Arbeitsverlauf schaltet die gegliederte Anzeige ein, frühere Läufe behalten die alte Form
-const ws = fs.readFileSync(new URL('../web/src/workspace.ts', import.meta.url), 'utf8');
-assert.ok(/verlaufAnsicht: !!\(cur && cur\.verlauf\)/.test(ws), 'workspace setzt verlaufAnsicht');
+// Die Anzeigewerte liegen seit dem Umbau in workspaceWerte.ts (S7 prüfte noch workspace.ts).
+const ww = fs.readFileSync(new URL('../web/src/workspaceWerte.ts', import.meta.url), 'utf8');
+assert.ok(/verlaufAnsicht: !!\(cur && cur\.verlauf\)/.test(ww), 'workspace setzt verlaufAnsicht');
 
 console.log('verlauf.test: alle Fälle bestanden');

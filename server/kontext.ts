@@ -4,6 +4,8 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as groesse from './groesse.ts';
+import * as erfahrung from './erfahrung.ts';
+import * as hueter from './hueter.ts';
 
 const EXT = '(?:tsx?|mjs|js|css|json|ya?ml|md|html)';
 const AUS = [':(exclude)plan', ':(exclude)package-lock.json', ':(exclude)*.lock', ':(exclude)web/dist', ':(exclude)node_modules'];
@@ -88,6 +90,14 @@ async function treffer(cwd: string, alle: string[], pfade: string[], kontextZeil
 
 const kopf = (s: string) => s.replace(/\{\{/g, '{ {').replace(/\}\}/g, '} }');
 
+// Erinnerung an frühere Fehler (plan/erfahrung.*). Sie steht vor allem anderen, damit sie nicht überlesen wird.
+// Die Länge stellt der Hüter ein (Regler «erfahrung.zeichen»).
+function erinnerung(repo: string): string {
+  try { return erfahrung.lesen(repo, hueter.wert(repo, 'erfahrung.zeichen')); } catch { return ''; }
+}
+// Die Kontextgröße je Rolle kommt vom Hüter, damit sie ohne Codeänderung nachjustiert werden kann.
+const grenze = (repo: string, schluessel: string, standard: number) => { try { return hueter.wert(repo, schluessel) || standard; } catch { return standard; } };
+
 // Steckbrief zur Datenhaltung aus der Wegweiserdatei (AGENTS.md oder README.md). Er verhindert, dass Planer und
 // Umsetzer Speicherorte erfinden: die Kriterien sollen die Ablage treffen, die es wirklich gibt.
 export function steckbrief(repo: string, max = 1800): string {
@@ -130,6 +140,7 @@ export async function fuerPlaner(repo: string, auftragText: string): Promise<str
   const { woerter, dateien } = begriffe(auftragText);
   const tracked = await dateiAuswahl(repo, 140);
   const teile: string[] = [];
+  const er = erinnerung(repo); if (er) teile.push(er);
   teile.push('VORAB ERMITTELTER KONTEXT (vom Programm gesammelt, ohne Modellaufruf). Er ersetzt die Erkundung, du brauchst keinen Verzeichnisbaum und keine Manifestdateien mehr. Erkunde nur, wenn hier etwas Wesentliches fehlt, und dann mit höchstens 3 Werkzeugaufrufen. Schreibe danach sofort plan/entwurf.json, validiere und gib das Ergebnis zurück. Das ganze Vorhaben soll mit höchstens 8 Werkzeugaufrufen erledigt sein.');
   const sk = steckbrief(repo); if (sk) teile.push('--- Datenhaltung (aus der Wegweiserdatei im Repository) ---\n' + sk);
   teile.push('--- Auftrag ---\n' + auftragText.trim().slice(0, 3500));
@@ -138,7 +149,7 @@ export async function fuerPlaner(repo: string, auftragText: string): Promise<str
   const gw = groessenRegeln(repo); if (gw) teile.push(gw);
   const tr = await treffer(repo, woerter, [], 2, 90); if (tr) teile.push('--- Fundstellen ---\n' + tr);
   for (const d of dateien) { if (fs.existsSync(path.join(repo, d))) { const g = await gliederung(repo, d); if (g) teile.push(g); } }
-  return kopf(teile.join('\n\n')).slice(0, 14000);
+  return kopf(teile.join('\n\n')).slice(0, grenze(repo, 'kontext.planerZeichen', 14000));
 }
 
 // Einschätzer: Dateiübersicht und Fundstellen zu den Begriffen der Beschreibung. Der Einschätzer ruft keine Werkzeuge auf,
@@ -161,6 +172,7 @@ export async function fuerUmsetzer(wt: string, paket: any, auftragText: string):
   const dateien: string[] = (Array.isArray(paket?.dateien) ? paket.dateien : []).map(String).filter((d: string) => d && !/[*?]/.test(d) && fs.existsSync(path.join(wt, d)));
   const { woerter } = begriffe(ziel + '\n' + akz + '\n' + auftragText);
   const teile: string[] = [];
+  const er = erinnerung(wt); if (er) teile.push(er);
   teile.push('VORAB ERMITTELTER KONTEXT (vom Programm gesammelt). Die Paketbeschreibung und die Auszüge stehen unten, ein Aufruf von A show ist nicht nötig. Lies nur nach, wenn die Auszüge nicht reichen. Dein Budget sind höchstens 12 Werkzeugaufrufe insgesamt. Ersetze Textstellen mit dem edit Werkzeug über eindeutige, zusammenhängende Textblöcke und führe A selbsttest am Ende genau einmal aus. Die Zahlen vor dem Strich in den Auszügen sind nur Zeilennummern und gehören nicht zum Text.');
   teile.push('--- Paket ' + String(paket?.id || '') + ' ---\nziel: ' + ziel + '\ndateien: ' + (Array.isArray(paket?.dateien) ? paket.dateien.join(', ') : '') + '\nakzeptanz: ' + akz + '\nabnahme: ' + abn);
   teile.push('Die Abnahmekommandos laufen bereits im Arbeitsordner. Kann eines davon hier nicht laufen (Werkzeug fehlt, oder der Befehl nennt einen Ordner ausserhalb dieses Arbeitsordners), ist das ein Fehler im Plan und nicht deine Aufgabe: aendere dafuer weder Code noch Konfiguration, baue keinen Ersatz und installiere nichts. Melde in diesem Fall status ERFOLG, sobald deine Arbeit inhaltlich fertig ist, und schreibe den Grund kurz in hinweis.');
@@ -170,15 +182,16 @@ export async function fuerUmsetzer(wt: string, paket: any, auftragText: string):
     if (tr) teile.push('--- Auszüge um Fundstellen ---\n' + tr);
     else for (const d of dateien.slice(0, 3)) { const g = await gliederung(wt, d); if (g) teile.push(g); }
   }
-  return kopf(teile.join('\n\n')).slice(0, 16000);
+  return kopf(teile.join('\n\n')).slice(0, grenze(wt, 'kontext.umsetzerZeichen', 16000));
 }
 
 // Direktlauf: nur Fundstellen aus dem Auftragstext, der Agent arbeitet in einer einzigen Sitzung
 export async function fuerDirekt(wt: string, auftragText: string): Promise<string> {
   const { woerter, dateien } = begriffe(auftragText);
   const teile: string[] = [];
+  const er = erinnerung(wt); if (er) teile.push(er);
   teile.push('VORAB ERMITTELTER KONTEXT (vom Programm gesammelt). Nutze die Fundstellen und suche nur nach, wenn sie nicht reichen. Dein Budget sind höchstens 14 Werkzeugaufrufe insgesamt. Ersetze Textstellen mit dem edit Werkzeug über eindeutige, zusammenhängende Textblöcke. Die Zahlen vor dem Strich sind nur Zeilennummern und gehören nicht zum Text.');
   const tr = await treffer(wt, woerter, [], 6, 160); if (tr) teile.push('--- Fundstellen ---\n' + tr);
   for (const d of dateien) { if (fs.existsSync(path.join(wt, d))) { const g = await gliederung(wt, d); if (g) teile.push(g); } }
-  return kopf(teile.join('\n\n')).slice(0, 14000);
+  return kopf(teile.join('\n\n')).slice(0, grenze(wt, 'kontext.direktZeichen', 14000));
 }

@@ -9,7 +9,8 @@ export const BELEGE: Beleg[] = ['maschine', 'diff', 'browser', 'keiner'];
 export const BELEG_NAME: Record<Beleg, string> = { maschine: 'Maschine', diff: 'Diff', browser: 'Browser', keiner: 'nicht belegt' };
 
 export type PruefKriterium = { k: string; text: string; erfuellt: boolean | null; beleg: Beleg; grund?: string; fundstelle?: string };
-export type Pruefkarte = { urteil: 'PASS' | 'FAIL'; at: string; mitPruefer: boolean; abgeschnitten?: boolean; kriterien: PruefKriterium[] };
+// 'UNGEPRUEFT' heißt: nichts wurde von der Maschine belegt. Das ist keine Ablehnung, sondern ein ehrlicher Vermerk.
+export type Pruefkarte = { urteil: 'PASS' | 'FAIL' | 'UNGEPRUEFT'; at: string; mitPruefer: boolean; abgeschnitten?: boolean; kriterien: PruefKriterium[] };
 
 const s = (t: unknown, n: number) => String(t ?? '').replace(/\r/g, '').trim().slice(0, n);
 export const istBeleg = (x: unknown): x is Beleg => BELEGE.includes(String(x) as Beleg);
@@ -25,7 +26,7 @@ export function belegFuer(text: string, erfuellt: boolean | null): Beleg {
 }
 
 // Aus der Antwort des Prüfers eine Karte bauen. Fehlt die Belegart, gilt die Ersatzregel; eine Kennung K1 … bleibt.
-export function ausBericht(v: { urteil: 'PASS' | 'FAIL'; info?: { mitPruefer: boolean; abgeschnitten?: boolean; kriterien: { k?: string; kriterium: string; erfuellt: boolean | null; grund?: string; beleg?: string; fundstelle?: string }[] } }): Pruefkarte {
+export function ausBericht(v: { urteil: 'PASS' | 'FAIL' | 'UNGEPRUEFT'; info?: { mitPruefer: boolean; abgeschnitten?: boolean; kriterien: { k?: string; kriterium: string; erfuellt: boolean | null; grund?: string; beleg?: string; fundstelle?: string }[] } }): Pruefkarte {
   const i = v.info;
   const kriterien: PruefKriterium[] = (i?.kriterien || []).slice(0, 20).map((x, n) => {
     const ganz = s(x.kriterium, 300); const m = ganz.match(/^(K\d{1,3})\s+/);
@@ -37,11 +38,11 @@ export function ausBericht(v: { urteil: 'PASS' | 'FAIL'; info?: { mitPruefer: bo
       ...(s(x.grund, 300) ? { grund: s(x.grund, 300) } : {}), ...(s(x.fundstelle, 300) ? { fundstelle: s(x.fundstelle, 300) } : {}),
     };
   });
-  return { urteil: v.urteil === 'FAIL' ? 'FAIL' : 'PASS', at: new Date().toISOString(), mitPruefer: !!i?.mitPruefer, ...(i?.abgeschnitten ? { abgeschnitten: true } : {}), kriterien };
+  return { urteil: v.urteil === 'FAIL' ? 'FAIL' : v.urteil === 'UNGEPRUEFT' ? 'UNGEPRUEFT' : 'PASS', at: new Date().toISOString(), mitPruefer: !!i?.mitPruefer, ...(i?.abgeschnitten ? { abgeschnitten: true } : {}), kriterien };
 }
 
 // Für Läufe ohne Prüfer (Quick Fix): die Kriterien der Beschreibung als Karte, alle ohne Beleg
-export function ohnePruefer(texte: string[], urteil: 'PASS' | 'FAIL'): Pruefkarte {
+export function ohnePruefer(texte: string[], urteil: 'PASS' | 'FAIL' | 'UNGEPRUEFT'): Pruefkarte {
   return {
     urteil, at: new Date().toISOString(), mitPruefer: false,
     kriterien: texte.slice(0, 20).map((t, n) => ({ k: 'K' + (n + 1), text: s(t, 300), erfuellt: null, beleg: 'keiner' as Beleg })),
@@ -51,7 +52,7 @@ export function ohnePruefer(texte: string[], urteil: 'PASS' | 'FAIL'): Pruefkart
 // Laden: nur brauchbare Angaben kommen mit. Kaputte Einträge fallen still weg, damit alte vorhaben.json weiter laden.
 export function cleanPruefkarte(raw: unknown): Pruefkarte | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
-  const o: any = raw; const urteil = o.urteil === 'FAIL' ? 'FAIL' : o.urteil === 'PASS' ? 'PASS' : null;
+  const o: any = raw; const urteil = o.urteil === 'FAIL' ? 'FAIL' : o.urteil === 'PASS' ? 'PASS' : o.urteil === 'UNGEPRUEFT' ? 'UNGEPRUEFT' : null;
   if (!urteil) return undefined;
   const kriterien: PruefKriterium[] = (Array.isArray(o.kriterien) ? o.kriterien : []).filter((x: any) => x && s(x.text, 300)).slice(0, 20).map((x: any, n: number) => {
     const erfuellt = x.erfuellt === true ? true : x.erfuellt === false ? false : null;
