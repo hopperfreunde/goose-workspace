@@ -45,7 +45,10 @@ export async function spiele(h: Haupt, v: Variante, arbeitsordner: string, rezep
   const halt = () => !!(weiter && !weiter());
   const platz = () => ende({ abgebrochen: true, fehler: 'Abgebrochen, weil wieder Arbeit da ist', beleg: roh.beleg });
   const repo = path.join(arbeitsordner, 'repo');
-  const rezepte = path.join(arbeitsordner, 'rezepte');
+  // Der Rezeptsatz liegt im Sandkasten selbst, wie in einem echten Projekt: agentctl findet sein Projekt über den
+  // Ordner .goose-agents und würde sonst das Hauptprogramm für sein Repository halten, weil der Sandkasten darin liegt.
+  // So bleiben Zweige und Arbeitsordner im Sandkasten, und ein Abbrechen kann das Hauptprogramm nicht anfassen.
+  const rezepte = path.join(repo, '.goose-agents');
   const outDir = path.join(arbeitsordner, 'out');
   try {
     fs.rmSync(arbeitsordner, { recursive: true, force: true });

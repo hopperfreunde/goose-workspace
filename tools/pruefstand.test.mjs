@@ -72,6 +72,11 @@ try {
   assert.equal(gut.ok, true, 'eine richtige Lösung besteht: ' + gut.text.slice(-200));
   fs.rmSync(sand, { recursive: true, force: true });
 
+  // K7: Der Rezeptsatz muss im Sandkasten liegen. Liegt er daneben, hält agentctl das Hauptprogramm für sein
+  // Repository, legt Zweige und Arbeitsordner dort an, und der nächste Lauf scheitert an «Branch existiert bereits».
+  const laufQuelle = fs.readFileSync(new URL('../server/pruefstand/lauf.ts', import.meta.url), 'utf8');
+  assert.match(laufQuelle, /const rezepte = path\.join\(repo, '\.goose-agents'\)/, 'der Rezeptsatz liegt im Sandkasten-Repo');
+
   console.log('Prüfstand: alle Fälle bestanden');
 } finally {
   fs.rmSync(ordner, { recursive: true, force: true });
