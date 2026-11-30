@@ -77,6 +77,15 @@ try {
   const laufQuelle = fs.readFileSync(new URL('../server/pruefstand/lauf.ts', import.meta.url), 'utf8');
   assert.match(laufQuelle, /const rezepte = path\.join\(repo, '\.goose-agents'\)/, 'der Rezeptsatz liegt im Sandkasten-Repo');
 
+  // K8: Der Prüfstand darf sich nicht selbst als Arbeit zählen. Steht der eigene Lauf in der Gastprüfung, bricht
+  // jeder Lauf direkt nach dem Planen ab und es kommt nie ein Messergebnis zustande.
+  const standQuelle = fs.readFileSync(new URL('../server/pruefstand/index.ts', import.meta.url), 'utf8');
+  const gast = /function arbeitFremd[\s\S]*?\n}/.exec(standQuelle);
+  assert.ok(gast, 'die Gastprüfung ist vorhanden');
+  assert.doesNotMatch(gast[0], /laeuftJetzt/, 'der eigene Lauf zählt nicht als fremde Arbeit');
+  assert.match(standQuelle, /spiele\(h, v, [\s\S]{0,80}!arbeitFremd\(h, automatisch\)/, 'der Lauf fragt die Gastprüfung ohne den eigenen Lauf');
+  assert.match(standQuelle, /function ruhe[\s\S]{0,120}arbeitFremd\(h, true\)/, 'der Takt startet nur bei Ruhe');
+
   console.log('Prüfstand: alle Fälle bestanden');
 } finally {
   fs.rmSync(ordner, { recursive: true, force: true });

@@ -208,9 +208,11 @@ async function durchlauf(h: Haupt, key: string, automatisch: boolean) {
     for (const v of varianten) {
       setze({ schritt: 'Spielt «' + v.name + '» durch die Architektur' });
       // Der Lauf ist Gast: sobald wieder ein Vorhaben oder Chat arbeitet, macht er beim nächsten Schritt Platz.
-      const r = await spiele(h, v, path.join(daten(), 'laeufe', laufId, v.slug), quelle, () => ruhe(h));
+      const r = await spiele(h, v, path.join(daten(), 'laeufe', laufId, v.slug), quelle, () => !arbeitFremd(h, automatisch));
       if (r.abgebrochen) {
-        const s = { ...stand(), laeuft: false, schritt: '', ergebnisse, gewaehlt: 'Abgebrochen, weil wieder Arbeit da ist', key, hinweis: 'Der Prüfstand hat Platz gemacht und misst beim nächsten Leerlauf weiter.' };
+        const s = { ...stand(), laeuft: false, schritt: '', ergebnisse,
+          gewaehlt: automatisch ? 'Abgebrochen, weil wieder Arbeit da ist' : 'Abgebrochen, weil ein Vorhabenlauf dazwischenkam', key,
+          hinweis: automatisch ? 'Der Prüfstand hat Platz gemacht und misst beim nächsten Leerlauf weiter.' : 'Von Hand gestartete Läufe machen Vorhabenläufen und Einschätzungen Platz, nicht aber einem Chat.' };
         schreib(standDatei(), s);
         anhaengen(laeufeDatei(), { at: new Date().toISOString(), key, quelle: meta.basis, automatisch, abgebrochen: true, ergebnisse });
         return;
@@ -259,15 +261,22 @@ export function starten(h: Haupt, o?: { key?: string; automatisch?: boolean }): 
   return { ok: true, text: 'Der Prüfstand spielt die feste Aufgabe mit ' + key + ' durch' };
 }
 
+// Ist außerhalb des Prüfstands etwas in Arbeit? Vorhabenläufe und Einschätzungen zählen immer, Chats nur wenn der
+// Prüfstand von selbst startet: ein von Hand gestarteter Lauf darf zu Ende messen, auch wenn jemand daneben tippt.
+// Wichtig: Der eigene Lauf (laeuftJetzt) zählt hier nicht mit, sonst bricht sich der Prüfstand selbst ab.
+function arbeitFremd(h: Haupt, mitChats: boolean): boolean {
+  if (h.goose.status !== 'ready') return true;
+  for (const r of runs.values()) if (r.active || r.cur || r.starting) return true;
+  if (mitChats) for (const [, x] of (h.live as Map<string, any>)) if (x?.prompting || x?.runId) return true;
+  for (const p of h.db.projects()) if (h.planerLaufOffen(p.id)) return true; // Einschätzer arbeitet gerade
+  return false;
+}
+
 // Ist gerade Ruhe? Kein Vorhaben, kein Chat, kein Prüfstand. Nur dann darf die Simulation laufen; sie soll niemandem
 // das Modell oder die Zugänge wegnehmen.
 function ruhe(h: Haupt): boolean {
-  if (h.goose.status !== 'ready') return false;
-  for (const r of runs.values()) if (r.active || r.cur || r.starting) return false;
-  for (const [, x] of (h.live as Map<string, any>)) if (x?.prompting || x?.runId) return false;
-  for (const p of h.db.projects()) if (h.planerLaufOffen(p.id)) return false; // Einschätzer arbeitet gerade
   if (laeuftJetzt) return false;
-  return true;
+  return !arbeitFremd(h, true);
 }
 
 // Der Takt läuft wie ein Wächter im Hintergrund: alle zwei Minuten nachsehen, ob gerade wirklich niemand ein Modell
