@@ -4,6 +4,11 @@
 // nächsten Läufen mehr Erfolg, bleibt sie; wird es schlechter, nimmt der Hüter sie von selbst zurück.
 // Damit ist der Lernprozess kein Versprechen, sondern eine Schleife mit Vorher, Nachher und Rücknahme.
 //
+// Die Rezepte gelten für alle Projekte; also gilt das auch für den Hüter. Sein Stand liegt genau einmal unter
+// data/werkstatt/hueter, neben den Rezepten, die er ändert – nicht mehr in jedem Projektordner. Gelesen wird über
+// alle Projekte zusammen, damit «Erfolg» nicht davon abhängt, in welchem Projekt zufällig gearbeitet wurde.
+// Ein alter Stand aus einem Projektordner wird beim ersten Öffnen übernommen.
+//
 // Geändert werden dürfen nur ausdrücklich benannte Zahlen (REGLER unten), jede innerhalb harter Grenzen. Alles, was
 // Code betrifft, schreibt der Hüter als Vorschlag nach plan/hueter/vorschlaege.md; dort entscheidet der Mensch.
 // Reine Datei- und Rechenarbeit plus ein Modellaufruf; Fehler dürfen den Lauf nie anhalten.
@@ -16,7 +21,7 @@ import * as werkstatt from './werkstatt.ts';
 
 export type Regler = { schluessel: string; name: string; min: number; max: number; jetzt: number; zweck: string; ruht?: boolean };
 
-// Die erlaubten Stellschrauben. «jetzt» ist der Standardwert im Code; die Datei plan/hueter/regler.json überschreibt ihn.
+// Die erlaubten Stellschrauben. «jetzt» ist der Standardwert im Code; die Datei regler.json überschreibt ihn.
 export const REGLER: Regler[] = [
   { schluessel: 'kontext.planerZeichen', name: 'Kontext für den Planer', min: 6000, max: 26000, jetzt: 14000, zweck: 'Wie viel Code-Übersicht der Planer vorab bekommt. Mehr hilft bei großen Projekten, kostet Tokens.' },
   { schluessel: 'kontext.umsetzerZeichen', name: 'Kontext für den Umsetzer', min: 8000, max: 32000, jetzt: 16000, zweck: 'Wie viel Code-Auszug ein Paket bekommt. Zu wenig führt zu erfundenen Stellen.' },
@@ -26,49 +31,70 @@ export const REGLER: Regler[] = [
   { schluessel: 'umsetzer.maxTurns', name: 'Schritte je Umsetzung', min: 10, max: 32, jetzt: 20, zweck: 'Mehr Schritte erlauben größere Pakete, kosten aber Tokens.' },
 ];
 
-const ordner = (folder: string) => path.join(folder, 'plan', 'hueter');
-const reglerDatei = (folder: string) => path.join(ordner(folder), 'regler.json');
-const standDatei = (folder: string) => path.join(ordner(folder), 'stand.json');
-const evoDatei = (folder: string) => path.join(ordner(folder), 'evolution.jsonl');
-const mdDatei = (folder: string) => path.join(ordner(folder), 'verlauf.md');
-const vorschlagDatei = (folder: string) => path.join(ordner(folder), 'vorschlaege.md');
+// Ein Ort für alle Projekte: data/werkstatt/hueter.
+const ordner = () => path.join(werkstatt.daten(), 'hueter');
+const reglerDatei = () => path.join(ordner(), 'regler.json');
+const standDatei = () => path.join(ordner(), 'stand.json');
+const evoDatei = () => path.join(ordner(), 'evolution.jsonl');
+const mdDatei = () => path.join(ordner(), 'verlauf.md');
+const vorschlagDatei = () => path.join(ordner(), 'vorschlaege.md');
 
-function lies(folder: string, f: string): any { try { return JSON.parse(fs.readFileSync(f, 'utf8').replace(/^\uFEFF/, '')); } catch { return null; } }
-function schreib(folder: string, f: string, inhalt: string) { try { fs.mkdirSync(ordner(folder), { recursive: true }); fs.writeFileSync(f, inhalt, 'utf8'); } catch { /* Einstellung bleibt, wie sie ist */ } }
+function lies(f: string): any { try { return JSON.parse(fs.readFileSync(f, 'utf8').replace(/^\uFEFF/, '')); } catch { return null; } }
+function schreib(f: string, inhalt: string) { try { fs.mkdirSync(ordner(), { recursive: true }); fs.writeFileSync(f, inhalt, 'utf8'); } catch { /* Einstellung bleibt, wie sie ist */ } }
+
+// Früher lag der Stand je Projekt unter <projekt>/plan/hueter. Beim ersten Öffnen zieht der zuletzt benutzte Stand
+// an den gemeinsamen Platz; der alte Ordner bleibt, wo er ist, und wird nicht mehr gelesen.
+export function oeffnen(folders: string[] = []) {
+  try {
+    if (fs.existsSync(reglerDatei()) || fs.existsSync(standDatei()) || fs.existsSync(evoDatei())) return;
+    let bester: { q: string; at: number } | null = null;
+    for (const f of folders) {
+      const q = path.join(f, 'plan', 'hueter');
+      let at = 0; try { at = fs.statSync(q).mtimeMs; } catch { continue; }
+      if (!bester || at > bester.at) bester = { q, at };
+    }
+    if (!bester) return;
+    fs.mkdirSync(ordner(), { recursive: true });
+    for (const n of fs.readdirSync(bester.q)) {
+      const von = path.join(bester.q, n);
+      try { if (fs.statSync(von).isFile()) fs.copyFileSync(von, path.join(ordner(), n)); } catch { /* einzelne Datei verloren */ }
+    }
+  } catch { /* Einstellung bleibt, wie sie ist */ }
+}
 
 // Der geltende Wert einer Stellschraube. Unbekannte Schlüssel und Werte außerhalb der Grenzen fallen auf den
 // Standardwert zurück; eine kaputte Datei darf keinen Lauf verhindern.
-export function wert(folder: string, schluessel: string): number {
+export function wert(schluessel: string): number {
   const r = REGLER.find((x) => x.schluessel === schluessel); if (!r) return 0;
-  const j = lies(folder, reglerDatei(folder)); const n = Number(j?.[schluessel]);
+  const j = lies(reglerDatei()); const n = Number(j?.[schluessel]);
   if (!Number.isFinite(n)) return r.jetzt;
   return Math.min(r.max, Math.max(r.min, Math.round(n)));
 }
 
-export function werte(folder: string): (Regler & { wert: number })[] {
-  return REGLER.map((r) => ({ ...r, wert: wert(folder, r.schluessel) }));
+export function werte(): (Regler & { wert: number })[] {
+  return REGLER.map((r) => ({ ...r, wert: wert(r.schluessel) }));
 }
 
 // Eine Schraube stellen. Nur bekannte Schlüssel, nur innerhalb der Grenzen, niemals unbemerkt.
-export function stellen(folder: string, schluessel: string, v: number, grund: string): { ok: boolean; text: string; alt?: number; neu?: number } {
+export function stellen(schluessel: string, v: number, grund: string): { ok: boolean; text: string; alt?: number; neu?: number } {
   const r = REGLER.find((x) => x.schluessel === schluessel);
   if (!r) return { ok: false, text: 'Unbekannte Stellschraube: ' + schluessel };
   if (!Number.isFinite(v)) return { ok: false, text: 'Kein Zahlenwert für ' + schluessel };
-  const alt = wert(folder, schluessel); const neu = Math.min(r.max, Math.max(r.min, Math.round(v)));
+  const alt = wert(schluessel); const neu = Math.min(r.max, Math.max(r.min, Math.round(v)));
   if (neu === alt) return { ok: false, text: schluessel + ' steht schon auf ' + alt };
-  const j = { ...(lies(folder, reglerDatei(folder)) || {}), [schluessel]: neu };
-  schreib(folder, reglerDatei(folder), JSON.stringify(j, null, 2) + '\n');
-  zeile(folder, { at: new Date().toISOString(), art: 'aenderung', schluessel, alt, neu, grund });
+  const j = { ...(lies(reglerDatei()) || {}), [schluessel]: neu };
+  schreib(reglerDatei(), JSON.stringify(j, null, 2) + '\n');
+  zeile({ at: new Date().toISOString(), art: 'aenderung', schluessel, alt, neu, grund });
   return { ok: true, text: r.name + ': ' + alt + ' → ' + neu + ' (' + grund + ')', alt, neu };
 }
 
 export type Zeile = { at: string; art: 'aenderung' | 'behalten' | 'zurueckgenommen' | 'vorschlag' | 'verworfen'; schluessel?: string; alt?: number; neu?: number; rezept?: string; grund?: string; quoteVorher?: number; quoteNachher?: number; versuche?: number };
-function zeile(folder: string, z: Zeile) {
-  try { fs.mkdirSync(ordner(folder), { recursive: true }); fs.appendFileSync(evoDatei(folder), JSON.stringify(z) + '\n', 'utf8'); } catch { /* Protokoll verloren */ }
+function zeile(z: Zeile) {
+  try { fs.mkdirSync(ordner(), { recursive: true }); fs.appendFileSync(evoDatei(), JSON.stringify(z) + '\n', 'utf8'); } catch { /* Protokoll verloren */ }
   try {
     const text = z.at.slice(0, 16).replace('T', ' ') + ' · ' + z.art + (z.schluessel ? ' · ' + z.schluessel + (z.alt != null ? ' ' + z.alt + ' → ' + z.neu : '') : '') + (z.rezept ? ' · Rezept ' + z.rezept + (z.alt != null ? ' Fassung ' + z.alt + ' → ' + z.neu : '') : '')
       + (z.grund ? ' · ' + z.grund : '') + (z.quoteVorher != null ? ' (Erfolg vorher ' + z.quoteVorher + ', nachher ' + z.quoteNachher + ', ' + z.versuche + ' Versuche)' : '');
-    fs.appendFileSync(mdDatei(folder), '- ' + text + '\n', 'utf8');
+    fs.appendFileSync(mdDatei(), '- ' + text + '\n', 'utf8');
   } catch { /* */ }
 }
 
@@ -78,8 +104,8 @@ export type Offen = { at: string; quoteVorher: number; versucheVorher: number };
 export type OffenZahl = Offen & { schluessel: string; alt: number; neu: number };
 export type OffenRezept = Offen & { key: string; von: number; nach: number; rolle: string };
 export type Stand = { zaehler: number; seitAenderung: number; letzterVorschlag: number; offen: OffenZahl | null; offenRezept: OffenRezept | null };
-export function stand(folder: string): Stand {
-  const j = lies(folder, standDatei(folder));
+export function stand(): Stand {
+  const j = lies(standDatei());
   const o = j?.offen; const rz = j?.offenRezept;
   return {
     zaehler: Math.max(0, Math.round(Number(j?.zaehler) || 0)), seitAenderung: Math.max(0, Math.round(Number(j?.seitAenderung) || 0)),
@@ -89,47 +115,59 @@ export function stand(folder: string): Stand {
   };
 }
 
-// Der bisherige Weg des Hüters als Liste (neueste zuletzt), für die Anzeige im Dashboard.
+// Der bisherige Weg des Hüters als Liste (neueste zuletzt), für die Anzeige in der Werkstatt.
 // Kaputte Zeilen fallen weg; eine leere Liste heißt schlicht «noch nichts geändert».
-export function verlauf(folder: string, hoechstens = 20): Zeile[] {
-  let roh = ''; try { roh = fs.readFileSync(evoDatei(folder), 'utf8'); } catch { return []; }
+export function verlauf(hoechstens = 20): Zeile[] {
+  let roh = ''; try { roh = fs.readFileSync(evoDatei(), 'utf8'); } catch { return []; }
   return roh.split(/\r?\n/).filter(Boolean).slice(-hoechstens).map((l) => { try { return JSON.parse(l) as Zeile; } catch { return null; } }).filter(Boolean) as Zeile[];
 }
 
 // Die letzten Vorschläge für den Menschen, die noch keine Stellschraube waren (Vorschlagsdatei).
-export function vorschlaege(folder: string): string {
-  try { const t = fs.readFileSync(vorschlagDatei(folder), 'utf8'); return t.slice(-2000); } catch { return ''; }
+export function vorschlaege(): string {
+  try { return fs.readFileSync(vorschlagDatei(), 'utf8').slice(-2000); } catch { return ''; }
 }
 
 const quote = (es: leiter.Eintrag[]) => (es.length ? Math.round((es.filter((e) => e.erfolg).length / es.length) * 100) / 100 : 0);
 
-// Wie erfolgreich arbeiten die Rollen? Grundlage sind die gemessenen Umsetzer-Versuche der Leiter, dazu die letzten
-// Urteile der Vorhaben (bestanden / nicht bestanden / ungeprüft). Eine Zahl, die der Hüter vor und nach einer
-// Änderung vergleicht.
-export function lage(folder: string): { versuche: number; quote: number; letzte: { id: string; status: string; urteil: string }[]; ideen: string[] } {
-  const es = leiter.lies(folder); const s = leiter.summe(es);
-  let letzte: { id: string; status: string; urteil: string }[] = [];
-  try {
-    const pl = plan.loadPlan(folder);
-    letzte = pl.items.filter((i) => !i.gruppe && (i.status === 'umgesetzt' || i.status === 'fertig' || i.status === 'verworfen')).slice(-10)
-      .map((i) => ({ id: i.id, status: i.status, urteil: i.pruefung?.urteil || 'ohne' }));
-  } catch { /* Plan nicht lesbar */ }
-  return { versuche: s.versuche, quote: s.quote, letzte, ideen: erfahrung.uebersicht(folder, 8).map((e) => e.text) };
+// Alle gemessenen Versuche über alle Projekte. Der Hüter arbeitet an einer Architektur, die überall läuft; also
+// zählt auch die Quote überall.
+function alleEintraege(folders: string[]): leiter.Eintrag[] {
+  const out: leiter.Eintrag[] = [];
+  for (const f of folders) { try { out.push(...leiter.lies(f)); } catch { /* Projekt ohne Messung */ } }
+  return out;
 }
 
-export type Haken = { folder: string; post: (t: string) => void; rolle: string; chat: (role: string, messages: any[]) => Promise<string> };
+// Wie erfolgreich arbeiten die Rollen? Grundlage sind die gemessenen Umsetzer-Versuche der Leiter aller Projekte,
+// dazu die letzten Urteile der Vorhaben (bestanden / nicht bestanden / ungeprüft) und die wiederkehrenden Fehler.
+export function lage(folders: string[]): { versuche: number; quote: number; letzte: { id: string; status: string; urteil: string }[]; ideen: string[] } {
+  const es = alleEintraege(folders); const s = leiter.summe(es);
+  let letzte: { id: string; status: string; urteil: string }[] = [];
+  const ideen: string[] = [];
+  for (const f of folders) {
+    try {
+      const pl = plan.loadPlan(f);
+      letzte.push(...pl.items.filter((i) => !i.gruppe && (i.status === 'umgesetzt' || i.status === 'fertig' || i.status === 'verworfen'))
+        .map((i) => ({ id: i.id, status: i.status, urteil: i.pruefung?.urteil || 'ohne' })));
+    } catch { /* Plan nicht lesbar */ }
+    try { for (const e of erfahrung.uebersicht(f, 8)) if (!ideen.includes(e.text)) ideen.push(e.text); } catch { /* keine Erinnerung */ }
+  }
+  return { versuche: s.versuche, quote: s.quote, letzte: letzte.slice(-10), ideen: ideen.slice(0, 8) };
+}
+
+export type Haken = { folders: string[]; post: (t: string) => void; rolle: string; chat: (role: string, messages: any[]) => Promise<string> };
 
 // Nach jedem abgeschlossenen Lauf aufgerufen. Prüft zuerst, ob eine frühere Änderung bewertet werden muss, und
 // schlägt sonst nach einer Wartezeit eine neue Änderung vor. Beides höchstens einmal je Lauf und ohne den Lauf zu stören.
 export async function nachLauf(h: Haken): Promise<void> {
   try {
-    const st = stand(h.folder); st.zaehler += 1;
+    oeffnen(h.folders);
+    const st = stand(); st.zaehler += 1;
     // Die Rezepte gelten für alle Projekte; der Hüter greift auf denselben gemeinsamen Satz zu.
     const rezepteDa = werkstatt.angelegt();
     if (st.offen) {
       // Bewertung erst nach drei weiteren abgeschlossenen Läufen: eine Änderung braucht Messdaten, keine Vermutung.
       if (st.zaehler - st.seitAenderung >= 3) await bewerten(h, st);
-      schreib(h.folder, standDatei(h.folder), JSON.stringify(st, null, 2) + '\n');
+      schreib(standDatei(), JSON.stringify(st, null, 2) + '\n');
       return;
     }
     // Eine Rezeptänderung wird genauso gemessen wie eine Zahl. Fehlt die Werkstatt inzwischen, ist die Messung
@@ -137,34 +175,34 @@ export async function nachLauf(h: Haken): Promise<void> {
     if (st.offenRezept) {
       if (!rezepteDa) st.offenRezept = null;
       else if (st.zaehler - st.seitAenderung >= 3) await bewerteRezept(h, st);
-      schreib(h.folder, standDatei(h.folder), JSON.stringify(st, null, 2) + '\n');
+      schreib(standDatei(), JSON.stringify(st, null, 2) + '\n');
       return;
     }
-    if (st.zaehler - st.letzterVorschlag < 4) { schreib(h.folder, standDatei(h.folder), JSON.stringify(st, null, 2) + '\n'); return; }
-    const l = lage(h.folder);
-    if (l.versuche < 3 && l.letzte.length < 2) { schreib(h.folder, standDatei(h.folder), JSON.stringify(st, null, 2) + '\n'); return; }
+    if (st.zaehler - st.letzterVorschlag < 4) { schreib(standDatei(), JSON.stringify(st, null, 2) + '\n'); return; }
+    const l = lage(h.folders);
+    if (l.versuche < 3 && l.letzte.length < 2) { schreib(standDatei(), JSON.stringify(st, null, 2) + '\n'); return; }
     st.letzterVorschlag = st.zaehler;
-    schreib(h.folder, standDatei(h.folder), JSON.stringify(st, null, 2) + '\n');
+    schreib(standDatei(), JSON.stringify(st, null, 2) + '\n');
     await vorschlagen(h, st);
     // Der Vorschlag kann eine Änderung samt offener Messung hinterlassen haben; ohne diesen Schreibvorgang
     // wäre sie nur im Speicher und die Rücknahme nach drei Läufen würde nie greifen.
-    schreib(h.folder, standDatei(h.folder), JSON.stringify(st, null, 2) + '\n');
+    schreib(standDatei(), JSON.stringify(st, null, 2) + '\n');
   } catch { /* Hüter ist Beiwerk, nie ein Grund zum Anhalten */ }
 }
 
 async function bewerten(h: Haken, st: Stand) {
-  const o = st.offen!; const es = leiter.lies(h.folder);
+  const o = st.offen!; const es = alleEintraege(h.folders);
   const nach = es.filter((e) => String(e.at) >= o.at); const vor = es.filter((e) => String(e.at) < o.at).slice(-12);
   const qn = quote(nach); const qv = vor.length ? quote(vor) : o.quoteVorher;
   // Ohne Messdaten wird nichts behauptet: die Änderung bleibt stehen, die Bewertung wartet auf den nächsten Lauf.
   if (nach.length < 2) { st.seitAenderung = st.zaehler - 1; return; }
   const schlechter = qv > 0 && qn < qv - 0.15;
   if (schlechter) {
-    const r = stellen(h.folder, o.schluessel, o.alt, 'Rücknahme durch den Hüter, Erfolg von ' + qv + ' auf ' + qn + ' gefallen');
-    zeile(h.folder, { at: new Date().toISOString(), art: 'zurueckgenommen', schluessel: o.schluessel, alt: o.neu, neu: o.alt, grund: r.text, quoteVorher: qv, quoteNachher: qn, versuche: nach.length });
+    const r = stellen(o.schluessel, o.alt, 'Rücknahme durch den Hüter, Erfolg von ' + qv + ' auf ' + qn + ' gefallen');
+    zeile({ at: new Date().toISOString(), art: 'zurueckgenommen', schluessel: o.schluessel, alt: o.neu, neu: o.alt, grund: r.text, quoteVorher: qv, quoteNachher: qn, versuche: nach.length });
     h.post('↩ Hüter: ' + (REGLER.find((x) => x.schluessel === o.schluessel)?.name || o.schluessel) + ' wieder auf ' + o.alt + ' zurückgenommen. Die Erfolgsquote fiel von ' + Math.round(qv * 100) + ' auf ' + Math.round(qn * 100) + ' Prozent (' + nach.length + ' Versuche nach der Änderung).');
   } else {
-    zeile(h.folder, { at: new Date().toISOString(), art: 'behalten', schluessel: o.schluessel, alt: o.alt, neu: o.neu, grund: 'Erfolg hielt oder stieg', quoteVorher: qv, quoteNachher: qn, versuche: nach.length });
+    zeile({ at: new Date().toISOString(), art: 'behalten', schluessel: o.schluessel, alt: o.alt, neu: o.neu, grund: 'Erfolg hielt oder stieg', quoteVorher: qv, quoteNachher: qn, versuche: nach.length });
     h.post('✓ Hüter: ' + (REGLER.find((x) => x.schluessel === o.schluessel)?.name || o.schluessel) + ' bleibt auf ' + o.neu + '. Erfolgsquote ' + Math.round(qv * 100) + ' → ' + Math.round(qn * 100) + ' Prozent (' + nach.length + ' Versuche).');
   }
   st.offen = null; st.seitAenderung = st.zaehler;
@@ -173,7 +211,7 @@ async function bewerten(h: Haken, st: Stand) {
 // Wirkung einer Rezeptänderung: gleiche Regel wie bei den Zahlen. Fällt die Quote der Rolle um mehr als 15 Punkte,
 // springt die Datei auf die vorige Fassung zurück (als neue Fassung, der Weg bleibt lesbar). Sonst bleibt sie stehen.
 async function bewerteRezept(h: Haken, st: Stand) {
-  const o = st.offenRezept!; const es = leiter.lies(h.folder);
+  const o = st.offenRezept!; const es = alleEintraege(h.folders);
   const m = o.rolle;
   const nach = es.filter((e) => String(e.rolle || '').replace(/^rolle-/, '') === m && String(e.at) >= o.at);
   const vor = es.filter((e) => String(e.rolle || '').replace(/^rolle-/, '') === m && String(e.at) < o.at).slice(-12);
@@ -184,13 +222,13 @@ async function bewerteRezept(h: Haken, st: Stand) {
   if (schlechter) {
     const r = werkstatt.zurueck(o.key, o.von, 'Rücknahme durch den Hüter, Erfolg von ' + prozent(qv) + ' auf ' + prozent(qn) + ' Prozent gefallen');
     werkstatt.beurteilen(o.key, o.nach, { vorher: prozent(qv), nachher: prozent(qn), versuche: nach.length, urteil: 'verschlechtert' });
-    zeile(h.folder, { at: new Date().toISOString(), art: 'zurueckgenommen', rezept: o.key, alt: o.nach, neu: o.von, grund: r.ok ? 'Erfolg der Rolle gefallen' : (r.grund || 'Rücknahme nicht möglich'), quoteVorher: qv, quoteNachher: qn, versuche: nach.length });
+    zeile({ at: new Date().toISOString(), art: 'zurueckgenommen', rezept: o.key, alt: o.nach, neu: o.von, grund: r.ok ? 'Erfolg der Rolle gefallen' : (r.grund || 'Rücknahme nicht möglich'), quoteVorher: qv, quoteNachher: qn, versuche: nach.length });
     h.post('↩ Hüter: Rezept ' + o.key + ' wieder auf Fassung ' + o.von + ' zurückgenommen. Die Erfolgsquote der Rolle fiel von '
       + prozent(qv) + ' auf ' + prozent(qn) + ' Prozent (' + nach.length + ' Versuche seit der Änderung).');
   } else {
     const besser = qn > qv + 0.05;
     werkstatt.beurteilen(o.key, o.nach, { vorher: prozent(qv), nachher: prozent(qn), versuche: nach.length, urteil: besser ? 'verbessert' : 'gehalten' });
-    zeile(h.folder, { at: new Date().toISOString(), art: 'behalten', rezept: o.key, alt: o.von, neu: o.nach, grund: besser ? 'Erfolg der Rolle gestiegen' : 'Erfolg der Rolle hielt', quoteVorher: qv, quoteNachher: qn, versuche: nach.length });
+    zeile({ at: new Date().toISOString(), art: 'behalten', rezept: o.key, alt: o.von, neu: o.nach, grund: besser ? 'Erfolg der Rolle gestiegen' : 'Erfolg der Rolle hielt', quoteVorher: qv, quoteNachher: qn, versuche: nach.length });
     h.post('✓ Hüter: Rezept ' + o.key + ' bleibt in Fassung ' + o.nach + '. Erfolgsquote der Rolle '
       + prozent(qv) + ' → ' + prozent(qn) + ' Prozent (' + nach.length + ' Versuche).');
   }
@@ -200,14 +238,15 @@ async function bewerteRezept(h: Haken, st: Stand) {
 // Eine Rezeptänderung, die der Prüfstand gemessen hat (nicht der Hüter aus Vermutungen): sie wird wie eine eigene
 // Änderung behandelt und nach drei echten Läufen nachgemessen. Fällt die Quote der Rolle, nimmt der Hüter sie zurück.
 // Damit steht hinter jeder übernommenen Fassung ein gemessenes Ergebnis und eine laufende Kontrolle.
-export function merkeRezept(folder: string, o: { key: string; von: number; nach: number; rolle: string; grund: string }) {
+export function merkeFassung(o: { folders: string[]; key: string; von: number; nach: number; rolle: string; grund: string }) {
   try {
-    const st = stand(folder); const es = leiter.lies(folder);
-    const qv = quote(es.slice(-12));
-    st.offenRezept = { key: o.key, von: o.von, nach: o.nach, rolle: o.rolle, at: new Date().toISOString(), quoteVorher: qv, versucheVorher: Math.min(12, es.length) };
+    const rollen = alleEintraege(o.folders).filter((e) => String(e.rolle || '').replace(/^rolle-/, '') === o.rolle);
+    const qv = quote(rollen.slice(-12));
+    const st = stand();
+    st.offenRezept = { key: o.key, von: o.von, nach: o.nach, rolle: o.rolle, at: new Date().toISOString(), quoteVorher: qv, versucheVorher: Math.min(12, rollen.length) };
     st.seitAenderung = st.zaehler;
-    schreib(folder, standDatei(folder), JSON.stringify(st, null, 2) + '\n');
-    zeile(folder, { at: new Date().toISOString(), art: 'vorschlag', rezept: o.key, alt: o.von, neu: o.nach, grund: o.grund, quoteVorher: qv, versuche: es.length });
+    schreib(standDatei(), JSON.stringify(st, null, 2) + '\n');
+    zeile({ at: new Date().toISOString(), art: 'vorschlag', rezept: o.key, alt: o.von, neu: o.nach, grund: o.grund, quoteVorher: qv, versuche: rollen.length });
   } catch { /* Hüter ist Beiwerk, nie ein Grund zum Anhalten */ }
 }
 
@@ -229,12 +268,19 @@ function schwaechstesRezept(es: leiter.Eintrag[]) {
   return { key: r.key, text: r.text, anweisung: r.anweisung!, modell: model, rolle: schlecht.rolle, quote: schlecht.quote, versuche: schlecht.versuche };
 }
 
+// Zu welcher Rolle gehört eine Rezeptdatei? Steht im Kopf der Datei (goose_model).
+export function rolleVon(key: string): string {
+  const t = werkstatt.lies(key) || '';
+  const m = (/^\s*goose_model:\s*["']?([\w.\-\/]+)/m.exec(t) || [])[1] || '';
+  return m.replace(/^rolle-/, '');
+}
+
 async function vorschlagen(h: Haken, st: Stand) {
-  const l = lage(h.folder); const reg = werte(h.folder); const es = leiter.lies(h.folder);
-  const letzte = erfahrung.eintraege(h.folder).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 8);
-  const bisher = (() => { try { return fs.readFileSync(evoDatei(h.folder), 'utf8').split(/\r?\n/).filter(Boolean).slice(-6).join('\n'); } catch { return ''; } })();
+  const l = lage(h.folders); const reg = werte(); const es = alleEintraege(h.folders);
+  const letzte = erfahrung.eintraege(h.folders[0] || '').sort((a, b) => b.at.localeCompare(a.at)).slice(0, 8);
+  const bisher = (() => { try { return fs.readFileSync(evoDatei(), 'utf8').split(/\r?\n/).filter(Boolean).slice(-6).join('\n'); } catch { return ''; } })();
   // Zweite Stellschraube: die Anweisungen eines Rezepts. Sie ist nur im Spiel, wenn die Werkstatt angelegt ist, der
-  // Schalter im Reiter Rezepte an ist und in den letzten Änderungen kein Rezept war. Sonst dreht der Hüter nur noch
+  // Schalter in der Werkstatt an ist und in den letzten Änderungen kein Rezept war. Sonst dreht der Hüter nur noch
   // an Texten, und niemand kann mehr sagen, was gewirkt hat.
   const rezeptErlaubt = werkstatt.angelegt() && werkstatt.hueterRezepte() && !/\"rezept\"/.test(bisher);
   const rz = rezeptErlaubt ? schwaechstesRezept(es) : null;
@@ -271,18 +317,18 @@ async function vorschlagen(h: Haken, st: Stand) {
   if (a && typeof a === 'object' && a.schluessel) {
     const r = REGLER.find((x) => x.schluessel === String(a.schluessel));
     if (r) {
-      const alt = wert(h.folder, r.schluessel);
-      const res = stellen(h.folder, r.schluessel, Number(a.wert), String(a.warum || hypothese || beobachtung).slice(0, 300));
+      const alt = wert(r.schluessel);
+      const res = stellen(r.schluessel, Number(a.wert), String(a.warum || hypothese || beobachtung).slice(0, 300));
       if (res.ok && res.alt != null && res.neu != null) {
         const vor = es.slice(-12); const qv = quote(vor);
         st.offen = { schluessel: r.schluessel, alt: res.alt, neu: res.neu, at: new Date().toISOString(), quoteVorher: qv, versucheVorher: vor.length };
         st.seitAenderung = st.zaehler;
-        zeile(h.folder, { at: new Date().toISOString(), art: 'vorschlag', schluessel: r.schluessel, alt: res.alt, neu: res.neu, grund: res.text, quoteVorher: qv, versuche: vor.length });
+        zeile({ at: new Date().toISOString(), art: 'vorschlag', schluessel: r.schluessel, alt: res.alt, neu: res.neu, grund: res.text, quoteVorher: qv, versuche: vor.length });
         h.post('🔧 Hüter hat nachgesehen und eine Stellschraube gedreht: ' + res.text + '\nBeobachtung: ' + (beobachtung || '—') + '\nErwartung: ' + (hypothese || '—')
           + '\nNach drei weiteren Läufen wird gemessen, ob es besser wurde; wird es schlechter, nimmt der Hüter die Änderung selbst zurück.');
         return;
       }
-      zeile(h.folder, { at: new Date().toISOString(), art: 'verworfen', schluessel: r.schluessel, grund: res.text });
+      zeile({ at: new Date().toISOString(), art: 'verworfen', schluessel: r.schluessel, grund: res.text });
     }
   }
   // Rezeptanweisung: nur der Block instructions wird ersetzt, die Struktur der Datei bleibt. Die Prüfung in
@@ -301,22 +347,22 @@ async function vorschlagen(h: Haken, st: Stand) {
         const vor = es.filter((e) => String(e.rolle || '').replace(/^rolle-/, '') === rz.rolle).slice(-12); const qv = quote(vor);
         st.offenRezept = { key: rz.key, von: res.von, nach: res.nach, rolle: rz.rolle, at: new Date().toISOString(), quoteVorher: qv, versucheVorher: vor.length };
         st.seitAenderung = st.zaehler;
-        zeile(h.folder, { at: new Date().toISOString(), art: 'vorschlag', rezept: rz.key, alt: res.von, neu: res.nach, grund: 'Anweisung geändert: ' + (beobachtung || '').slice(0, 200), quoteVorher: qv, versuche: vor.length });
+        zeile({ at: new Date().toISOString(), art: 'vorschlag', rezept: rz.key, alt: res.von, neu: res.nach, grund: 'Anweisung geändert: ' + (beobachtung || '').slice(0, 200), quoteVorher: qv, versuche: vor.length });
         h.post('🔧 Hüter hat nachgesehen und die Anweisung von ' + rz.key + ' geändert (Fassung ' + res.von + ' → ' + res.nach + ', '
           + res.delta!.plus + ' Zeilen dazu, ' + res.delta!.minus + ' weg).\nBeobachtung: ' + (beobachtung || '—') + '\nErwartung: ' + (hypothese || '—')
           + '\nNach drei weiteren Läufen wird die Erfolgsquote der Rolle verglichen; wird es schlechter, springt die Datei zurück.');
         return;
       }
-      zeile(h.folder, { at: new Date().toISOString(), art: 'verworfen', rezept: rz.key, grund: res.grund || 'Änderung nicht übernommen' });
+      zeile({ at: new Date().toISOString(), art: 'verworfen', rezept: rz.key, grund: res.grund || 'Änderung nicht übernommen' });
     }
   }
   const v = String(j.vorschlag || '').trim();
   if (v) {
     try {
-      fs.mkdirSync(ordner(h.folder), { recursive: true });
-      fs.appendFileSync(vorschlagDatei(h.folder), '\n## ' + new Date().toISOString().slice(0, 16).replace('T', ' ') + '\n' + (beobachtung ? 'Beobachtung: ' + beobachtung + '\n' : '') + (hypothese ? 'Hypothese: ' + hypothese + '\n' : '') + 'Vorschlag: ' + v.slice(0, 1200) + '\n', 'utf8');
+      fs.mkdirSync(ordner(), { recursive: true });
+      fs.appendFileSync(vorschlagDatei(), '\n## ' + new Date().toISOString().slice(0, 16).replace('T', ' ') + '\n' + (beobachtung ? 'Beobachtung: ' + beobachtung + '\n' : '') + (hypothese ? 'Hypothese: ' + hypothese + '\n' : '') + 'Vorschlag: ' + v.slice(0, 1200) + '\n', 'utf8');
     } catch { /* */ }
-    zeile(h.folder, { at: new Date().toISOString(), art: 'vorschlag', grund: v.slice(0, 300) });
-    h.post('📝 Hüter: keine Stellschraube passt, deshalb ein Vorschlag für dich (steht in plan/hueter/vorschlaege.md):\n' + v.slice(0, 600));
+    zeile({ at: new Date().toISOString(), art: 'vorschlag', grund: v.slice(0, 300) });
+    h.post('📝 Hüter: keine Stellschraube passt, deshalb ein Vorschlag für dich (steht in data/werkstatt/hueter/vorschlaege.md):\n' + v.slice(0, 600));
   }
 }

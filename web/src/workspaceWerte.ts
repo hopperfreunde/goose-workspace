@@ -114,7 +114,7 @@ export function werteVon(v: any) {
         api(url, { method: 'PATCH', body: body(text) }).then(() => { if (r.title && r.title !== text) pushUndo('Umbenennen in „' + text + '“', () => api(url, { method: 'PATCH', body: body(r.title) })); }).catch((e) => v.notify(e.message));
       }
     }),
-    pageBody: React.createElement(Pages, { tab: s.tab, recipes: d.recipes, projects: projects.map((x) => ({ id: x.id, name: x.name })), projectId: pr ? pr.id : null, chatId: cur ? cur.id : null, chatReady: !!(cur && cur.session_id), notify: (t) => v.notify(t), pick: (x, st) => v.pick(x, st), gooseVersion: d.goose && d.goose.version ? 'Version ' + d.goose.version : '', stub: s.settingsStub, stubZ: s.settingsZ, onStubDone: () => v.setState({ settingsStub: '' }) }),
+    pageBody: React.createElement(Pages, { tab: s.tab, recipes: d.recipes, projects: projects.map((x) => ({ id: x.id, name: x.name })), projectId: pr ? pr.id : null, chatId: cur ? cur.id : null, chatReady: !!(cur && cur.session_id), notify: (t) => v.notify(t), pick: (x, st) => v.pick(x, st), gooseVersion: d.goose && d.goose.version ? 'Version ' + d.goose.version : '', stub: s.settingsStub, stubZ: s.settingsZ, onStubDone: () => v.setState({ settingsStub: '' }), onNav: (t: string) => v.setState({ tab: t }) }),
     // Eingabe
     stWork: st === 'run', stWait: st === 'approval', stErr: st === 'error', stDone: st === 'done', stIdle: st === 'idle',
     runFor: curLive.promptStart ? mmss(d.now - curLive.promptStart) : '0:00',

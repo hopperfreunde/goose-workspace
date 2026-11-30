@@ -19,18 +19,19 @@ const ART: Record<string, { t: string; c: string }> = {
 const wann = (iso: string) => { const d = new Date(iso); return isNaN(d.getTime()) ? '' : d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) + ' ' + d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }); };
 const name = (d: Daten, s?: string) => d.werte.find((w) => w.schluessel === s)?.name || s || '';
 
-export function HueterKarte({ projectId, titel, onWerkstatt }: { projectId: string; titel?: string; onWerkstatt?: () => void }) {
+export function HueterKarte({ titel, onWerkstatt }: { titel?: string; onWerkstatt?: () => void }) {
   const [d, setD] = useState<Daten | null>(null);
   const [offen, setOffen] = useState(false);
-  const url = '/api/projects/' + projectId + '/plan/hueter';
+  // Der Hüter arbeitet für alle Projekte an einem Rezeptsatz; sein Stand liegt einmal unter data/werkstatt/hueter.
+  const url = '/api/werkstatt/hueter';
   useEffect(() => {
     let on = true;
     const load = () => api<Daten>(url).then((r) => { if (on) setD(r); }).catch(() => {});
     load(); const t = setInterval(load, 60000);
     return () => { on = false; clearInterval(t); };
   }, [url]);
-  // Bei den Rezepten steht der Hüter für jedes Projekt, auch solange er noch nichts gedreht hat: sonst wäre die
-  // Anzeige unsichtbar und es sähe aus, als gäbe es ihn nicht. Seine Stellschrauben klappen auf Wunsch auf.
+  // Auch solange er noch nichts gedreht hat, steht der Hüter da: sonst wäre die Anzeige unsichtbar und es sähe aus,
+  // als gäbe es ihn nicht. Seine Stellschrauben klappen auf Wunsch auf.
   if (!d) return null;
   const o = d.stand.offen; const rz = d.stand.offenRezept;
   const griffe = d.verlauf.filter((z) => z.art !== 'verworfen');

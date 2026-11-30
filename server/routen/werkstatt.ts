@@ -3,6 +3,7 @@
 // Wichtig für die Anzeige: jede Fassung bekommt ihre Zeilenbilanz gegenüber der vorigen, damit man sieht, was sich
 // geändert hat. Der Hüter trägt nach der Messung Quote und Urteil nach; bis dahin steht die Fassung offen.
 import * as werkstatt from '../werkstatt.ts';
+import * as hueterRoute from './hueter.ts';
 import type { Haupt } from '../main.ts';
 import http from 'node:http';
 import { WEITER } from './weiter.ts';
@@ -33,6 +34,14 @@ export async function routenWerkstatt(haupt: Haupt, req: http.IncomingMessage, r
       dateien: werkstatt.dateien().map((d) => ({ key: d.key, name: d.name, groesse: d.groesse, fassungen: d.fassungen })),
       verlauf: werkstatt.verlauf(40).reverse(),
     });
+  }
+
+  // Der Hüter arbeitet für alle Projekte an einem Rezeptsatz; sein Stand liegt einmal unter data/werkstatt/hueter.
+  // Gelesen wird über alle Projektordner zusammen, damit «Erfolg» nicht von einem zufälligen Projekt abhängt.
+  if (was === 'hueter' && m === 'GET') {
+    const folders = haupt.db.projects().map((p) => p.folder);
+    hueterRoute.oeffnen(folders);
+    return haupt.json(res, 200, hueterRoute.uebersicht(folders));
   }
 
   // Eine Datei: Inhalt, Fassungen und Wirkung.

@@ -11,6 +11,7 @@ import * as aufgabe from './aufgabe.ts';
 import * as ablage from './ablage.ts';
 import { daten } from './pfade.ts';
 import { spiele, type Ergebnis, type Variante } from './lauf.ts';
+import * as hueter from '../hueter.ts';
 import { runs } from '../laeufer/zustand.ts';
 import type { Haupt } from '../main.ts';
 
@@ -19,7 +20,10 @@ const laeufeDatei = () => path.join(daten(), 'laeufe.jsonl');
 const belegeDatei = () => path.join(daten(), 'belege.jsonl');
 
 export type Beleg = { at: string; variante: string; ok: boolean; beleg?: string; fehler?: string };
-export type Stand = { an: boolean; laeuft: boolean; seit?: string; schritt?: string; letzterLauf?: string; key?: string; ergebnisse: Ergebnis[]; gewaehlt?: string; hinweis?: string; belege: Beleg[] };
+// Ein Entwurf des Hüters: eine eigene Bauvariante aus mehreren Rezeptdateien, mit Ursache und Erwartung. Er wird
+// festgehalten, damit man auch die Verlierer sieht; erst ein bestandener Prüflauf macht daraus eine Fassung.
+export type Entwurf = { at: string; name: string; grund: string; dateien: string[] };
+export type Stand = { an: boolean; laeuft: boolean; seit?: string; schritt?: string; letzterLauf?: string; key?: string; ergebnisse: Ergebnis[]; gewaehlt?: string; hinweis?: string; belege: Beleg[]; entwuerfe?: Entwurf[] };
 const leer = (): Stand => ({ an: true, laeuft: false, ergebnisse: [], belege: [] });
 let laeuftJetzt = false;
 
@@ -68,40 +72,73 @@ export function zielRezept(h: Haupt): string {
   } catch { return 'subrecipes/umsetzer'; }
 }
 
-// Der Hüter denkt sich Kandidaten aus: höchstens zwei Fassungen der Anweisungen, jede mit einer Ursache aus einem
-// konkreten Beleg. Alles, was die Werkstattprüfung nicht durchlässt, fällt still weg; ein Rezept ohne Ausgangsstand
-// wird nicht angefasst.
-async function kandidaten(h: Haupt, key: string, text: string, bisher: Beleg[]): Promise<{ name: string; anweisung: string; neu: string }[]> {
+// Der Hüter entwirft seine Bauvarianten selbst. Er bekommt die jetzigen Rezepte mit ihren Anweisungen und die
+// konkreten Fehlschläge der letzten Prüfläufe und darf bis zu zwei Varianten bauen, jede aus ein bis drei
+// Rezeptdateien (etwa eine fehlende Prüfregel beim Prüfer und ein fehlender Schritt beim Umsetzer). Damit kommen neue
+// Ansätze nicht mehr nur vom Menschen. Jede Variante braucht eine Ursache aus einem Beleg; was die Werkstattprüfung
+// nicht durchlässt, fällt still weg, und ein Rezept ohne Ausgangsstand wird nicht angefasst.
+async function kandidaten(h: Haupt, key: string, text: string, bisher: Beleg[]): Promise<{ entwurf: Entwurf; dateien: Record<string, string> }[]> {
   const alt = werkstatt.anweisung(text); if (!alt || alt.length < 160) return [];
   const cx = await h.plannerContext();
   const rollen = cx.roles.map((r) => r.name);
   const rolle = ['rolle-hueter', 'rolle-pruefer', 'rolle-planer'].find((n) => rollen.includes(n)) || rollen[0];
   if (!rolle) return [];
-  const system = 'Du bist der Hüter einer Agentenarchitektur (Planer, Umsetzer, Prüfer) und schreibst für einen Prüfstand '
-    + 'Verbesserungen von Rezeptanweisungen. Du bekommst die jetzige Anweisung, die konkreten Fehlschläge der letzten '
-    + 'Prüfläufe und die Aufgabe, an der gemessen wird. Aufgabe: schlage höchstens zwei Fassungen der Anweisung vor, die '
-    + 'genau diese Fehlschläge verhindern. Ändere nur, was mit den Belegen zu tun hat; keine neuen Werkzeuge, keine '
-    + 'Aufweichung der Regeln, keine längeren Texte als nötig. Der Satz zu Commit und Push muss stehen bleiben, wenn er '
-    + 'im Ausgangstext steht. Antworte ausschließlich mit JSON: {"varianten":[{"name":"kurz","anweisung":"vollständiger Text"}]}. '
+  // Bausteine: alle Rezepte mit Anweisungsblock, je Datei die Rolle und ein Auszug. Mehr passt nicht in eine Anfrage,
+  // und der Hüter soll aus dem lesen, was wirklich existiert.
+  const bausteine = werkstatt.dateien().filter((d) => !!werkstatt.anweisung(d.text))
+    .map((d) => ({ key: d.key, rolle: hueter.rolleVon(d.key), text: d.text, anweisung: werkstatt.anweisung(d.text) || '' }))
+    .filter((x) => x.anweisung.length >= 120);
+  const system = 'Du bist der Hüter einer Agentenarchitektur (Planer, Umsetzer, Prüfer) und baust für einen Prüfstand '
+    + 'eigene Bauvarianten der Rezepte. Du bekommst die jetzigen Rezepte mit ihren Anweisungen, die konkreten '
+    + 'Fehlschläge der letzten Prüfläufe und die Aufgabe, an der gemessen wird. Aufgabe: entwirf höchstens zwei '
+    + 'Varianten, die genau diese Fehlschläge verhindern. Eine Variante darf ein bis drei Rezeptdateien zugleich '
+    + 'ändern, wenn die Änderungen zusammenwirken (zum Beispiel eine Prüfregel beim Prüfer und der dazu passende '
+    + 'Schritt beim Umsetzer). Ändere nur, was mit den Belegen zu tun hat; keine neuen Werkzeuge, keine Aufweichung '
+    + 'der Regeln, keine längeren Texte als nötig. Der Satz zu Commit und Push muss stehen bleiben, wenn er im '
+    + 'Ausgangstext steht. Gib zu jeder Variante in einem Satz die Ursache an. '
+    + 'Antworte ausschließlich mit JSON: {"varianten":[{"name":"kurz","hypothese":"Ursache in einem Satz",'
+    + '"dateien":[{"key":"subrecipes/umsetzer","anweisung":"vollständiger neuer Anweisungstext"}]}]}. '
     + 'Ohne überzeugende Ursache antworte mit {"varianten":[]}.';
   const user = 'Aufgabe des Prüfstands:\n' + aufgabe.AUFGABE.slice(0, 1200)
     + '\n\nSo läuft der Lauf: Der Planer zerlegt die Aufgabe, der Umsetzer setzt Pakete um, der Prüfer urteilt, danach wird zusammengeführt. '
     + 'Geprüft wird am Ende mit node pruefen.mjs; nur dieses Ergebnis zählt.\n\n'
     + 'Fehlschläge der letzten Läufe:\n' + (bisher.length ? bisher.map((b) => '- [' + b.variante + '] ' + (b.beleg || b.fehler || 'ohne Angabe')).join('\n') : 'noch keine')
-    + '\n\nJetzige Anweisung von ' + key + ':\n---\n' + alt.slice(0, 6000) + '\n---';
+    + '\n\nJetzige Rezepte (Schlüssel · Rolle):\n' + bausteine.map((x) => '- ' + x.key + ' · ' + (x.rolle || 'ohne Rolle')).join('\n')
+    + '\n\nAnweisungen:\n' + bausteine.map((x) => '### ' + x.key + '\n' + x.anweisung.slice(0, 1800)).join('\n\n');
   let roh = '';
   try { roh = await h.plannerChat(cx.key, rolle, [{ role: 'system', content: system }, { role: 'user', content: user }]); } catch { return []; }
   const j = (() => { const t = String(roh || '').replace(/```(?:json)?/gi, ''); const a = t.indexOf('{'); const b = t.lastIndexOf('}'); if (a < 0 || b <= a) return null; try { return JSON.parse(t.slice(a, b + 1)); } catch { return null; } })();
   const liste = Array.isArray(j?.varianten) ? j.varianten : [];
-  const out: { name: string; anweisung: string; neu: string }[] = [];
+  const out: { entwurf: Entwurf; dateien: Record<string, string> }[] = [];
   for (const v of liste.slice(0, 2)) {
-    const anweisung = String(v?.anweisung || '').replace(/\r\n/g, '\n').trim();
-    if (anweisung.length < 120 || anweisung.length > 8000 || anweisung === alt || anweisung.length > alt.length * 1.6) continue;
-    const neu = werkstatt.setzeAnweisung(text, anweisung);
-    const p = werkstatt.pruefenText(text, neu); if (!p.ok) continue;
-    if (!out.some((x) => x.neu === neu)) out.push({ name: String(v?.name || 'Vorschlag ' + (out.length + 1)).slice(0, 60), anweisung, neu });
+    const name = String(v?.name || 'Entwurf ' + (out.length + 1)).slice(0, 60);
+    const grund = String(v?.hypothese || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+    const rohe = Array.isArray(v?.dateien) ? v.dateien : [];
+    const dateien: Record<string, string> = {};
+    for (const d of rohe.slice(0, 3)) {
+      const k = String(d?.key || '').replace(/\.ya?ml$/i, '');
+      const quelle = bausteine.find((x) => x.key === k);
+      const anweisung = String(d?.anweisung || '').replace(/\r\n/g, '\n').trim();
+      if (!quelle || !anweisung) continue;
+      if (anweisung.length < 120 || anweisung.length > 8000 || anweisung === quelle.anweisung) continue;
+      if (anweisung.length > quelle.anweisung.length * 1.6) continue;
+      const neu = werkstatt.setzeAnweisung(quelle.text, anweisung);
+      if (!werkstatt.pruefenText(quelle.text, neu).ok) continue;
+      dateien[k] = neu;
+    }
+    if (!Object.keys(dateien).length) continue;
+    if (!out.some((x) => JSON.stringify(x.dateien) === JSON.stringify(dateien))) {
+      out.push({ entwurf: { at: new Date().toISOString(), name, grund, dateien: Object.keys(dateien) }, dateien });
+    }
   }
   return out;
+}
+
+// Die zuletzt vom Hüter entworfenen Varianten (mit ihrem vollen Text), damit der Lauf sie spielen kann und die
+// Anzeige zeigt, was er sich ausgedacht hat – auch die Verlierer.
+let letzteEntwuerfe: { entwurf: Entwurf; dateien: Record<string, string> }[] = [];
+export function entwuerfe(): Entwurf[] {
+  return letzteEntwuerfe.length ? letzteEntwuerfe.map((x) => x.entwurf) : (stand().entwuerfe || []);
 }
 
 // Varianten aus der Ablage: ganze Rezeptsätze, die dort abgelegt wurden. Sie treten immer mit an, auch wenn der
@@ -129,14 +166,14 @@ function ablageVarianten(hoechstens = 3): { varianten: Variante[]; abgelehnt: st
 
 // Einen gewinnenden Rezeptsatz in die Werkstatt übernehmen: Rezepte werden zu Fassungen. Werkzeugdateien und neue
 // Dateien bleiben draußen, weil die Werkstatt nur Rezepte verwaltet und der Prüfstand kein Programm ersetzt.
-function uebernehmeSatz(v: Variante, grund: string): { uebernommen: string[]; abgelehnt: string[]; fassungen: { key: string; nach: number }[] } {
-  const uebernommen: string[] = []; const abgelehnt: string[] = []; const fassungen: { key: string; nach: number }[] = [];
+function uebernehmeSatz(v: Variante, grund: string): { uebernommen: string[]; abgelehnt: string[]; fassungen: { key: string; von?: number; nach: number }[] } {
+  const uebernommen: string[] = []; const abgelehnt: string[] = []; const fassungen: { key: string; von?: number; nach: number }[] = [];
   for (const [rel, text] of Object.entries(v.dateien)) {
     if (!/\.ya?ml$/i.test(rel)) { abgelehnt.push(rel + ' (kein Rezept)'); continue; }
     const key = rel.replace(/\.ya?ml$/i, '');
     if (!werkstatt.lies(key)) { abgelehnt.push(rel + ' (neu)'); continue; }
     const w = werkstatt.schreiben(key, text, { grund, art: 'pruefstand' });
-    if (w.ok) { uebernommen.push(key + ' Fassung ' + w.nach); fassungen.push({ key, nach: Number(w.nach) }); }
+    if (w.ok) { uebernommen.push(key + ' Fassung ' + w.nach); fassungen.push({ key, von: w.von == null ? undefined : Number(w.von), nach: Number(w.nach) }); }
     else if (/unveraendert/i.test(String(w.grund || ''))) continue;
     else abgelehnt.push(key + ': ' + (w.grund || 'nicht übernehmbar'));
   }
@@ -154,11 +191,16 @@ async function durchlauf(h: Haupt, key: string, automatisch: boolean) {
     if (text == null) { setze({ laeuft: false, letzterLauf: new Date().toISOString(), hinweis: 'Die Rezeptdatei ' + key + ' gibt es nicht' }); return; }
     const quelle = werkstatt.rezeptordnerVon();
     const bisher = belege(8);
-    setze({ laeuft: true, seit: new Date().toISOString(), schritt: 'Der Hüter überlegt Varianten', key, hinweis: '' });
+    setze({ laeuft: true, seit: new Date().toISOString(), schritt: 'Der Hüter überlegt Varianten', key, hinweis: '', entwuerfe: stand().entwuerfe || [] });
     const kand = automatisch || s0.an ? await kandidaten(h, key, text, bisher) : [];
+    letzteEntwuerfe = kand;
     const eigen = ablageVarianten(3);
     const jetzige: Variante = { slug: 'ist', name: 'Jetzige Fassung', herkunft: 'jetzt', key, dateien: {} };
-    const vomHueter: Variante[] = kand.map((k, i) => ({ slug: 'v' + (i + 1), name: k.name, herkunft: 'hueter' as const, key, dateien: { [key + '.yaml']: k.neu } }));
+    // Jede Variante des Hüters ist ein kleiner Rezeptsatz: eine bis drei Dateien, die zusammen wirken sollen.
+    const vomHueter: Variante[] = kand.map((k, i) => ({
+      slug: 'v' + (i + 1), name: k.entwurf.name, herkunft: 'hueter' as const, key,
+      dateien: Object.fromEntries(Object.entries(k.dateien).map(([kk, t]) => [kk + '.yaml', t])),
+    }));
     const varianten: Variante[] = [jetzige, ...vomHueter, ...eigen.varianten];
     const notiz = eigen.abgelehnt.length ? 'Ablage: ' + eigen.abgelehnt.join(' · ') : '';
     const laufId = new Date().toISOString().replace(/[:.]/g, '-');

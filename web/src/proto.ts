@@ -643,6 +643,7 @@ export class Component extends Proto {
     const pageDefs = {
       archive: ['Archiv', ''],
       recipes: ['Rezepte', 'Rezepte verwalten: Liste, Parameter, Import und Export. Der Orchestrator ist das Standardrezept der Projekte.'],
+      werkstatt: ['Werkstatt', 'Die Rezepte, mit denen alle Projekte laufen, als lebende Dateien: Fassungen, Wirkung und Zurückspringen. Dazu der Hüter und der Prüfstand.'],
       mcp: ['Erweiterungen (MCP)', 'MCP Server und Erweiterungen verwalten, auch die Browser Steuerung für den Browser im Seitenbereich.'],
       skills: ['Skills', 'Skills verwalten, die Goose in Chats und Rezepten laden darf.'],
       planner: ['Planer und Vorlagen', 'Die zentrale Vorlage für .goose-agents, die bei neuen Projekten kopiert wird, und weitere Planvorlagen.'],
@@ -652,8 +653,7 @@ export class Component extends Proto {
     const navStyle = (t) => 'display:flex;align-items:center;gap:9px;width:100%;padding:7px 10px;border:0;border-radius:8px;cursor:pointer;text-align:left;font-size:13px;' + (s.tab === t ? 'background:var(--pan2);color:var(--tx);' : 'background:transparent;color:var(--mu);');
     const arRows = (s.seedGone ? [] : [{ name: 'Tolino Dashboard', meta: 'Projekt, archiviert am 12.11.2026', restore: set({ seedGone: true }) }])
       .concat(projDefs0.filter((p) => s.archP[p.id] && !s.goneP[p.id]).map((p) => ({ name: p.name, meta: 'Projekt, archiviert', restore: set({ archP: { ...s.archP, [p.id]: false } }) })));
-    const purge = (key) => set({ purged: { ...s.purged, [key]: true } });
-    const delRows = [];
+    const purge = (key) => set({ purged: { ...s.purged, [key]: true } }); const delRows = [];
     projDefs0.filter((p) => s.goneP[p.id] && !s.purged[p.id]).forEach((p) => {
       const mine = allIds.filter((id) => chatProj[id] === p.id && id !== 'c8' && (id !== 'c9' || s.projDone));
       const fg = !!s.folderGone[p.id];
@@ -848,8 +848,8 @@ export class Component extends Proto {
       pageTitle: pg ? pg[0] : '', pageDesc: pg ? pg[1] : '',
       pageStyle: 'flex:1 1 0;min-height:0;overflow-y:auto;padding:24px;display:flex;flex-direction:column;gap:16px;width:100%;box-sizing:border-box;' + (s.tab === 'settings' ? '' : 'max-width:980px;'),
       backToChat: set({ tab: 'chat' }),
-      goArchive: set({ tab: 'archive' }), goRecipes: set({ tab: 'recipes' }), goMcp: set({ tab: 'mcp' }), goSkills: set({ tab: 'skills' }), goPlanner: set({ tab: 'planner' }), goSettings: set({ tab: 'settings' }),
-      navArchive: navStyle('archive'), navRecipes: navStyle('recipes'), navMcp: navStyle('mcp'), navSkills: navStyle('skills'), navPlanner: navStyle('planner'), navSettings: navStyle('settings'),
+      goArchive: set({ tab: 'archive' }), goRecipes: set({ tab: 'recipes' }), goWerkstatt: set({ tab: 'werkstatt' }), goMcp: set({ tab: 'mcp' }), goSkills: set({ tab: 'skills' }), goPlanner: set({ tab: 'planner' }), goSettings: set({ tab: 'settings' }),
+      navArchive: navStyle('archive'), navRecipes: navStyle('recipes'), navWerkstatt: navStyle('werkstatt'), navMcp: navStyle('mcp'), navSkills: navStyle('skills'), navPlanner: navStyle('planner'), navSettings: navStyle('settings'),
       arTabArch: s.arTab === 'arch', arTabDel: s.arTab === 'del',
       arArchStyle: seg(s.arTab === 'arch'), arDelStyle: seg(s.arTab === 'del'),
       arArchLabel: 'Archiviert (' + arRows.length + ')', arDelLabel: 'Zuletzt gelöscht (' + delRows.length + ')',

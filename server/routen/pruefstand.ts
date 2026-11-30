@@ -20,6 +20,8 @@ export async function routenPruefstand(haupt: Haupt, req: http.IncomingMessage, 
       ziel: pruefstand.zielRezept(haupt),
       dateien: werkstatt.dateien().map((d) => ({ key: d.key, name: d.name })),
       varianten: pruefstand.varianten(),
+      // Was der Hüter selbst entworfen hat, mit Ursache und beteiligten Dateien. Auch die Verlierer bleiben sichtbar.
+      entwuerfe: pruefstand.entwuerfe(),
       ablage: pruefstand.ablagePfad(),
     });
   }

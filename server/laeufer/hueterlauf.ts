@@ -33,7 +33,9 @@ export function nach(pid: string, itemId: string): void {
         try {
           const cx = await haupt.plannerContext();
           const rolle = rolleFuer(cx.roles); if (!rolle) return;
-          await hueter.nachLauf({ folder: p.folder, post: (t) => post(pid, t), rolle, chat: (r, msgs) => haupt.plannerChat(cx.key, r, msgs) });
+          // Der Hüter arbeitet für alle Projekte: er liest die Messungen aller Projektordner, nicht nur den des Laufs.
+          const folders = haupt.db.projects().map((x) => x.folder);
+          await hueter.nachLauf({ folders: folders.length ? folders : [p.folder], post: (t) => post(pid, t), rolle, chat: (r, msgs) => haupt.plannerChat(cx.key, r, msgs) });
         } catch { /* Hüter ist Beiwerk, nie ein Grund zum Anhalten */ }
       })();
     }, 5000);

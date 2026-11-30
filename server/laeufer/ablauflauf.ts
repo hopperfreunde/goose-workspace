@@ -161,7 +161,7 @@ export async function drive(env: Umgebung) {
           if (!sx?.worktree) { post(pid, '⚠ ' + pk + ' ließ sich nicht starten' + (sx?.grund ? ': ' + String(sx.grund).slice(0, 200) : '') + '.'); continue; }
           post(pid, '… ' + pk + ' wird umgesetzt' + (sx.versuch > 1 ? ' (Versuch ' + sx.versuch + ')' : '') + '.');
           const paketX = (haupt.readJsonSafe(path.join(repo, 'plan', 'state.json'))?.pakete || []).find((x: any) => x.id === pk);
-          const uOpts = { vorspann: await kontext.fuerUmsetzer(String(sx.worktree), paketX, auftragLesen()), maxTurns: hueter.wert(repo, 'umsetzer.maxTurns') || 20 }; log('Kontext Umsetzer ' + pk + ': ' + uOpts.vorspann.length + ' Zeichen');
+          const uOpts = { vorspann: await kontext.fuerUmsetzer(String(sx.worktree), paketX, auftragLesen()), maxTurns: hueter.wert('umsetzer.maxTurns') || 20 }; log('Kontext Umsetzer ' + pk + ': ' + uOpts.vorspann.length + ' Zeichen');
           // Eskalationsleiter (S15): Der wievielte Versuch entscheidet die Stufe. Fehlt die Rolle einer Stufe, bleibt es
           // bei der vorigen, damit ein Projekt ohne Zusatzrollen sich verhaelt wie bisher.
           const stufe = leiter.stufeFuer(Number(sx.versuch) || 1, (r) => da.has(r));

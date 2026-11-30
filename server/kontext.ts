@@ -93,10 +93,10 @@ const kopf = (s: string) => s.replace(/\{\{/g, '{ {').replace(/\}\}/g, '} }');
 // Erinnerung an frühere Fehler (plan/erfahrung.*). Sie steht vor allem anderen, damit sie nicht überlesen wird.
 // Die Länge stellt der Hüter ein (Regler «erfahrung.zeichen»).
 function erinnerung(repo: string): string {
-  try { return erfahrung.lesen(repo, hueter.wert(repo, 'erfahrung.zeichen')); } catch { return ''; }
+  try { return erfahrung.lesen(repo, hueter.wert('erfahrung.zeichen')); } catch { return ''; }
 }
 // Die Kontextgröße je Rolle kommt vom Hüter, damit sie ohne Codeänderung nachjustiert werden kann.
-const grenze = (repo: string, schluessel: string, standard: number) => { try { return hueter.wert(repo, schluessel) || standard; } catch { return standard; } };
+const grenze = (repo: string, schluessel: string, standard: number) => { try { return hueter.wert(schluessel) || standard; } catch { return standard; } };
 
 // Steckbrief zur Datenhaltung aus der Wegweiserdatei (AGENTS.md oder README.md). Er verhindert, dass Planer und
 // Umsetzer Speicherorte erfinden: die Kriterien sollen die Ablage treffen, die es wirklich gibt.

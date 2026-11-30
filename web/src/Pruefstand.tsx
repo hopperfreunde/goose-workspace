@@ -8,7 +8,8 @@ type Ergebnis = { variante: string; slug: string; herkunft?: string; ok: boolean
 type Ablage = { slug: string; name: string; beschreibung?: string; dateien: string[]; fehler?: string };
 type Beleg = { at: string; variante: string; ok: boolean; beleg?: string; fehler?: string };
 type Stand = { an: boolean; laeuft: boolean; seit?: string; schritt?: string; letzterLauf?: string; key?: string; ergebnisse: Ergebnis[]; gewaehlt?: string; hinweis?: string; belege: Beleg[] };
-type Daten = { stand: Stand; belege: Beleg[]; leerlauf: { ruhe: boolean; stilleSek: number }; ziel: string; dateien: { key: string; name: string }[]; varianten: Ablage[]; ablage: string };
+type Entwurf = { at: string; name: string; grund: string; dateien: string[] };
+type Daten = { stand: Stand; belege: Beleg[]; leerlauf: { ruhe: boolean; stilleSek: number }; ziel: string; dateien: { key: string; name: string }[]; varianten: Ablage[]; entwuerfe?: Entwurf[]; ablage: string };
 
 const sub = 'font-size:11.5px;color:var(--mu);line-height:1.45;';
 const btn = 'padding:5px 9px;border:1px solid var(--bd);border-radius:7px;background:transparent;color:var(--tx);cursor:pointer;font-size:11.5px;white-space:nowrap;';
@@ -58,7 +59,7 @@ export function Pruefstand({ notify }: { notify: (t: string) => void }) {
     <div style={css('display:flex;flex-direction:column;gap:8px;border:1px solid var(--bd);border-radius:10px;padding:10px')}>
       <div style={css('display:flex;align-items:center;gap:8px;flex-wrap:wrap')}>
         <span style={css('font-size:13px;font-weight:600')}>Prüfstand</span>
-        <span style={css(sub)}>Feste Aufgabe · gemessen wird am Befehl, nicht an der Meinung</span>
+        <span style={css(sub)}>Feste Aufgabe · gemessen wird am Befehl, nicht an der Meinung · der Hüter entwirft eigene Varianten</span>
         <span style={css('flex:1 1 60px')} />
         <button style={css(btn + 'border-color:var(--acc);color:var(--acc)')} disabled={arbeitet || s.laeuft} onClick={starten}>{s.laeuft ? 'läuft …' : 'Jetzt messen'}</button>
       </div>
@@ -99,6 +100,21 @@ export function Pruefstand({ notify }: { notify: (t: string) => void }) {
             <span style={css('white-space:nowrap')}>{r.slug === 'ist' ? 'jetzt' : r.herkunft === 'ablage' ? 'Ablage' : 'Hüter'}</span>
           </div>
         ))}
+      </div>}
+
+      {(d.entwuerfe || []).length > 0 && <div style={css('display:flex;flex-direction:column;gap:3px;border-top:1px solid var(--bd);padding-top:6px')}>
+        <span style={css(sub + 'color:var(--tx)')}>Vom Hüter selbst entworfen: {d.entwuerfe!.length} Varianten</span>
+        {d.entwuerfe!.slice(-4).reverse().map((e, i) => {
+          const r = s.ergebnisse.find((x) => x.variante === e.name);
+          return (
+            <div key={i} style={css('display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:baseline;font-size:11.5px;color:var(--mu)')}>
+              <span style={css('white-space:nowrap;color:' + (r ? (r.ok ? 'var(--ok)' : 'var(--err)') : 'var(--mu)'))}>{r ? (r.ok ? 'bestanden' : 'gescheitert') : 'wartet'}</span>
+              <span style={css('min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap')} title={e.grund}>{e.name} · {e.grund}</span>
+              <span style={css('white-space:nowrap')} title={e.dateien.join(', ')}>{e.dateien.length} Dateien</span>
+            </div>
+          );
+        })}
+        <span style={css(sub)}>Der Hüter liest die Fehlschläge unten und schlägt daraus eigene Rezeptsätze vor; was die Werkstattprüfung nicht durchlässt, fällt still weg.</span>
       </div>}
 
       {d.belege.filter((b) => !b.ok).length > 0 && <div style={css('display:flex;flex-direction:column;gap:2px;border-top:1px solid var(--bd);padding-top:6px')}>

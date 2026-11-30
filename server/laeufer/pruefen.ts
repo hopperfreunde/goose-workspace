@@ -162,9 +162,9 @@ export async function verifyKriterien(p: { folder: string }, c: RunCur, st: any,
   // Gemessen: ein Diff von 48 000 Zeichen sind rund 14 000 Eingabetokens und wird in etwa 30 Sekunden beurteilt.
   // Das Fenster war zu klein (16 000), dadurch sah der Pruefer die halbe Umsetzung nicht und verneinte Kriterien,
   // die im abgeschnittenen Teil belegt waren. Jetzt passt der ganze Diff hinein; nur sehr grosse Auftraege werden gekuerzt.
-  const DIFF_MAX = hueter.wert(p.folder, 'pruefer.diffMax');
+  const DIFF_MAX = hueter.wert('pruefer.diffMax');
   // Erinnerung: die Fehler aus früheren Läufen gehen dem Prüfer voran, sonst wiederholt er sie.
-  const erinnerung = erfahrung.lesen(p.folder, hueter.wert(p.folder, 'erfahrung.zeichen'));
+  const erinnerung = erfahrung.lesen(p.folder, hueter.wert('erfahrung.zeichen'));
   const KNAPP = 'Halte deine Ueberlegung kurz (hoechstens 800 Woerter) und antworte dann sofort mit dem JSON Objekt.';
   const prueferRolle = cx.roles.find((x) => x.name === 'rolle-pruefer') ? 'rolle-pruefer' : '';
   const nachfassen = 'Die letzte Antwort war unbrauchbar: kein Urteil in JSON, sondern ein Werkzeugaufruf oder Fliesstext. Du hast keine Werkzeuge und fuehrst nichts aus. Antworte jetzt ausschliesslich mit dem JSON Objekt in der verlangten Form.';

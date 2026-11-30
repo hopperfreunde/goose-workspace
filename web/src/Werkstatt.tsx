@@ -5,6 +5,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { css } from './css';
 import { api } from './api';
 import { Pruefstand } from './Pruefstand';
+import { HueterKarte } from './HueterKarte';
 
 type Datei = { key: string; name: string; groesse: number; fassungen: number };
 type Delta = { plus: number; minus: number; gleich: number };
@@ -40,7 +41,7 @@ function vergleich(a: string, b: string): { t: ' ' | '+' | '-'; s: string }[] {
   return out;
 }
 
-export function Werkstatt({ titel, notify, onBack }: { titel?: string; notify: (t: string) => void; onBack: () => void }) {
+export function Werkstatt({ notify }: { notify: (t: string) => void }) {
   const [u, setU] = useState<Uebersicht | null>(null);
   const [sel, setSel] = useState('');
   const [d, setD] = useState<Detail | null>(null);
@@ -82,9 +83,7 @@ export function Werkstatt({ titel, notify, onBack }: { titel?: string; notify: (
   return (
     <div style={css('display:flex;flex-direction:column;gap:10px;max-width:1000px')}>
       <div style={css('display:flex;align-items:center;gap:8px;flex-wrap:wrap')}>
-        <button onClick={onBack} style={css(btn)}>← Rezepte</button>
-        <span style={css('font-size:14px;font-weight:600')}>Werkstatt{titel ? ' · ' + titel : ''}</span>
-        <span style={css('flex:1 1 120px')} />
+        <span style={css(sub + 'flex:1 1 200px;min-width:0')}>Ein Rezeptsatz für alle Projekte.</span>
         <span style={css(sub + 'white-space:nowrap;color:' + (u.wirksam.profile && u.wirksam.agenten ? 'var(--ok)' : 'var(--warn)'))}>
           {u.wirksam.profile && u.wirksam.agenten ? 'Läufe lesen diese Dateien' : 'Wird noch nicht von den Läufen benutzt'}
         </span>
@@ -94,6 +93,8 @@ export function Werkstatt({ titel, notify, onBack }: { titel?: string; notify: (
         <input type="checkbox" checked={u.hueter} onChange={(e) => schalter(e.target.checked)} style={css('width:15px;height:15px;accent-color:var(--acc)')} />
         <span style={css('flex:1 1 0;min-width:0')}>Der Hüter darf die Anweisungen dieser Rezepte selbst fortschreiben. Jede Änderung erscheint hier als Fassung und wird nach drei Läufen gemessen; wird die Rolle schlechter, springt die Datei zurück.</span>
       </label>
+
+      <HueterKarte />
 
       <Pruefstand notify={notify} />
 
