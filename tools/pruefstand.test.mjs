@@ -132,7 +132,18 @@ try {
   assert.match(laufQuelle, /for \(const a of aufgabe\.aufgaben\(\)\)/, 'der Messlauf geht alle Aufgaben durch');
   assert.match(laufQuelle, /path\.join\(arbeitsordner, a\.id\)/, 'jede Aufgabe bekommt einen eigenen Arbeitsordner');
   assert.match(laufQuelle, /const ok = teile\.every\(\(r\) => r\.ok\)/, 'bestanden heißt: alle Aufgaben bestanden');
-  assert.match(laufQuelle, /punkte: punkte\(ok, versuche, dauer\)/, 'die Punkte gelten für den ganzen Lauf');
+  assert.match(laufQuelle, /punkte: teile\.reduce\(\(s, r\) => s \+ r\.punkte, 0\)/, 'die Punkte sind die Summe der Aufgaben');
+
+  // K11: Im Sandkasten steht eine eigene Git-Identität. Sonst scheitert der Umsetzer beim eigenen Commit, und ein
+  // Rezept fällt aus einem Grund durch, der nichts mit ihm zu tun hat.
+  assert.match(laufQuelle, /'config', 'user\.name'/, 'der Sandkasten bekommt einen Git-Namen');
+  assert.match(laufQuelle, /'config', 'user\.email'/, 'der Sandkasten bekommt eine Git-Adresse');
+
+  // K12: Ein gewonnener Entwurf wird als ganzer Satz übernommen, nicht nur unter dem gemessenen Rezept gesucht. Der
+  // Hüter ändert oft ein anderes Rezept als das gemessene; nur eine Datei zu nehmen hiesse, den halben Vorschlag zu
+  // nehmen, und der Rest der Messung wäre wertlos.
+  assert.match(standQuelle, /const u = uebernehmeSatz\(v, grund\);/, 'der Gewinner wird satzweise übernommen');
+  assert.doesNotMatch(standQuelle, /werkstatt\.schreiben\(key, v\.dateien\[key \+ '\.yaml'\]/, 'keine Übernahme nur der Zieldatei');
 
   console.log('Prüfstand: alle Fälle bestanden');
 } finally {

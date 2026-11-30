@@ -200,6 +200,8 @@ async function durchlauf(h: Haupt, key: string, automatisch: boolean) {
     setze({ laeuft: true, seit: new Date().toISOString(), schritt: 'Der Hüter überlegt Varianten', key, hinweis: '', entwuerfe: stand().entwuerfe || [] });
     const kand = automatisch || s0.an ? await kandidaten(h, key, text, bisher) : [];
     letzteEntwuerfe = kand;
+    // Die Entwürfe kommen in den Stand: so bleiben sie nach einem Neustart sichtbar, auch die Verlierer.
+    setze({ entwuerfe: kand.map((k) => k.entwurf) });
     const eigen = ablageVarianten(3);
     const jetzige: Variante = { slug: 'ist', name: 'Jetzige Fassung', herkunft: 'jetzt', key, dateien: {} };
     // Jede Variante des Hüters ist ein kleiner Rezeptsatz: eine bis drei Dateien, die zusammen wirken sollen.
@@ -233,20 +235,15 @@ async function durchlauf(h: Haupt, key: string, automatisch: boolean) {
     if (beste && beste.ok && (!ist?.ok || beste.punkte >= ist.punkte + 6)) {
       const v = varianten.find((x) => x.slug === beste.slug)!;
       const grund = 'Prüfstand: «' + v.name + '» besteht die feste Aufgabe' + (ist?.ok ? ' mit ' + (beste.punkte - ist!.punkte) + ' Punkten Vorsprung' : ', die jetzige Fassung nicht');
-      if (v.herkunft === 'ablage') {
-        // Ein Rezeptsatz wird Datei für Datei zur Fassung; Werkzeug und neue Dateien bleiben draußen.
-        const u = uebernehmeSatz(v, grund);
-        for (const f of u.fassungen) werkstatt.beurteilen(f.key, f.nach, { urteil: 'pruefstand' });
-        gewaehlt = u.uebernommen.length
-          ? 'Satz «' + v.name + '» übernommen: ' + u.uebernommen.join(', ') + (u.abgelehnt.length ? ' · nicht übernommen: ' + u.abgelehnt.join(', ') : '')
-          : 'Satz «' + v.name + '» verworfen: ' + (u.abgelehnt.join(', ') || 'keine übernehmbare Änderung');
-      } else {
-        const w = werkstatt.schreiben(key, v.dateien[key + '.yaml'], { grund, art: 'pruefstand' });
-        if (w.ok && w.nach != null) {
-          werkstatt.beurteilen(key, w.nach, { urteil: 'pruefstand' });
-          gewaehlt = 'Fassung ' + w.nach + ' aus «' + v.name + '» übernommen';
-        } else gewaehlt = 'Vorschlag verworfen: ' + (w.grund || 'nicht übernehmbar');
-      }
+      // Ein gewonnener Satz wird Datei für Datei zur Fassung, gleich ob er vom Hüter oder aus der Ablage kommt: der
+      // Hüter ändert oft ein anderes Rezept als das gemessene, und eine Prüfregel ohne den passenden Schritt beim
+      // Umsetzer bleibt wirkungslos. Nur eine Datei zu übernehmen hiesse, den halben Vorschlag zu nehmen.
+      const u = uebernehmeSatz(v, grund);
+      for (const f of u.fassungen) werkstatt.beurteilen(f.key, f.nach, { urteil: 'pruefstand' });
+      const art = v.herkunft === 'ablage' ? 'Satz' : 'Entwurf';
+      gewaehlt = u.uebernommen.length
+        ? art + ' «' + v.name + '» übernommen: ' + u.uebernommen.join(', ') + (u.abgelehnt.length ? ' · nicht übernommen: ' + u.abgelehnt.join(', ') : '')
+        : art + ' «' + v.name + '» verworfen: ' + (u.abgelehnt.join(', ') || 'keine übernehmbare Änderung');
     }
     const s = { ...stand(), laeuft: false, schritt: '', letzterLauf: new Date().toISOString(), ergebnisse, gewaehlt, key, belege: belege(12), hinweis: notiz };
     schreib(standDatei(), s);

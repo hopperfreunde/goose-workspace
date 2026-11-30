@@ -51,7 +51,9 @@ export async function spiele(h: Haupt, v: Variante, arbeitsordner: string, rezep
   const versuche = teile.reduce((s, r) => s + r.versuche, 0);
   const schlecht = teile.find((r) => !r.ok);
   return {
-    variante: v.name, slug: v.slug, herkunft: v.herkunft, ok, punkte: punkte(ok, versuche, dauer), dauer, versuche,
+    // Die Punkte sind die Summe der Aufgaben, nicht eine Neuberechnung über den ganzen Lauf: so bleibt sichtbar, wie
+    // nah eine Fassung an der zweiten Aufgabe war, statt dass jeder Fehlschlag gleich aussieht.
+    variante: v.name, slug: v.slug, herkunft: v.herkunft, ok, punkte: teile.reduce((s, r) => s + r.punkte, 0), dauer, versuche,
     pakete: teile.reduce((s, r) => s + r.pakete, 0),
     fehler: schlecht ? '[' + schlecht.variante + '] ' + (schlecht.fehler || 'nicht bestanden') : undefined,
     beleg: schlecht?.beleg,
@@ -94,7 +96,13 @@ async function spieleAufgabe(h: Haupt, v: Variante, arbeitsordner: string, rezep
 
     fs.mkdirSync(path.join(repo, 'plan', 'lauf'), { recursive: true });
     fs.writeFileSync(path.join(repo, 'plan', 'lauf', 'pruefstand.md'), a.text, 'utf8');
-    await g(['init', '-q'], repo); await g([...KOPF, 'add', '-A'], repo); await g([...KOPF, 'commit', '-q', '-m', 'Ausgangsstand'], repo);
+    await g(['init', '-q'], repo);
+    // Der Umsetzer committet in seinem Arbeitsordner selbst. Ohne Namen und Adresse im Repository scheitert jeder
+    // solche Commit, und das Paket fällt aus einem Grund durch, der mit dem Rezept nichts zu tun hat. Die
+    // Arbeitsordner des Agentensystems erben diese Einstellung, weil sie dasselbe Repository sind.
+    await g(['config', 'user.name', 'Prüfstand'], repo);
+    await g(['config', 'user.email', 'pruefstand@localhost'], repo);
+    await g([...KOPF, 'add', '-A'], repo); await g([...KOPF, 'commit', '-q', '-m', 'Ausgangsstand'], repo);
 
     const A = (args: string[]) => ablauf.exec('python', [ctl, ...args], repo, 15 * 60000);
     const R = async (name: string, params: Record<string, string>, min: number, vorspann?: string) => {
