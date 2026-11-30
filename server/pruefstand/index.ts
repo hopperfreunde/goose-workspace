@@ -10,7 +10,7 @@ import * as leiter from '../leiter.ts';
 import * as aufgabe from './aufgabe.ts';
 import * as ablage from './ablage.ts';
 import { daten } from './pfade.ts';
-import { spiele, type Ergebnis, type Variante } from './lauf.ts';
+import { spiele, mittel, bestanden, type Ergebnis, type Variante } from './lauf.ts';
 import * as hueter from '../hueter.ts';
 import { runs } from '../laeufer/zustand.ts';
 import type { Haupt } from '../main.ts';
@@ -90,7 +90,9 @@ async function kandidaten(h: Haupt, key: string, text: string, bisher: Beleg[]):
     .filter((x) => x.anweisung.length >= 120);
   const system = 'Du bist der Hüter einer Agentenarchitektur (Planer, Umsetzer, Prüfer) und baust für einen Prüfstand '
     + 'eigene Bauvarianten der Rezepte. Du bekommst die jetzigen Rezepte mit ihren Anweisungen, die konkreten '
-    + 'Fehlschläge der letzten Prüfläufe und die Aufgabe, an der gemessen wird. Aufgabe: entwirf höchstens zwei '
+    + 'Fehlschläge der letzten Prüfläufe und die Aufgaben, an denen gemessen wird. Es sind mehrere Aufgaben von '
+    + 'leicht bis sehr schwer; eine Fassung besteht nur, wenn sie alle besteht, und wer eine zusätzliche Aufgabe '
+    + 'besteht, hat echten Fortschritt gemacht. Aufgabe: entwirf höchstens zwei '
     + 'Varianten, die genau diese Fehlschläge verhindern. Eine Variante darf ein bis drei Rezeptdateien zugleich '
     + 'ändern, wenn die Änderungen zusammenwirken (zum Beispiel eine Prüfregel beim Prüfer und der dazu passende '
     + 'Schritt beim Umsetzer). Ändere nur, was mit den Belegen zu tun hat; keine neuen Werkzeuge, keine Aufweichung '
@@ -170,6 +172,21 @@ function ablageVarianten(hoechstens = 3): { varianten: Variante[]; abgelehnt: st
   return { varianten: out, abgelehnt };
 }
 
+// Um wie viele Zeichen eine Variante die betroffenen Rezepte kürzer macht, sonst 0. Das ist der Maßstab für einen
+// Gleichstand: gleich gut, aber deutlich knapper ist ein Zwischenschritt, den die Messung selbst nicht sehen kann.
+// «Deutlich» heißt mindestens ein Zehntel – eine kürzere Formulierung ohne Verlust, nicht bloß ein anderes Wort.
+function kuerzer(v: Variante): number {
+  let alt = 0, neu = 0;
+  for (const [rel, text] of Object.entries(v.dateien || {})) {
+    const key = rel.replace(/\.ya?ml$/i, '');
+    const a = werkstatt.lies(key);
+    if (a == null) return 0; // neue Datei: nicht vergleichbar
+    alt += a.length; neu += text.length;
+  }
+  if (!alt || neu > alt * 0.9) return 0;
+  return alt - neu;
+}
+
 // Einen gewinnenden Rezeptsatz in die Werkstatt übernehmen: Rezepte werden zu Fassungen. Werkzeugdateien und neue
 // Dateien bleiben draußen, weil die Werkstatt nur Rezepte verwaltet und der Prüfstand kein Programm ersetzt.
 function uebernehmeSatz(v: Variante, grund: string): { uebernommen: string[]; abgelehnt: string[]; fassungen: { key: string; von?: number; nach: number }[] } {
@@ -213,28 +230,72 @@ async function durchlauf(h: Haupt, key: string, automatisch: boolean) {
     const notiz = eigen.abgelehnt.length ? 'Ablage: ' + eigen.abgelehnt.join(' · ') : '';
     const laufId = new Date().toISOString().replace(/[:.]/g, '-');
     const ergebnisse: Ergebnis[] = [];
-    for (const v of varianten) {
-      setze({ schritt: 'Spielt «' + v.name + '» durch die Architektur' });
-      // Der Lauf ist Gast: sobald wieder ein Vorhaben oder Chat arbeitet, macht er beim nächsten Schritt Platz.
-      const r = await spiele(h, v, path.join(daten(), 'laeufe', laufId, v.slug), quelle, () => !arbeitFremd(h, automatisch));
-      if (r.abgebrochen) {
-        const s = { ...stand(), laeuft: false, schritt: '', ergebnisse,
-          gewaehlt: automatisch ? 'Abgebrochen, weil wieder Arbeit da ist' : 'Abgebrochen, weil ein Vorhabenlauf dazwischenkam', key,
-          hinweis: automatisch ? 'Der Prüfstand hat Platz gemacht und misst beim nächsten Leerlauf weiter.' : 'Von Hand gestartete Läufe machen Vorhabenläufen und Einschätzungen Platz, nicht aber einem Chat.' };
-        schreib(standDatei(), s);
-        anhaengen(laeufeDatei(), { at: new Date().toISOString(), key, quelle: meta.basis, automatisch, abgebrochen: true, ergebnisse });
-        return;
-      }
-      ergebnisse.push(r);
+    // Alle Messungen je Fassung, damit eine Nachmessung das Ergebnis mitteln kann statt es zu überschreiben.
+    const messungen = new Map<string, Ergebnis[]>();
+    // Der Lauf ist Gast: sobald wieder ein Vorhaben oder Chat arbeitet, macht er beim nächsten Schritt Platz.
+    const abbruch = () => {
+      const s = { ...stand(), laeuft: false, schritt: '', ergebnisse,
+        gewaehlt: automatisch ? 'Abgebrochen, weil wieder Arbeit da ist' : 'Abgebrochen, weil ein Vorhabenlauf dazwischenkam', key,
+        hinweis: automatisch ? 'Der Prüfstand hat Platz gemacht und misst beim nächsten Leerlauf weiter.' : 'Von Hand gestartete Läufe machen Vorhabenläufen und Einschätzungen Platz, nicht aber einem Chat.' };
+      schreib(standDatei(), s);
+      anhaengen(laeufeDatei(), { at: new Date().toISOString(), key, quelle: meta.basis, automatisch, abgebrochen: true, ergebnisse });
+    };
+    // Eine Messung, die auch als Nachmessung laufen kann. null heißt: unterbrochen, der Lauf endet hier.
+    const messe = async (v: Variante, runde: number): Promise<Ergebnis | null> => {
+      setze({ schritt: 'Spielt «' + v.name + '» durch die Architektur' + (runde > 1 ? ' (Nachmessung ' + runde + ' von 3)' : '') });
+      const ordner = path.join(daten(), 'laeufe', laufId, v.slug + (runde > 1 ? '-w' + runde : ''));
+      const r = await spiele(h, v, ordner, quelle, () => !arbeitFremd(h, automatisch));
+      if (r.abgebrochen) return null;
+      const bisherHier = messungen.get(v.slug) || [];
+      bisherHier.push(r); messungen.set(v.slug, bisherHier);
       anhaengen(belegeDatei(), { at: new Date().toISOString(), variante: v.name, ok: r.ok, beleg: r.beleg, fehler: r.fehler });
+      return r;
+    };
+    for (const v of varianten) {
+      const r = await messe(v, 1);
+      if (!r) { abbruch(); return; }
+      ergebnisse.push(r);
     }
-    // Auswahl: bestanden schlägt nicht bestanden, sonst entscheidet der Vorsprung. Ein Gleichstand lässt alles, wie es ist.
+    // Verdacht: ein Kandidat steht auf der Leiter höher oder liegt messbar vorn. Nur dann wird nachgemessen, denn
+    // eine einzelne Messung schwankt um etwa einen Versuch und damit um sechs Punkte – daraus darf kein Fortschritt
+    // werden. Im Normalfall (kein Verdacht) bleibt ein Lauf so kurz wie bisher.
+    const stellung = (a: Ergebnis, b: Ergebnis) => bestanden(b) - bestanden(a) || b.punkte - a.punkte;
+    const istErst = ergebnisse.find((r) => r.slug === 'ist');
+    const kandidatErst = ergebnisse.filter((r) => r.slug !== 'ist').sort((a, b) => stellung(a, b))[0];
+    const gleichWeit = !!istErst && !!kandidatErst && bestanden(kandidatErst) === bestanden(istErst);
+    const verdacht = !!istErst && !!kandidatErst
+      && (bestanden(kandidatErst) > bestanden(istErst)
+        || (gleichWeit && kandidatErst.ok && istErst.ok && kandidatErst.punkte >= istErst.punkte + 6));
+    if (verdacht) {
+      // Drei Messungen je Fassung, dieselben Bedingungen, und danach der Mittelwert. Ein Glückstreffer fällt so auf.
+      const betroffen = [jetzige, varianten.find((v) => v.slug === kandidatErst.slug)!].filter(Boolean);
+      for (const v of betroffen) {
+        for (const runde of [2, 3]) {
+          const r = await messe(v, runde);
+          if (!r) { abbruch(); return; }
+        }
+        const zusammen = mittel(messungen.get(v.slug) || []);
+        const i = ergebnisse.findIndex((x) => x.slug === v.slug);
+        if (i >= 0) ergebnisse[i] = zusammen;
+      }
+    }
+    // Auswahl: eine zusätzlich bestandene Aufgabe schlägt alles, bei gleicher Zahl entscheidet der Vorsprung. Ein
+    // Gleichstand zählt nur, wenn die Fassung dabei deutlich kürzer wird: kürzere Anweisungen sind der eine
+    // Fortschritt, den diese Messung nicht sehen kann, und ohne solche Zwischenschritte kann sich nichts aufbauen.
     const ist = ergebnisse.find((r) => r.slug === 'ist');
-    const beste = ergebnisse.filter((r) => r.slug !== 'ist').sort((a, b) => b.punkte - a.punkte)[0];
+    const beste = ergebnisse.filter((r) => r.slug !== 'ist').sort((a, b) => stellung(a, b))[0];
     let gewaehlt = 'Jetzige Fassung bleibt';
-    if (beste && beste.ok && (!ist?.ok || beste.punkte >= ist.punkte + 6)) {
+    let grund: string | null = null;
+    if (beste && ist && bestanden(beste) > bestanden(ist)) {
+      grund = 'Prüfstand: «' + beste.variante + '» besteht ' + bestanden(beste) + ' statt ' + bestanden(ist) + ' Aufgaben';
+    } else if (beste && ist && beste.ok && ist.ok && beste.punkte >= ist.punkte + 6) {
+      grund = 'Prüfstand: «' + beste.variante + '» ist gleich weit, aber mit ' + (beste.punkte - ist.punkte) + ' Punkten Vorsprung';
+    } else if (beste && ist && beste.ok && ist.ok && beste.punkte >= ist.punkte) {
+      const ersparnis = kuerzer(varianten.find((x) => x.slug === beste.slug)!);
+      if (ersparnis) grund = 'Prüfstand: «' + beste.variante + '» ist gleich gut und ' + ersparnis + ' Zeichen kürzer';
+    }
+    if (beste && grund) {
       const v = varianten.find((x) => x.slug === beste.slug)!;
-      const grund = 'Prüfstand: «' + v.name + '» besteht die feste Aufgabe' + (ist?.ok ? ' mit ' + (beste.punkte - ist!.punkte) + ' Punkten Vorsprung' : ', die jetzige Fassung nicht');
       // Ein gewonnener Satz wird Datei für Datei zur Fassung, gleich ob er vom Hüter oder aus der Ablage kommt: der
       // Hüter ändert oft ein anderes Rezept als das gemessene, und eine Prüfregel ohne den passenden Schritt beim
       // Umsetzer bleibt wirkungslos. Nur eine Datei zu übernehmen hiesse, den halben Vorschlag zu nehmen.
@@ -284,8 +345,10 @@ function ruhe(h: Haupt): boolean {
 
 // Der Takt läuft wie ein Wächter im Hintergrund: alle zwei Minuten nachsehen, ob gerade wirklich niemand ein Modell
 // beansprucht. Erst wenn es eine Zeitlang still ist, startet ein Prüflauf – so nimmt die Simulation niemandem den
-// Platz weg und nutzt einfach die Pausen. Nach einem Lauf bleibt eine Pause, damit nicht ständig gerechnet wird.
-const ABSTAND_MINUTEN = 45;
+// Platz weg und nutzt einfach die Pausen. Nach einem Lauf bleibt eine kurze Pause, damit nicht lückenlos gerechnet
+// wird; sie ist kürzer als früher, weil ein Lauf jetzt alle vier Aufgaben spielt und in einer Nacht mehr Messungen
+// zusammenkommen sollen – nur so kann sich überhaupt zeigen, ob eine Änderung etwas bringt.
+const ABSTAND_MINUTEN = 15;
 const STILLE_MINUTEN = 3;
 let stillSeit = Date.now();
 

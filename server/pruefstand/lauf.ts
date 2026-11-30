@@ -11,7 +11,7 @@ import type { Haupt } from '../main.ts';
 
 export type Variante = { slug: string; name: string; herkunft: 'jetzt' | 'hueter' | 'ablage'; key?: string; dateien: Record<string, string> };
 export type AufgabeTeil = { id: string; name: string; ok: boolean; punkte: number; dauer: number; versuche: number; pakete: number; fehler?: string; beleg?: string };
-export type Ergebnis = { variante: string; slug: string; herkunft?: string; ok: boolean; punkte: number; dauer: number; versuche: number; pakete: number; fehler?: string; beleg?: string; abgebrochen?: boolean; aufgaben?: AufgabeTeil[] };
+export type Ergebnis = { variante: string; slug: string; herkunft?: string; ok: boolean; punkte: number; dauer: number; versuche: number; pakete: number; fehler?: string; beleg?: string; abgebrochen?: boolean; aufgaben?: AufgabeTeil[]; durchgaenge?: number };
 
 // Pfade in einer Variante sind relativ zum Rezeptsatz. Was aus dem Ordner herausführt oder kein Rezept/Werkzeug ist,
 // bleibt draußen: der Sandkasten soll nur Rezepte vergleichen, nicht das Dateisystem sehen.
@@ -36,8 +36,9 @@ function punkte(ok: boolean, versuche: number, dauer: number) {
   return (ok ? 100 : 0) - Math.min(6, versuche) * 6 - Math.min(20, Math.round(dauer / 60000));
 }
 
-// Ein Messlauf spielt immer alle Aufgaben: erst die leichte, dann die schwere. Bestanden ist nur, wer beide besteht;
+// Ein Messlauf spielt immer alle Aufgaben, von der leichtesten zur schwersten. Bestanden ist nur, wer alle besteht;
 // die Punkte werden summiert, damit ein Vorsprung bei einer Aufgabe nicht einen Fehlschlag bei der anderen verdeckt.
+// Wie viele Aufgaben eine Fassung besteht, ist der eigentliche Fortschritt auf der Leiter – nicht die Summe.
 export async function spiele(h: Haupt, v: Variante, arbeitsordner: string, rezeptquelle: string, weiter?: () => boolean): Promise<Ergebnis> {
   const teile: Ergebnis[] = [];
   for (const a of aufgabe.aufgaben()) {
@@ -58,6 +59,47 @@ export async function spiele(h: Haupt, v: Variante, arbeitsordner: string, rezep
     fehler: schlecht ? '[' + schlecht.variante + '] ' + (schlecht.fehler || 'nicht bestanden') : undefined,
     beleg: schlecht?.beleg,
     aufgaben: teile.map(teil),
+  };
+}
+
+// Wie viele Aufgaben eine Fassung besteht. Das ist die Größe, an der Fortschritt gemessen wird: eine Fassung, die
+// eine zusätzliche Aufgabe besteht, ist besser, auch wenn sie langsamer ist.
+export function bestanden(r: Ergebnis): number { return (r.aufgaben || []).filter((t) => t.ok).length; }
+
+// Mehrere Messungen derselben Fassung zu einem Ergebnis zusammenfassen: Punkte und Zeiten als Mittel, «bestanden»
+// nur, wenn jeder Durchgang bestanden wurde. Ein einzelner Glückstreffer wird damit kein Fortschritt.
+export function mittel(rs: Ergebnis[]): Ergebnis {
+  if (!rs.length) throw new Error('keine Messung');
+  if (rs.length === 1) return rs[0];
+  const n = rs.length;
+  const m = (f: (r: Ergebnis) => number) => Math.round(rs.reduce((s, r) => s + f(r), 0) / n);
+  const teile: AufgabeTeil[] = (rs[0].aufgaben || []).map((t, i) => {
+    const je = rs.map((r) => r.aufgaben?.[i]).filter(Boolean) as AufgabeTeil[];
+    const schlecht = je.find((x) => !x.ok);
+    return {
+      ...t,
+      ok: je.length === n && je.every((x) => x.ok),
+      punkte: m((r) => r.aufgaben?.[i]?.punkte || 0),
+      dauer: m((r) => r.aufgaben?.[i]?.dauer || 0),
+      versuche: m((r) => r.aufgaben?.[i]?.versuche || 0),
+      pakete: je.length ? Math.max(...je.map((x) => x.pakete)) : t.pakete,
+      fehler: je.length === n && je.every((x) => x.ok) ? undefined : (schlecht?.fehler || 'in einem Durchgang nicht bestanden'),
+      beleg: je.length === n && je.every((x) => x.ok) ? undefined : schlecht?.beleg,
+    };
+  });
+  const schlecht = teile.find((t) => !t.ok);
+  return {
+    ...rs[0],
+    ok: rs.every((r) => r.ok),
+    punkte: m((r) => r.punkte),
+    dauer: m((r) => r.dauer),
+    versuche: m((r) => r.versuche),
+    pakete: m((r) => r.pakete),
+    fehler: schlecht ? '[' + schlecht.name + '] ' + (schlecht.fehler || 'nicht bestanden') : undefined,
+    beleg: schlecht?.beleg,
+    abgebrochen: undefined,
+    aufgaben: teile,
+    durchgaenge: n,
   };
 }
 

@@ -5,7 +5,7 @@ import { css } from './css';
 import { api } from './api';
 
 type Teil = { id: string; name: string; ok: boolean; punkte: number; dauer: number; versuche: number; pakete: number; fehler?: string; beleg?: string };
-type Ergebnis = { variante: string; slug: string; herkunft?: string; ok: boolean; punkte: number; dauer: number; versuche: number; pakete: number; fehler?: string; beleg?: string; aufgaben?: Teil[] };
+type Ergebnis = { variante: string; slug: string; herkunft?: string; ok: boolean; punkte: number; dauer: number; versuche: number; pakete: number; fehler?: string; beleg?: string; aufgaben?: Teil[]; durchgaenge?: number };
 type Ablage = { slug: string; name: string; beschreibung?: string; dateien: string[]; fehler?: string };
 type Beleg = { at: string; variante: string; ok: boolean; beleg?: string; fehler?: string };
 type Stand = { an: boolean; laeuft: boolean; seit?: string; schritt?: string; letzterLauf?: string; key?: string; ergebnisse: Ergebnis[]; gewaehlt?: string; hinweis?: string; belege: Beleg[] };
@@ -71,7 +71,7 @@ export function Pruefstand({ notify }: { notify: (t: string) => void }) {
         {' · '}{ruhe}
       </div>
       {(d.aufgaben || []).length > 0 && <div style={css(sub)}>
-        Gemessen wird in jedem Lauf an: {(d.aufgaben || []).map((a) => a.name.split(':')[0] + ' (' + a.kurz + ')').join(' und ')}. Bestanden ist nur, wer beide besteht.
+        Gemessen wird in jedem Lauf an: {(d.aufgaben || []).map((a) => a.name.split(':')[0] + ' (' + a.kurz + ')').join(', ')}. Bestanden ist nur, wer alle besteht; eine zusätzliche Aufgabe zu bestehen ist der eigentliche Fortschritt.
       </div>}
       {s.hinweis && <div style={css(sub + 'color:var(--warn)')}>{s.hinweis}</div>}
       <label style={css('display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--mu)')}>
@@ -102,7 +102,7 @@ export function Pruefstand({ notify }: { notify: (t: string) => void }) {
             <div style={css('display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:8px;align-items:baseline;font-size:11.5px;color:var(--mu)')}>
               <span style={css('color:' + (r.ok ? 'var(--ok)' : 'var(--err)') + ';white-space:nowrap')}>{bester(r)}</span>
               <span style={css('overflow:hidden;text-overflow:ellipsis;white-space:nowrap')} title={r.beleg || r.fehler}>{r.variante}</span>
-              <span style={css('white-space:nowrap;font-variant-numeric:tabular-nums')} title="Punkte: bestanden zählt, wenige Versuche und Tempo helfen">{r.punkte} P · {r.versuche} Versuche · {dauer(r.dauer)}</span>
+              <span style={css('white-space:nowrap;font-variant-numeric:tabular-nums')} title="Punkte: bestanden zählt, wenige Versuche und Tempo helfen">{r.punkte} P · {r.versuche} Versuche · {dauer(r.dauer)}{(r.durchgaenge || 1) > 1 ? ' · Mittel aus ' + r.durchgaenge + ' Messungen' : ''}</span>
               <span style={css('white-space:nowrap')}>{r.slug === 'ist' ? 'jetzt' : r.herkunft === 'ablage' ? 'Ablage' : 'Hüter'}</span>
             </div>
             {(r.aufgaben || []).map((t) => (

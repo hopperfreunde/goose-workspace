@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import * as pruefstand from '../server/pruefstand/index.ts';
 import { ablage, abnehmen, aufgaben } from '../server/pruefstand/aufgabe.ts';
+import { mittel, bestanden } from '../server/pruefstand/lauf.ts';
 import { execFile } from 'node:child_process';
 
 // Rezepte gelten fuer alle Projekte; der Pruefstand ist deshalb global und arbeitet hier in einem eigenen Ordner.
@@ -88,7 +89,7 @@ try {
 
   // K9: Die schwere Aufgabe misst wirklich. Die leere Hülle fällt durch, eine richtige Lösung besteht, und eine
   // naheliegende Lösung, die je Position rundet, fällt genau an der Rundungsfalle durch.
-  assert.deepEqual(aufgaben().map((a) => a.id), ['einfach', 'schwer'], 'beide Aufgaben gehören zum Prüfstand');
+  assert.deepEqual(aufgaben().map((a) => a.id), ['einfach', 'schwer', 'pruefer', 'sehrSchwer'], 'die Leiter hat vier Stufen');
   assert.equal(aufgaben().every((a) => a.pruefen.includes('PRUEFUNG BESTANDEN')), true, 'jede Aufgabe hat eine Prüfdatei');
   const hart = fs.mkdtempSync(path.join(os.tmpdir(), 'pruefstand-schwer-'));
   ablage(hart, 'schwer');
@@ -144,6 +145,104 @@ try {
   // nehmen, und der Rest der Messung wäre wertlos.
   assert.match(standQuelle, /const u = uebernehmeSatz\(v, grund\);/, 'der Gewinner wird satzweise übernommen');
   assert.doesNotMatch(standQuelle, /werkstatt\.schreiben\(key, v\.dateien\[key \+ '\.yaml'\]/, 'keine Übernahme nur der Zieldatei');
+
+  // K13: Die Prüfer-Aufgabe misst Qualität, nicht Durchkommen. Der mitgelieferte Code besteht die mitgelieferten
+  // Tests und fällt trotzdem durch: erst wer die zwei versteckten Fehler findet, besteht. Genau dieses Gefälle
+  // fehlte bisher – die jetzige Fassung ist auf dieser Stufe nicht schon von selbst am Ziel.
+  const pr = fs.mkdtempSync(path.join(os.tmpdir(), 'pruefstand-pruefer-'));
+  ablage(pr, 'pruefer');
+  const sichtbar = await new Promise((ok) => execFile('node', ['--test'], { cwd: pr }, (e, out, err) => ok({ code: e ? 1 : 0, out: String(out || '') + String(err || '') })));
+  assert.equal(sichtbar.code, 0, 'die mitgelieferten Tests sind grün: ' + sichtbar.out.slice(-200));
+  const versteckt = await abnehmen(pr, lauf, 'pruefer');
+  assert.equal(versteckt.ok, false, 'grüne Tests sind kein Beweis: der Fehler wird gefunden');
+  assert.match(versteckt.text, /runden\(-2\.5\)/, 'die negative Rundung wird als Fehler benannt');
+  assert.match(versteckt.text, /Buchung am Stichtag/, 'die Buchung am Stichtag wird als Fehler benannt');
+  const geldFix = "export function runden(cent) {\n  return Math.sign(cent) * Math.round(Math.abs(cent));\n}\n\nexport function prozent(betragCent, satzProzent) {\n  return runden((betragCent * satzProzent) / 100);\n}\n";
+  const kontoFix = "import { runden } from './geld.mjs';\n\nexport function saldoAm(buchungen, stichtag, anfangCent = 0) {\n  let summe = anfangCent;\n  for (const b of buchungen) {\n    if (String(b.tag) < String(stichtag)) summe += b.betragCent;\n  }\n  return summe;\n}\n\nexport function jahresZins(saldoCent, satzProzent) {\n  return runden((saldoCent * satzProzent) / 100);\n}\n";
+  fs.writeFileSync(path.join(pr, 'src', 'geld.mjs'), geldFix, 'utf8');
+  fs.writeFileSync(path.join(pr, 'src', 'konto.mjs'), kontoFix, 'utf8');
+  const gefixt = await abnehmen(pr, lauf, 'pruefer');
+  assert.equal(gefixt.ok, true, 'wer beide Fehler behebt, besteht: ' + gefixt.text.slice(-200));
+  // Nur eine der beiden Stellen zu reparieren reicht nicht – sonst wäre die Aufgabe nicht zwei Fehler schwer.
+  fs.writeFileSync(path.join(pr, 'src', 'konto.mjs'), kontoFix.replace('b.tag) < String', 'b.tag) <= String'), 'utf8');
+  const halb = await abnehmen(pr, lauf, 'pruefer');
+  assert.equal(halb.ok, false, 'nur die Rundung zu reparieren besteht nicht');
+  fs.rmSync(pr, { recursive: true, force: true });
+
+  // K14: Die vierte Stufe ist wirklich schwer. Die leeren Hüllen fallen durch, eine richtige Lösung besteht, und wer
+  // die Abschnitte einfach addiert, rechnet überlappende Zeit doppelt und fällt an genau dieser Falle durch.
+  const pp = fs.mkdtempSync(path.join(os.tmpdir(), 'pruefstand-parkhaus-'));
+  ablage(pp, 'sehrSchwer');
+  assert.equal(fs.existsSync(path.join(pp, 'src', 'zeiten.mjs')) && fs.existsSync(path.join(pp, 'src', 'tarif.mjs')) && fs.existsSync(path.join(pp, 'src', 'abrechnung.mjs')), true, 'die vierte Stufe hat drei Pakete');
+  assert.equal((await abnehmen(pp, lauf, 'sehrSchwer')).ok, false, 'ohne Umsetzung besteht die vierte Stufe nicht');
+  const zeitFix = "export function verschmelze(liste) {\n"
+    + "  if (!Array.isArray(liste)) throw new Error('liste');\n"
+    + "  const a = liste.map((x) => {\n"
+    + "    if (!x || typeof x !== 'object') throw new Error('Eintrag');\n"
+    + "    const von = x.von, bis = x.bis;\n"
+    + "    if (!Number.isInteger(von) || !Number.isInteger(bis) || von < 0 || bis > 1440 || von >= bis) throw new Error('ungueltig');\n"
+    + "    return { von, bis };\n"
+    + "  }).sort((p, q) => p.von - q.von || p.bis - q.bis);\n"
+    + "  const out = [];\n"
+    + "  for (const satz of a) {\n"
+    + "    const letzter = out[out.length - 1];\n"
+    + "    if (letzter && satz.von <= letzter.bis) { if (satz.bis > letzter.bis) letzter.bis = satz.bis; }\n"
+    + "    else out.push({ von: satz.von, bis: satz.bis });\n"
+    + "  }\n"
+    + "  return out;\n"
+    + "}\n\n"
+    + "export function laenge(abschnitte) {\n  return abschnitte.reduce((s, a) => s + (a.bis - a.von), 0);\n}\n";
+  const tarifFix = "export function preis(abschnitte, tarif) {\n"
+    + "  const { grundCent, jeAngefangeneViertelstundeCent, hoechstCent } = tarif;\n"
+    + "  let summe = 0;\n"
+    + "  for (const a of abschnitte) {\n"
+    + "    const viertelstunden = Math.ceil((a.bis - a.von) / 15);\n"
+    + "    summe += Math.min(hoechstCent, grundCent + viertelstunden * jeAngefangeneViertelstundeCent);\n"
+    + "  }\n"
+    + "  return summe;\n}\n";
+  const rechFix = (verschmelzen) => "import { verschmelze } from './zeiten.mjs';\nimport { preis } from './tarif.mjs';\n\nexport function rechnung(tage, tarif) {\n"
+    + "  let summe = 0;\n"
+    + "  for (const tag of tage) {\n"
+    + "    const abschnitte = (tag && tag.abschnitte) || [];\n"
+    + (verschmelzen ? "    summe += preis(verschmelze(abschnitte), tarif);\n" : "    summe += preis(abschnitte, tarif);\n")
+    + "  }\n  return summe;\n}\n";
+  fs.writeFileSync(path.join(pp, 'src', 'zeiten.mjs'), zeitFix, 'utf8');
+  fs.writeFileSync(path.join(pp, 'src', 'tarif.mjs'), tarifFix, 'utf8');
+  fs.writeFileSync(path.join(pp, 'src', 'abrechnung.mjs'), rechFix(false), 'utf8');
+  const ohneVerschmelzen = await abnehmen(pp, lauf, 'sehrSchwer');
+  assert.equal(ohneVerschmelzen.ok, false, 'ohne Verschmelzen wird doppelt gerechnet');
+  assert.match(ohneVerschmelzen.beleg, /ueberlappende Zeit/, 'der Beleg nennt die Doppelrechnung: ' + ohneVerschmelzen.beleg);
+  fs.writeFileSync(path.join(pp, 'src', 'abrechnung.mjs'), rechFix(true), 'utf8');
+  const voll = await abnehmen(pp, lauf, 'sehrSchwer');
+  assert.equal(voll.ok, true, 'die vollständige Lösung besteht: ' + voll.text.slice(-200));
+  fs.rmSync(pp, { recursive: true, force: true });
+
+  // K15: Ein einzelner Glückstreffer wird kein Fortschritt. Drei Messungen werden gemittelt, und «bestanden» gilt
+  // nur, wenn jeder Durchgang bestanden wurde.
+  const zweiLaeufe = mittel([
+    { variante: 'x', slug: 'v1', ok: true, punkte: 300, dauer: 1000, versuche: 2, pakete: 3,
+      aufgaben: [{ id: 'einfach', name: 'Leicht', ok: true, punkte: 90, dauer: 500, versuche: 1, pakete: 1 }, { id: 'schwer', name: 'Schwer', ok: true, punkte: 210, dauer: 500, versuche: 1, pakete: 2 }] },
+    { variante: 'x', slug: 'v1', ok: false, punkte: 240, dauer: 1000, versuche: 4, pakete: 3,
+      aufgaben: [{ id: 'einfach', name: 'Leicht', ok: true, punkte: 90, dauer: 500, versuche: 1, pakete: 1 }, { id: 'schwer', name: 'Schwer', ok: false, punkte: 150, dauer: 500, versuche: 3, pakete: 2, fehler: 'Abnahme nicht bestanden' }] },
+  ]);
+  assert.equal(zweiLaeufe.durchgaenge, 2, 'die Zahl der Messungen ist sichtbar');
+  assert.equal(zweiLaeufe.punkte, 270, 'die Punkte sind der Mittelwert');
+  assert.equal(zweiLaeufe.ok, false, 'ein bestandener Durchgang genügt nicht');
+  assert.equal(bestanden(zweiLaeufe), 1, 'bestanden wird je Aufgabe gezählt, nicht je Durchgang');
+
+  // K16: Fortschritt heißt eine zusätzliche Aufgabe, nicht ein Punktevorsprung; und nur ein Verdacht wird
+  // nachgemessen, damit ein normaler Lauf so kurz bleibt wie bisher.
+  assert.match(standQuelle, /const stellung = \(a: Ergebnis, b: Ergebnis\) => bestanden\(b\) - bestanden\(a\)/, 'erst zählt die Zahl der bestandenen Aufgaben');
+  assert.match(standQuelle, /bestanden\(beste\) > bestanden\(ist\)/, 'eine zusätzliche Aufgabe gewinnt');
+  assert.match(standQuelle, /const verdacht =/, 'nur bei Verdacht wird nachgemessen');
+  assert.match(standQuelle, /for \(const runde of \[2, 3\]\)/, 'der Verdacht wird dreifach gemessen');
+  assert.match(standQuelle, /mittel\(messungen\.get\(v\.slug\)/, 'aus den Messungen wird der Mittelwert');
+
+  // K17: Ein Gleichstand wird nur übernommen, wenn die Fassung dabei deutlich kürzer wird. Ohne solche
+  // Zwischenschritte kann sich nie etwas aufbauen; ohne die Zehntelgrenze würde sich die Fassung beliebig verdriften.
+  assert.match(standQuelle, /function kuerzer\(v: Variante\): number/, 'es gibt einen Maßstab für kürzere Fassungen');
+  assert.match(standQuelle, /neu > alt \* 0\.9/, 'gleich gut zählt nur bei mindestens einem Zehntel weniger');
+  assert.match(standQuelle, /ist gleich gut und ' \+ ersparnis \+ ' Zeichen kürzer/, 'die Übernahme wird als Gleichstand benannt');
 
   console.log('Prüfstand: alle Fälle bestanden');
 } finally {

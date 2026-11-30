@@ -1,5 +1,5 @@
-// Die festen Aufgaben des Prüfstands: immer dieselben, vollständig beschriebenen Arbeiten – eine leichte und eine
-// schwere. Nur so sind zwei Rezeptfassungen vergleichbar; eine wechselnde Aufgabe würde den Unterschied zwischen
+// Die festen Aufgaben des Prüfstands: immer dieselben, vollständig beschriebenen Arbeiten, von leicht bis sehr
+// schwer. Nur so sind zwei Rezeptfassungen vergleichbar; eine wechselnde Aufgabe würde den Unterschied zwischen
 // Rezept und Zufall verwischen. Aufgebaut wird jede Aufgabe als eigenes kleines Git-Repository ausserhalb des
 // Projektordners, damit ein Lauf nie am echten Vorhaben rührt. Die Prüfdatei wird vor der Abnahme frisch aus diesem
 // Modul geschrieben: was der Umsetzer an pruefen.mjs ändert, zählt nicht.
@@ -7,6 +7,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { EINFACH } from './aufgaben/einfach.ts';
 import { SCHWER } from './aufgaben/schwer.ts';
+import { PRUEFER } from './aufgaben/pruefer.ts';
+import { SEHR_SCHWER } from './aufgaben/sehrSchwer.ts';
 
 export type Aufgabe = {
   id: string;              // stabiler Schlüssel, auch für den Arbeitsordner
@@ -17,8 +19,12 @@ export type Aufgabe = {
   pruefen: string;         // die unveränderliche Prüfdatei
 };
 
-// Leicht zuerst, dann schwer: Beide Aufgaben laufen in jedem Messlauf, eine Fassung besteht nur, wenn sie beide besteht.
-const LISTE: Aufgabe[] = [EINFACH, SCHWER];
+// Alle Aufgaben laufen in jedem Messlauf; «bestanden» heißt, dass eine Fassung alle besteht. Die Punkte werden
+// summiert, damit ein Vorsprung bei einer Aufgabe nicht einen Fehlschlag bei einer anderen verdeckt. Die Leiter
+// steigt: erst ein kleines Paket, dann zwei Pakete mit Rundungsfalle, dann ein Fehler in fertigem Code, der nur über
+// die Beschreibung zu finden ist, zuletzt drei Pakete, bei denen erst verschmolzen und dann gerechnet wird.
+// So gibt es einen Hang, an dem Selektion überhaupt greifen kann: die jetzige Fassung besteht nicht alle vier.
+const LISTE: Aufgabe[] = [EINFACH, SCHWER, PRUEFER, SEHR_SCHWER];
 
 export function aufgaben(): Aufgabe[] { return LISTE; }
 export function aufgabe(id: string): Aufgabe | undefined { return LISTE.find((a) => a.id === id); }
