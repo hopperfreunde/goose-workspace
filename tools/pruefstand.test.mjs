@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import * as pruefstand from '../server/pruefstand/index.ts';
-import { ablage, abnehmen, aufgaben } from '../server/pruefstand/aufgabe.ts';
+import { ablage, abnehmen, aufgaben, ohneHerkunft } from '../server/pruefstand/aufgabe.ts';
 import { mittel, bestanden } from '../server/pruefstand/lauf.ts';
 import { execFile } from 'node:child_process';
 
@@ -91,6 +91,13 @@ try {
   // naheliegende Lösung, die je Position rundet, fällt genau an der Rundungsfalle durch.
   assert.deepEqual(aufgaben().map((a) => a.id), ['einfach', 'schwer', 'pruefer', 'sehrSchwer'], 'die Leiter hat vier Stufen');
   assert.equal(aufgaben().every((a) => a.pruefen.includes('PRUEFUNG BESTANDEN')), true, 'jede Aufgabe hat eine Prüfdatei');
+  // Die Herkunftsregel: keine Stufe ohne den realen Fehlschlag, den sie vertritt. Sonst würde die Leiter zur
+  // Sammlung von Knobelaufgaben, und die Evolution richtete sich an Rätseln aus statt an deiner Arbeit.
+  const quelleAufgabe = fs.readFileSync(new URL('../server/pruefstand/aufgabe.ts', import.meta.url), 'utf8');
+  assert.match(quelleAufgabe, /export function ohneHerkunft/, 'die Herkunft wird geprüft');
+  assert.deepEqual(ohneHerkunft(), [], 'jede Aufgabe nennt, welchen realen Fehler sie vertritt');
+  assert.ok(aufgaben().every((a) => a.herkunft.length >= 40), 'die Herkunft ist ausgeschrieben, nicht nur ein Stichwort');
+  assert.ok(pruefstand.aufgabenListe().every((a) => !!a.herkunft), 'die Anzeige bekommt die Herkunft mit');
   const hart = fs.mkdtempSync(path.join(os.tmpdir(), 'pruefstand-schwer-'));
   ablage(hart, 'schwer');
   assert.equal(fs.existsSync(path.join(hart, 'src', 'preis.mjs')) && fs.existsSync(path.join(hart, 'src', 'warenkorb.mjs')), true, 'die schwere Aufgabe hat zwei Pakete');
@@ -144,6 +151,11 @@ try {
   // Hüter ändert oft ein anderes Rezept als das gemessene; nur eine Datei zu nehmen hiesse, den halben Vorschlag zu
   // nehmen, und der Rest der Messung wäre wertlos.
   assert.match(standQuelle, /const u = uebernehmeSatz\(v, grund\);/, 'der Gewinner wird satzweise übernommen');
+  // K12b: Der Sieg im Prüfstand ist ein Verdacht, kein Beweis. Jede übernommene Fassung kommt in Bewährung und wird
+  // nach echten Läufen nachgemessen; ohne diesen Haken würde sich die Evolution nur noch am Prüfstand ausrichten.
+  assert.match(standQuelle, /hueter\.merkeFassung\(/, 'eine übernommene Fassung wird zur Bewährung angemeldet');
+  const routeQuelle = fs.readFileSync(new URL('../server/routen/pruefstand.ts', import.meta.url), 'utf8');
+  assert.match(routeQuelle, /bewaehrung: pruefstand\.bewaehrung\(\)/, 'die Anzeige nennt, was unter Bewährung steht');
   assert.doesNotMatch(standQuelle, /werkstatt\.schreiben\(key, v\.dateien\[key \+ '\.yaml'\]/, 'keine Übernahme nur der Zieldatei');
 
   // K13: Die Prüfer-Aufgabe misst Qualität, nicht Durchkommen. Der mitgelieferte Code besteht die mitgelieferten

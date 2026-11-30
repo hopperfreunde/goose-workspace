@@ -10,8 +10,10 @@ type Ablage = { slug: string; name: string; beschreibung?: string; dateien: stri
 type Beleg = { at: string; variante: string; ok: boolean; beleg?: string; fehler?: string };
 type Stand = { an: boolean; laeuft: boolean; seit?: string; schritt?: string; letzterLauf?: string; key?: string; ergebnisse: Ergebnis[]; gewaehlt?: string; hinweis?: string; belege: Beleg[] };
 type Entwurf = { at: string; name: string; grund: string; dateien: string[] };
-type Aufgabe = { id: string; name: string; kurz: string };
-type Daten = { stand: Stand; belege: Beleg[]; leerlauf: { ruhe: boolean; stilleSek: number }; ziel: string; dateien: { key: string; name: string }[]; varianten: Ablage[]; entwuerfe?: Entwurf[]; aufgaben?: Aufgabe[]; ablage: string };
+type Aufgabe = { id: string; name: string; kurz: string; herkunft?: string };
+// Eine im Prüfstand gewonnene Fassung gilt erst als Fortschritt, wenn echte Läufe sie bestätigen.
+type Offen = { key: string; von?: number; nach: number; rolle?: string; at?: string; quoteVorher?: number; versucheVorher?: number };
+type Daten = { stand: Stand; belege: Beleg[]; leerlauf: { ruhe: boolean; stilleSek: number }; ziel: string; dateien: { key: string; name: string }[]; varianten: Ablage[]; entwuerfe?: Entwurf[]; aufgaben?: Aufgabe[]; bewaehrung?: { jetzt: Offen | null; wartend: Offen[] }; ablage: string };
 
 const sub = 'font-size:11.5px;color:var(--mu);line-height:1.45;';
 const btn = 'padding:5px 9px;border:1px solid var(--bd);border-radius:7px;background:transparent;color:var(--tx);cursor:pointer;font-size:11.5px;white-space:nowrap;';
@@ -54,6 +56,7 @@ export function Pruefstand({ notify }: { notify: (t: string) => void }) {
 
   if (!d) return <div style={css(sub)}>Prüfstand wird geladen …</div>;
   const s = d.stand;
+  const bw = d.bewaehrung || { jetzt: null, wartend: [] };
   const ruhe = d.leerlauf.ruhe ? 'Gerade ist Ruhe seit ' + Math.round(d.leerlauf.stilleSek / 60) + ' Minuten' : 'Die Modelle sind gerade beschäftigt, der Prüfstand wartet';
   const bester = (r: Ergebnis) => r.ok ? 'bestanden' : 'nicht bestanden';
 
@@ -72,6 +75,18 @@ export function Pruefstand({ notify }: { notify: (t: string) => void }) {
       </div>
       {(d.aufgaben || []).length > 0 && <div style={css(sub)}>
         Gemessen wird in jedem Lauf an: {(d.aufgaben || []).map((a) => a.name.split(':')[0] + ' (' + a.kurz + ')').join(', ')}. Bestanden ist nur, wer alle besteht; eine zusätzliche Aufgabe zu bestehen ist der eigentliche Fortschritt.
+        {' '}Jede Stufe vertritt einen Fehler aus echter Arbeit; keine Aufgabe kommt ohne diese Herkunft auf die Leiter.
+      </div>}
+      {(d.aufgaben || []).filter((a) => a.herkunft).map((a) => (
+        <div key={a.id} style={css(sub + 'padding-left:8px;border-left:2px solid var(--bd)')}>
+          <b>{a.name.split(':')[0]}</b>: {a.herkunft}
+        </div>
+      ))}
+      {bw.jetzt && <div style={css(sub + 'color:var(--tx)')}>
+        Unter Bewährung: <span style={css(mono)}>{bw.jetzt.key}</span> Fassung {bw.jetzt.von} → {bw.jetzt.nach}
+        {bw.jetzt.rolle ? ' (Rolle ' + bw.jetzt.rolle + ')' : ''} — der Prüfstand hat sie gewonnen, entschieden wird an echten Läufen. Fällt die Erfolgsquote der Rolle um mehr als 15 Punkte, springt der Hüter von selbst zurück
+        {bw.jetzt.quoteVorher != null ? '; vorher ' + Math.round(Number(bw.jetzt.quoteVorher) * 100) + ' Prozent' : ''}.
+        {(bw.wartend || []).length > 0 ? ' Dazu warten ' + (bw.wartend || []).length + ' weitere Fassungen.' : ''}
       </div>}
       {s.hinweis && <div style={css(sub + 'color:var(--warn)')}>{s.hinweis}</div>}
       <label style={css('display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--mu)')}>

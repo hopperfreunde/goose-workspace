@@ -103,7 +103,9 @@ async function kandidaten(h: Haupt, key: string, text: string, bisher: Beleg[]):
     + 'Ohne überzeugende Ursache antworte mit {"varianten":[]}.';
   // Beide Aufgaben, denn ein Lauf muss beide bestehen: was bei der schweren scheitert, ist die Ursache, an der der
   // Hüter ansetzen soll.
-  const aufgabentexte = aufgabe.aufgaben().map((a) => '### ' + a.name + '\n' + a.text.slice(0, 900)).join('\n\n');
+  // Mit Herkunft: der Hüter soll auf die Fehlerklasse zielen, die dahintersteht, und nicht auf die Besonderheit der
+  // Aufgabe. Eine Änderung, die nur den Testfall trifft, ist wertlos.
+  const aufgabentexte = aufgabe.aufgaben().map((a) => '### ' + a.name + '\nHerkunft: ' + a.herkunft + '\n' + a.text.slice(0, 900)).join('\n\n');
   const user = 'Aufgaben des Prüfstands:\n' + aufgabentexte
     + '\n\nSo läuft der Lauf: Der Planer zerlegt die Aufgabe, der Umsetzer setzt Pakete um, der Prüfer urteilt, danach wird zusammengeführt. '
     + 'Geprüft wird am Ende mit node pruefen.mjs; nur dieses Ergebnis zählt.\n\n'
@@ -140,7 +142,12 @@ async function kandidaten(h: Haupt, key: string, text: string, bisher: Beleg[]):
 }
 
 // Welche Aufgaben in jedem Lauf gespielt werden, für die Anzeige.
-export function aufgabenListe() { return aufgabe.aufgaben().map((a) => ({ id: a.id, name: a.name, kurz: a.kurz })); }
+export function aufgabenListe() { return aufgabe.aufgaben().map((a) => ({ id: a.id, name: a.name, kurz: a.kurz, herkunft: a.herkunft })); }
+
+// Was gerade unter Bewährung steht: eine im Prüfstand gewonnene Fassung gilt erst als Fortschritt, wenn sie sich in
+// echter Arbeit hält. Die Anzeige nennt beides nebeneinander, damit ein Prüfstandssieg nicht mit Fortschritt
+// verwechselt wird.
+export function bewaehrung() { return hueter.bewaehrung(); }
 
 // Die zuletzt vom Hüter entworfenen Varianten (mit ihrem vollen Text), damit der Lauf sie spielen kann und die
 // Anzeige zeigt, was er sich ausgedacht hat – auch die Verlierer.
@@ -300,7 +307,16 @@ async function durchlauf(h: Haupt, key: string, automatisch: boolean) {
       // Hüter ändert oft ein anderes Rezept als das gemessene, und eine Prüfregel ohne den passenden Schritt beim
       // Umsetzer bleibt wirkungslos. Nur eine Datei zu übernehmen hiesse, den halben Vorschlag zu nehmen.
       const u = uebernehmeSatz(v, grund);
-      for (const f of u.fassungen) werkstatt.beurteilen(f.key, f.nach, { urteil: 'pruefstand' });
+      // Ein Prüfstandssieg ist ein Verdacht, kein Beweis: Die Fassung kommt in Bewährung und wird nach drei echten
+      // Läufen gegen die echte Erfolgsquote ihrer Rolle nachgemessen. Fällt sie dort, nimmt der Hüter sie von selbst
+      // zurück. Ohne diesen Schritt würde sich die Evolution nur noch an der Prüfstandsaufgabe ausrichten und nicht
+      // mehr an deiner Arbeit – deshalb steht der Haken hier und nicht in der Anzeige.
+      const projekte = h.db.projects().map((p) => p.folder).filter(Boolean);
+      for (const f of u.fassungen) {
+        werkstatt.beurteilen(f.key, f.nach, { urteil: 'pruefstand' });
+        if (f.von == null) continue; // ohne Vorgängerfassung gibt es nichts zu vergleichen
+        hueter.merkeFassung({ folders: projekte, key: f.key, von: f.von, nach: f.nach, rolle: hueter.rolleVon(f.key) || 'umsetzer', grund: 'Prüfstand: ' + beste.variante });
+      }
       const art = v.herkunft === 'ablage' ? 'Satz' : 'Entwurf';
       gewaehlt = u.uebernommen.length
         ? art + ' «' + v.name + '» übernommen: ' + u.uebernommen.join(', ') + (u.abgelehnt.length ? ' · nicht übernommen: ' + u.abgelehnt.join(', ') : '')

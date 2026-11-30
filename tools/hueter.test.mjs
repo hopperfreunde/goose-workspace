@@ -99,5 +99,40 @@ assert.match(q, /was === 'hueter' && m === 'GET'/, 'die Anzeige des Hüters hat 
   fs.rmSync(alt, { recursive: true, force: true });
 }
 
+// K8: Ein ganzer Rezeptsatz in Bewährung. Übernommen werden oft zwei oder drei Dateien zugleich, bewertet kann aber
+// immer nur eine Fassung werden: sonst lässt sich Ursache und Wirkung nicht mehr trennen. Die übrigen warten, und die
+// Uhr der laufenden Messung startet durch eine weitere Übernahme nicht neu.
+{
+  const daten = fs.mkdtempSync(path.join(os.tmpdir(), 'hueter-satz-'));
+  process.env.GOOSE_WERKSTATT_DATEN = daten;
+  const t3 = fs.mkdtempSync(path.join(os.tmpdir(), 'hueter-satz-lauf-'));
+  // Ohne angelegte Werkstatt gibt es keine Rezepte zu bewähren; deshalb hier die Vorlage spiegeln.
+  const werkstatt = await import('../server/werkstatt.ts');
+  const quelle = fs.mkdtempSync(path.join(os.tmpdir(), 'hueter-satz-quelle-'));
+  fs.cpSync(new URL('../server/vorlagen', import.meta.url), quelle, { recursive: true });
+  fs.mkdirSync(path.join(quelle, 'scripts'), { recursive: true });
+  fs.writeFileSync(path.join(quelle, 'scripts', 'agentctl.py'), '# Werkzeug\n', 'utf8');
+  werkstatt.oeffnen(quelle);
+  hueter.merkeFassung({ folders: [t3], key: 'subrecipes/umsetzer', von: 1, nach: 2, rolle: 'umsetzer', grund: 'Prüfstand: Probe' });
+  const sDatei = path.join(daten, 'hueter', 'stand.json');
+  const vorher = JSON.parse(fs.readFileSync(sDatei, 'utf8'));
+  hueter.merkeFassung({ folders: [t3], key: 'subrecipes/pruefer', von: 4, nach: 5, rolle: 'pruefer', grund: 'Prüfstand: Probe' });
+  const b = hueter.bewaehrung();
+  assert.equal(b.jetzt.key, 'subrecipes/umsetzer', 'die erste Fassung wird gemessen');
+  assert.equal(b.wartend.length, 1, 'die zweite wartet');
+  assert.equal(b.wartend[0].key, 'subrecipes/pruefer');
+  assert.equal(JSON.parse(fs.readFileSync(sDatei, 'utf8')).seitAenderung, vorher.seitAenderung,
+    'eine weitere Übernahme startet die Uhr der laufenden Messung nicht neu');
+  // Ist die Messung frei, rückt die wartende Fassung nach – mit frischer Uhr.
+  const st = JSON.parse(fs.readFileSync(sDatei, 'utf8'));
+  fs.writeFileSync(sDatei, JSON.stringify({ ...st, offenRezept: null, warteschlange: st.warteschlange }, null, 2) + '\n');
+  await hueter.nachLauf({ folders: [t3], post: () => {}, rolle: 'rolle-hueter', chat: async () => '' });
+  const danach = hueter.bewaehrung();
+  assert.equal(danach.jetzt.key, 'subrecipes/pruefer', 'danach ist die wartende Fassung an der Reihe');
+  assert.equal(danach.wartend.length, 0, 'die Warteschlange ist leer');
+  fs.rmSync(t3, { recursive: true, force: true });
+  fs.rmSync(daten, { recursive: true, force: true });
+}
+
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log('hueter.test: alle Fälle bestanden');

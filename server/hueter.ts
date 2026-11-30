@@ -103,7 +103,10 @@ function zeile(z: Zeile) {
 export type Offen = { at: string; quoteVorher: number; versucheVorher: number };
 export type OffenZahl = Offen & { schluessel: string; alt: number; neu: number };
 export type OffenRezept = Offen & { key: string; von: number; nach: number; rolle: string };
-export type Stand = { zaehler: number; seitAenderung: number; letzterVorschlag: number; offen: OffenZahl | null; offenRezept: OffenRezept | null };
+// «warteschlange» gibt es, weil pro Lauf oft ein ganzer Rezeptsatz übernommen wird (Umsetzer und Prüfer zusammen),
+// aber immer nur eine Fassung gleichzeitig bewertet werden kann: eine Messung zur Zeit, sonst lässt sich Ursache
+// und Wirkung nicht mehr trennen. Die übrigen Fassungen warten und kommen danach an die Reihe.
+export type Stand = { zaehler: number; seitAenderung: number; letzterVorschlag: number; offen: OffenZahl | null; offenRezept: OffenRezept | null; warteschlange: OffenRezept[] };
 export function stand(): Stand {
   const j = lies(standDatei());
   const o = j?.offen; const rz = j?.offenRezept;
@@ -112,6 +115,7 @@ export function stand(): Stand {
     letzterVorschlag: Math.max(0, Math.round(Number(j?.letzterVorschlag) || 0)),
     offen: o && typeof o === 'object' && typeof o.schluessel === 'string' ? { schluessel: String(o.schluessel), alt: Number(o.alt), neu: Number(o.neu), at: String(o.at || ''), quoteVorher: Number(o.quoteVorher) || 0, versucheVorher: Number(o.versucheVorher) || 0 } : null,
     offenRezept: rz && typeof rz === 'object' && typeof rz.key === 'string' ? { key: String(rz.key), von: Number(rz.von) || 0, nach: Number(rz.nach) || 0, rolle: String(rz.rolle || ''), at: String(rz.at || ''), quoteVorher: Number(rz.quoteVorher) || 0, versucheVorher: Number(rz.versucheVorher) || 0 } : null,
+    warteschlange: Array.isArray(j?.warteschlange) ? j.warteschlange.filter((x: any) => x && typeof x.key === 'string').map((x: any) => ({ key: String(x.key), von: Number(x.von) || 0, nach: Number(x.nach) || 0, rolle: String(x.rolle || ''), at: String(x.at || ''), quoteVorher: Number(x.quoteVorher) || 0, versucheVorher: Number(x.versucheVorher) || 0 })) : [],
   };
 }
 
@@ -178,6 +182,16 @@ export async function nachLauf(h: Haken): Promise<void> {
       schreib(standDatei(), JSON.stringify(st, null, 2) + '\n');
       return;
     }
+    // Eine übernommene Fassung war noch in der Warteschlange (ein Satz besteht aus mehreren Dateien): jetzt ist die
+    // Messung frei, also kommt die nächste an die Reihe. Die Uhr startet erst hier, nicht beim Übernehmen.
+    if (rezepteDa && st.warteschlange.length) {
+      st.offenRezept = st.warteschlange[0];
+      st.warteschlange = st.warteschlange.slice(1);
+      st.seitAenderung = st.zaehler;
+      schreib(standDatei(), JSON.stringify(st, null, 2) + '\n');
+      return;
+    }
+    if (!rezepteDa && st.warteschlange.length) st.warteschlange = [];
     if (st.zaehler - st.letzterVorschlag < 4) { schreib(standDatei(), JSON.stringify(st, null, 2) + '\n'); return; }
     const l = lage(h.folders);
     if (l.versuche < 3 && l.letzte.length < 2) { schreib(standDatei(), JSON.stringify(st, null, 2) + '\n'); return; }
@@ -243,11 +257,21 @@ export function merkeFassung(o: { folders: string[]; key: string; von: number; n
     const rollen = alleEintraege(o.folders).filter((e) => String(e.rolle || '').replace(/^rolle-/, '') === o.rolle);
     const qv = quote(rollen.slice(-12));
     const st = stand();
-    st.offenRezept = { key: o.key, von: o.von, nach: o.nach, rolle: o.rolle, at: new Date().toISOString(), quoteVorher: qv, versucheVorher: Math.min(12, rollen.length) };
-    st.seitAenderung = st.zaehler;
+    const eintrag = { key: o.key, von: o.von, nach: o.nach, rolle: o.rolle, at: new Date().toISOString(), quoteVorher: qv, versucheVorher: Math.min(12, rollen.length) };
+    // Läuft schon eine Bewertung, wird diese Fassung angestellt: die Uhr der laufenden Messung darf nicht neu starten,
+    // sonst verschiebt jede weitere Übernahme das Urteil über die vorige.
+    if (st.offenRezept) st.warteschlange = [...st.warteschlange, eintrag].slice(-8);
+    else { st.offenRezept = eintrag; st.seitAenderung = st.zaehler; }
     schreib(standDatei(), JSON.stringify(st, null, 2) + '\n');
     zeile({ at: new Date().toISOString(), art: 'vorschlag', rezept: o.key, alt: o.von, neu: o.nach, grund: o.grund, quoteVorher: qv, versuche: rollen.length });
   } catch { /* Hüter ist Beiwerk, nie ein Grund zum Anhalten */ }
+}
+
+// Was gerade unter Bewährung steht: die Fassung, die jetzt an echten Läufen gemessen wird, und die, die noch warten.
+// Damit sieht man im Prüfstand, dass ein gewonnener Entwurf noch kein Fortschritt ist, sondern eine Behauptung, die
+// erst die echte Arbeit bestätigen muss.
+export function bewaehrung(): { jetzt: OffenRezept | null; wartend: OffenRezept[] } {
+  try { const s = stand(); return { jetzt: s.offenRezept, wartend: s.warteschlange }; } catch { return { jetzt: null, wartend: [] }; }
 }
 
 // Welches Rezept gehört zur schwächsten Rolle? Die Datei mit dem passenden goose_model und der niedrigsten Quote

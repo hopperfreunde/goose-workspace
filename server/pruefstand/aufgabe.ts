@@ -14,6 +14,7 @@ export type Aufgabe = {
   id: string;              // stabiler Schlüssel, auch für den Arbeitsordner
   name: string;            // Anzeigename
   kurz: string;            // was die Aufgabe misst, eine Zeile
+  herkunft: string;        // welcher reale Fehlschlag hinter der Aufgabe steht
   text: string;            // die Aufgabe als Markdown, so bekommt sie der Planer
   dateien: Record<string, string>; // relative Pfade der Hüllen
   pruefen: string;         // die unveränderliche Prüfdatei
@@ -28,6 +29,14 @@ const LISTE: Aufgabe[] = [EINFACH, SCHWER, PRUEFER, SEHR_SCHWER];
 
 export function aufgaben(): Aufgabe[] { return LISTE; }
 export function aufgabe(id: string): Aufgabe | undefined { return LISTE.find((a) => a.id === id); }
+
+// Die Herkunftsregel: eine Stufe kommt nur auf die Leiter, wenn sie einen Fehlschlag vertritt, der in echter Arbeit
+// vorkommt oder vorkommen kann. Ohne diesen Vermerk wäre die nächste Stufe einfach «noch fieser» – und die Auswahl
+// würde Aufgaben belohnen, die mit dem Alltag nichts mehr zu tun haben. Wer eine Stufe ergänzt, muss die Herkunft
+// mitschreiben; diese Prüfung hält daran fest.
+export function ohneHerkunft(): string[] {
+  return LISTE.filter((a) => String(a.herkunft || '').trim().length < 40).map((a) => a.id);
+}
 export function kennung(): string[] { return LISTE.map((a) => a.id); }
 
 // Ein frisches Sandkastenkonto des Prüfstands: Aufgabe, Hüllen und ein .gitignore. Kein node_modules, keine

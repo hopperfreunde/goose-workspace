@@ -24,6 +24,8 @@ export async function routenPruefstand(haupt: Haupt, req: http.IncomingMessage, 
       entwuerfe: pruefstand.entwuerfe(),
       // Beide Aufgaben laufen in jedem Messlauf; hier steht, welche.
       aufgaben: pruefstand.aufgabenListe(),
+      // Eine gewonnene Fassung steht unter Bewährung, bis echte Läufe sie bestätigen.
+      bewaehrung: pruefstand.bewaehrung(),
       ablage: pruefstand.ablagePfad(),
     });
   }
