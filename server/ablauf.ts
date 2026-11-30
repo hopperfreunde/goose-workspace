@@ -5,6 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { extractJson } from './planner.ts';
+import * as werkstatt from './werkstatt.ts';
 
 export type Res = { code: number; out: string; err: string; timedOut: boolean; stalled?: boolean };
 // Stillewächter: last() liefert den Zeitpunkt der letzten erkennbaren Aktivität (ms), onTick bekommt alle 10 s die Stille in Sekunden, bei quietKillMs ohne Aktivität wird der Prozess beendet
@@ -33,8 +34,10 @@ export function kill(p: ChildProcess) {
   try { if (process.platform === 'win32' && p.pid) spawn('taskkill', ['/PID', String(p.pid), '/T', '/F'], { windowsHide: true }); else p.kill('SIGTERM'); } catch { /* schon beendet */ }
 }
 
-// Wo die Agentenbausteine liegen: im Projekt, sonst die installierte Fassung in Goose, sonst die Vorlage der App
+// Wo die Agentenbausteine liegen: die Werkstatt des Projekts (weiterentwickelte Rezepte samt Werkzeug), sonst im
+// Projekt, sonst die installierte Fassung in Goose, sonst die Vorlage der App.
 export function agentsDir(repo: string, template: string): { dir: string; agentctl: string } | null {
+  const w = werkstatt.agentenordnerFuer(repo); if (w) return { dir: w, agentctl: path.join(w, 'scripts', 'agentctl.py') };
   const cands = [
     path.join(repo, '.goose-agents'),
     path.join((process.platform === 'win32' ? path.join(os.homedir(), 'AppData', 'Roaming', 'Block', 'goose', 'config', 'recipes') : path.join(os.homedir(), '.config', 'goose', 'recipes')), 'agentensystem_v2'),

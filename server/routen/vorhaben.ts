@@ -21,6 +21,7 @@ import * as ziel from '../ziel.ts';
 import * as vorschau from '../vorschau.ts';
 import * as groesseRoute from './groesse.ts';
 import * as hueterRoute from './hueter.ts';
+import { routenWerkstatt } from './werkstatt.ts';
 import type { Haupt } from '../main.ts';
 import http from 'node:http';
 import { WEITER } from './weiter.ts';
@@ -455,5 +456,6 @@ export async function routenVorhaben(req: http.IncomingMessage, res: http.Server
       if (!lernen.verwerfen(p.folder, String(b.id || ''), String(b.at || ''))) throw haupt.httpError(404, 'Diese Messung steht nicht (mehr) in der Messdatei');
       return haupt.json(res, 200, { ok: true });
     }
+    { const r = await routenWerkstatt(haupt, req, res, url, m, parts); if (r !== WEITER) return; }
     return WEITER;
 }

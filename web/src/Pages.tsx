@@ -8,6 +8,7 @@ import { Control } from './Control';
 import { ChatVerhalten } from './ChatVerhalten';
 import { UpdateBox } from './UpdateBox';
 import { HueterKarte } from './HueterKarte';
+import { Werkstatt } from './Werkstatt';
 
 type Props = {
   tab: string; recipes: any[]; chatId: string | null; chatReady: boolean;
@@ -128,15 +129,18 @@ function Planner(p: Props) {
 
 function Recipes(p: Props) {
   // Der Hüter arbeitet nicht an einem Vorhaben, sondern an der Architektur der Rollen, deren Rezepte hier stehen.
-  // Deshalb steht seine Anzeige bei den Rezepten, für alle Projekte, das geöffnete zuerst.
+  // Deshalb steht seine Anzeige bei den Rezepten, für alle Projekte, das geöffnete zuerst. Neben ihm führt ein Knopf
+  // in die Werkstatt: die Rezepte eines Projekts als lebende Dateien mit Fassungen und Wirkung.
+  const [ws, setWs] = useState<{ id: string; name: string } | null>(null);
   const mitHueter = [...(p.projects || [])].sort((a, b) => Number(b.id === p.projectId) - Number(a.id === p.projectId));
+  if (ws) return <Werkstatt projectId={ws.id} titel={ws.name} notify={p.notify} onBack={() => setWs(null)} />;
   return (
     <div style={css('display:flex;flex-direction:column;gap:10px;max-width:720px')}>
       <section style={css('display:flex;flex-direction:column;gap:8px')}>
         <h3 style={css(h3)}>Hüter der Architektur</h3>
-        <div style={css(mu)}>Der Hüter liest nach jedem Lauf die Erinnerung an Fehler und die Messungen der Rollen, benennt eine Ursache und dreht genau eine Stellschraube. Nach drei weiteren Läufen misst er, ob es besser wurde; wird es schlechter, nimmt er die Änderung selbst zurück. Seine Anzeige erscheint, sobald ein Lauf etwas verändert hat.</div>
+        <div style={css(mu)}>Der Hüter liest nach jedem Lauf die Erinnerung an Fehler und die Messungen der Rollen, benennt eine Ursache und dreht genau eine Stellschraube: eine Zahl der Architektur oder, wenn es die Formulierung ist, die Anweisung eines Rezepts. Nach drei weiteren Läufen misst er, ob es besser wurde; wird es schlechter, nimmt er die Änderung selbst zurück. Seine Anzeige erscheint, sobald ein Lauf etwas verändert hat.</div>
         {mitHueter.length
-          ? mitHueter.map((x) => <HueterKarte key={x.id} projectId={x.id} titel={x.name} />)
+          ? mitHueter.map((x) => <HueterKarte key={x.id} projectId={x.id} titel={x.name} onWerkstatt={() => setWs({ id: x.id, name: x.name })} />)
           : <div style={css(mu)}>Noch kein Projekt eingerichtet.</div>}
       </section>
       {p.recipes.length

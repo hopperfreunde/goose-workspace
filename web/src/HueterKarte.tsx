@@ -5,8 +5,9 @@ import { css } from './css';
 import { api } from './api';
 
 type Regler = { schluessel: string; name: string; min: number; max: number; jetzt: number; zweck: string; ruht?: boolean; wert: number };
-type Zeile = { at: string; art: string; schluessel?: string; alt?: number; neu?: number; grund?: string; quoteVorher?: number; quoteNachher?: number; versuche?: number };
-type Stand = { zaehler: number; seitAenderung: number; letzterVorschlag: number; offen: { schluessel: string; alt: number; neu: number; at: string; quoteVorher: number; versucheVorher: number } | null };
+type Zeile = { at: string; art: string; schluessel?: string; alt?: number; neu?: number; rezept?: string; grund?: string; quoteVorher?: number; quoteNachher?: number; versuche?: number };
+type OffenRezept = { key: string; von: number; nach: number; rolle?: string };
+type Stand = { zaehler: number; seitAenderung: number; letzterVorschlag: number; offen: { schluessel: string; alt: number; neu: number; at: string; quoteVorher: number; versucheVorher: number } | null; offenRezept?: OffenRezept | null };
 type Daten = { werte: Regler[]; stand: Stand; verlauf: Zeile[]; vorschlaege: string; lage: { versuche: number; quote: number; urteile: { id: string; status: string; urteil: string }[] } };
 
 const sub = 'font-size:11.5px;color:var(--mu);line-height:1.4;';
@@ -18,7 +19,7 @@ const ART: Record<string, { t: string; c: string }> = {
 const wann = (iso: string) => { const d = new Date(iso); return isNaN(d.getTime()) ? '' : d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) + ' ' + d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }); };
 const name = (d: Daten, s?: string) => d.werte.find((w) => w.schluessel === s)?.name || s || '';
 
-export function HueterKarte({ projectId, titel }: { projectId: string; titel?: string }) {
+export function HueterKarte({ projectId, titel, onWerkstatt }: { projectId: string; titel?: string; onWerkstatt?: () => void }) {
   const [d, setD] = useState<Daten | null>(null);
   const [offen, setOffen] = useState(false);
   const url = '/api/projects/' + projectId + '/plan/hueter';
@@ -31,12 +32,14 @@ export function HueterKarte({ projectId, titel }: { projectId: string; titel?: s
   // Bei den Rezepten steht der Hüter für jedes Projekt, auch solange er noch nichts gedreht hat: sonst wäre die
   // Anzeige unsichtbar und es sähe aus, als gäbe es ihn nicht. Seine Stellschrauben klappen auf Wunsch auf.
   if (!d) return null;
-  const o = d.stand.offen;
-  const geaendert = d.verlauf.filter((z) => z.art !== 'verworfen').length;
+  const o = d.stand.offen; const rz = d.stand.offenRezept;
+  const griffe = d.verlauf.filter((z) => z.art !== 'verworfen');
+  const rezepte = griffe.filter((z) => z.rezept).length; const zahlen = griffe.length - rezepte;
   const satz = o
     ? name(d, o.schluessel) + ' steht auf ' + o.neu + ' statt ' + o.alt + ', wird nach drei weiteren Läufen gemessen'
-    : geaendert ? 'hat ' + geaendert + (geaendert === 1 ? ' Stellschraube für die Architektur gedreht' : ' Stellschrauben für die Architektur gedreht')
-      : 'hat noch keine Stellschraube gedreht und sammelt Messungen';
+    : rz ? 'hat die Anweisung von ' + rz.key.split('/').pop() + ' geändert (Fassung ' + rz.von + ' → ' + rz.nach + (rz.rolle ? ', ' + rz.rolle : '') + '), wird nach drei weiteren Läufen gemessen'
+    : griffe.length ? 'hat bisher ' + [zahlen ? zahlen + (zahlen === 1 ? ' Stellschraube' : ' Stellschrauben') : '', rezepte ? rezepte + (rezepte === 1 ? ' Rezeptanweisung' : ' Rezeptanweisungen') : ''].filter(Boolean).join(' und ') + ' geändert'
+      : 'hat noch nichts geändert und sammelt Messungen';
   const quote = d.lage.versuche ? Math.round(d.lage.quote * 100) + ' %' : 'noch keine Messung';
   return (
     <div style={css('border:1px solid var(--bd);border-radius:10px;padding:8px 12px;display:flex;flex-direction:column;gap:8px')}>
@@ -45,6 +48,7 @@ export function HueterKarte({ projectId, titel }: { projectId: string; titel?: s
         <span style={css(sub + 'flex:1 1 180px;min-width:0')}>{satz}</span>
         <span style={css(sub + 'white-space:nowrap')} title="Gemessene Umsetzerversuche und wie viele davon erfolgreich waren">Umsetzer {d.lage.versuche} Versuche · {quote}</span>
         <button onClick={() => setOffen(!offen)} style={css('height:24px;padding:0 10px;border:1px solid var(--bd);border-radius:7px;background:transparent;color:var(--tx);cursor:pointer;font-size:11.5px')}>{offen ? 'zuklappen' : d.verlauf.length ? 'Verlauf' : 'Stellschrauben'}</button>
+        {onWerkstatt && <button onClick={onWerkstatt} title="Die Rezepte dieses Projekts als lebende Dateien: Fassungen, Wirkung und Zurückspringen" style={css('height:24px;padding:0 10px;border:1px solid var(--acc);border-radius:7px;background:transparent;color:var(--acc);cursor:pointer;font-size:11.5px;white-space:nowrap')}>Werkstatt →</button>}
       </div>
       {offen && (
         <div style={css('display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--bd);padding-top:8px')}>
@@ -60,14 +64,14 @@ export function HueterKarte({ projectId, titel }: { projectId: string; titel?: s
             {d.verlauf.map((z, i) => (
               <div key={i} style={css(zeileStil)}>
                 <span style={css('color:' + (ART[z.art]?.c || 'var(--mu)') + ';flex:0 0 auto;min-width:86px')}>{ART[z.art]?.t || z.art}</span>
-                <span style={css('flex:0 0 auto;color:var(--tx);font-variant-numeric:tabular-nums')}>{z.schluessel ? name(d, z.schluessel) + (z.alt != null ? ' ' + z.alt + ' → ' + z.neu : '') : ''}</span>
+                <span style={css('flex:0 0 auto;color:var(--tx);font-variant-numeric:tabular-nums')}>{z.rezept ? 'Rezept ' + z.rezept.split('/').pop() + (z.alt != null ? ' ' + z.alt + ' → ' + z.neu : '') : z.schluessel ? name(d, z.schluessel) + (z.alt != null ? ' ' + z.alt + ' → ' + z.neu : '') : ''}</span>
                 <span style={css('flex:1 1 80px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap')} title={z.grund}>{z.grund || ''}</span>
                 <span style={css('flex:0 0 auto')}>{wann(z.at)}</span>
               </div>
             ))}
           </div>}
           {d.vorschlaege && <div style={css(sub + 'border-top:1px dashed var(--bd);padding-top:6px;white-space:pre-wrap')} title="Vorschläge, die keine Stellschraube waren und dich brauchen">{d.vorschlaege.trim().slice(-600)}</div>}
-          <div style={css(sub)}>Geändert wird nur nach einem Lauf, immer eine Schraube, innerhalb fester Grenzen. Wird der Erfolg nicht besser, nimmt der Hüter die Änderung selbst zurück.</div>
+          <div style={css(sub)}>Geändert wird nur nach einem Lauf, immer eine Schraube: eine Zahl der Architektur oder die Anweisung eines Rezepts, beides innerhalb fester Grenzen. Wird der Erfolg nicht besser, nimmt der Hüter die Änderung selbst zurück.</div>
         </div>
       )}
     </div>
