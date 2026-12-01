@@ -42,7 +42,18 @@ export function AndroidVorschau({ projectId, notify }: { projectId: string; noti
     catch (e: any) { setFehler(e.message); }
   }, [projectId]);
 
-  useEffect(() => { hole(); const t = setInterval(hole, 4000); return () => clearInterval(t); }, [hole]);
+  // Nur fragen, solange jemand hinsieht: ein Reiter im Hintergrund haelt den Emulator sonst am Leben, obwohl
+  // niemand schaut. Der Server beendet das Geraet, wenn zehn Minuten lang keine Anfrage mehr kommt.
+  useEffect(() => {
+    hole();
+    let t: any = null;
+    const laufen = () => { if (!t) t = setInterval(hole, 4000); };
+    const anhalten = () => { if (t) { clearInterval(t); t = null; } };
+    const wechsel = () => { if (document.hidden) anhalten(); else { hole(); laufen(); } };
+    laufen();
+    document.addEventListener('visibilitychange', wechsel);
+    return () => { document.removeEventListener('visibilitychange', wechsel); anhalten(); };
+  }, [hole]);
 
   // Das Bild kommt als Folge einzelner Fotos vom Server (ffmpeg macht sie aus der Geräteaufnahme). Der Browser
   // zeigt sie ohne eigenen Videodecoder an; genau daran blieb die Fläche vorher schwarz.

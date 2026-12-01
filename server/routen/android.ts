@@ -45,6 +45,9 @@ export async function routenAndroid(haupt: Haupt, req: http.IncomingMessage, res
   if (parts[1] !== 'android') return WEITER;
   const s = sdkOrdner();
   const was = parts[2] || '';
+  // Jede Anfrage dieser Seite ist ein Zeichen, dass jemand hinsieht: danach richtet sich, wann sich der
+  // Emulator von selbst beendet (siehe geraet.ts, zehn Minuten Leerlauf).
+  geraet.beruehren();
 
   if (was === 'stand' && m === 'GET') {
     const st = await geraet.stand(s);

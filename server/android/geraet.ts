@@ -57,6 +57,16 @@ let gestartet = 0;
 let meldung = '';
 let prozess: ReturnType<typeof spawn> | null = null;
 
+// Wann hat zuletzt jemand auf die Vorschau geschaut? Jede Anfrage der Oberflaeche dazu zaehlt (die Seite fragt
+// alle vier Sekunden nach dem Stand, solange sie sichtbar ist). Ohne solche Anfragen beendet sich der Emulator
+// nach zehn Minuten von selbst: er kostet gut drei GB und zwei Kerne, und wer den Reiter schliesst, vergisst ihn.
+export const LEERLAUF_MS = 10 * 60 * 1000;
+let beruehrt = 0;
+let wache: ReturnType<typeof setInterval> | null = null;
+
+export function beruehren() { beruehrt = Date.now(); }
+export function zuletztBeruehrt() { return beruehrt; }
+
 export async function stand(sdk: string | null): Promise<Stand> {
   const leer: Stand = { sdk, emulator: false, abbilder: [], avd: false, geraete: [], fremd: [], laeuft: false, seit: 0, meldung };
   if (!sdk) { leer.meldung = 'Kein Android-SDK gefunden.'; return leer; }
@@ -118,6 +128,8 @@ export async function starten(sdk: string): Promise<{ ok: boolean; meldung: stri
     prozess.on('exit', (c) => { meldung = 'Der Emulator wurde beendet (Code ' + c + ').'; gestartet = 0; });
     prozess.unref();
     gestartet = Date.now();
+    beruehren();
+    wacheStarten(sdk);
   } catch (e: any) { return { ok: false, meldung: 'Start fehlgeschlagen: ' + e.message }; }
   return { ok: true, meldung: 'Emulator startet. Das dauert beim ersten Mal ein bis zwei Minuten.' };
 }
@@ -152,10 +164,44 @@ export async function entsperren(sdk: string, geraet: string) {
   await adb.adb(sdk, ['shell', 'input', 'keyevent', '82'], { geraet, zeit: 6000 });
 }
 
+// Letzter Ausweg, wenn das Geraet sich nicht mehr bei adb meldet: den Prozess selbst beenden. Die Huelle
+// «emulator» startet qemu als eigenen Prozess, deshalb wird qemu ueber seinen Aufruf gesucht.
+function hartBeenden() {
+  try {
+    if (process.platform === 'win32') spawn('taskkill', ['/IM', 'qemu-system-x86_64.exe', '/F'], { windowsHide: true });
+    else spawn('pkill', ['-f', 'qemu-system.*-avd ' + AVD], { windowsHide: true });
+  } catch { /* schon weg */ }
+}
+
+// Einmal je Minute nachsehen, ob noch jemand hinsieht. Meldet sich zehn Minuten niemand, wird das Geraet beendet.
+// Zwei Wege, weil in den ersten Sekunden nach dem Start noch kein Geraet in der Liste steht: meldet sich eines,
+// wird es regulaer beendet (adb), sonst wird der qemu-Prozess selbst gesucht. Ohne den zweiten Weg bliebe ein
+// Emulator stehen, der waehrend des Hochfahrens vergessen wurde - genau der Fall, der gut drei GB belegt.
+function wacheStarten(sdk: string) {
+  if (wache) return;
+  let beschaeftigt = false;
+  wache = setInterval(async () => {
+    if (beschaeftigt) return;
+    if (!beruehrt || Date.now() - beruehrt < LEERLAUF_MS) return;
+    beschaeftigt = true;
+    try {
+      wacheBeenden();
+      let geraete: string[] = [];
+      try { geraete = (await stand(sdk)).geraete; } catch { /* Geraetefrage darf die Wache nicht aufhaengen */ }
+      if (geraete.length) await stoppen(sdk);
+      else { hartBeenden(); gestartet = 0; }
+      meldung = 'Der Emulator wurde nach zehn Minuten ohne Betrachter beendet, damit er keinen Speicher belegt.';
+      console.log('Android: Vorschau nach Leerlauf beendet.');
+    } finally { beschaeftigt = false; }
+  }, 60000);
+  wache.unref?.();
+}
+function wacheBeenden() { if (wache) { clearInterval(wache); wache = null; } }
+
 export async function stoppen(sdk: string): Promise<{ ok: boolean; meldung: string }> {
   const s = await stand(sdk);
   for (const g of s.geraete) await adb.adb(sdk, ['emu', 'kill'], { geraet: g, zeit: 8000 });
-  gestartet = 0; meldung = 'Der Emulator wurde beendet.';
+  gestartet = 0; beruehrt = 0; wacheBeenden(); meldung = 'Der Emulator wurde beendet.';
   return { ok: true, meldung: 'Emulator beendet.' };
 }
 
