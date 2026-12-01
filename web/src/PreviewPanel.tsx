@@ -1,8 +1,10 @@
-// Reiter Vorschau in der rechten Leiste: Entwicklungsseite des Projekts in einem Rahmen. Modus Web; Modus Android folgt später.
+// Reiter Vorschau in der rechten Leiste: Entwicklungsseite des Projekts in einem Rahmen (Modus Web) oder die App
+// auf dem Android-Emulator (Modus Android), bedienbar mit Maus und Finger.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { css } from './css';
 import { api } from './api';
 import { BrowserView } from './BrowserView';
+import { AndroidVorschau } from './AndroidVorschau';
 
 type Probe = { ok: boolean; status?: number; ms?: number; error?: string };
 const mono = "font-family:'JetBrains Mono',monospace;";
@@ -103,7 +105,7 @@ export function PreviewPanel({ projectId, notify }: { projectId: string | null; 
         <button onClick={() => setMode('android')} aria-pressed={mode === 'android'} style={css(btn + (mode === 'android' ? 'background:var(--acc);color:#04201c;border-color:var(--acc);' : ''))}>Android</button>
       </div>
       {mode === 'android' ? (
-        <div style={css('padding:16px;font-size:13px;color:var(--mu);line-height:1.5')}>Der Modus Android ist noch nicht gebaut. Er kommt nach dem Architekturentwurf für Android, weil Emulator und Bildübertragung vorher entschieden werden müssen.</div>
+        <AndroidVorschau projectId={projectId} notify={notify} />
       ) : (<>
         <div style={css('display:flex;align-items:center;gap:4px;padding:8px 12px;border-bottom:1px solid var(--bd)')}>
           <button className="ib" aria-label="Neu laden" title="Neu laden" onClick={() => (probe?.ok || force ? setNonce((n) => n + 1) : check(saved || url))}

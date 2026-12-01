@@ -31,6 +31,7 @@ import * as rollen from './rollen.ts';
 import { WorkspaceBrowser } from './browser.ts';
 import * as profile from './profile.ts';
 import * as vorschau from './vorschau.ts';
+import * as androidsdk from './android/sdk.ts';
 import * as ziel from './ziel.ts';
 import * as wiedervorholen from './wiedervorholen.ts';
 import * as commitwache from './commitwache.ts';
@@ -52,6 +53,7 @@ import { routenDoc, init as hauptInit12 } from './routen/doc.ts';
 import { routenEinspielStaende, routenProjektGit, routenEinspielAnhalten } from './routen/git.ts';
 import { WEITER } from './routen/weiter.ts';
 import { routenLauf } from './routen/lauf.ts';
+import { routenAndroid } from './routen/android.ts';
 import { routenGitbuch, init as hauptInit13 } from './routen/gitbuch.ts';
 import { routenUpdate, init as hauptInit14 } from './routen/update.ts';
 import * as update from './update.ts';
@@ -163,6 +165,9 @@ export type Haupt = typeof haupt;
 hauptInit1(haupt); hauptInit2(haupt); hauptInit3(haupt); hauptInit4(haupt); hauptInit5(haupt); hauptInit6(haupt); hauptInit7(haupt); hauptInit8(haupt); hauptInit9(haupt); hauptInit10(haupt); hauptInit11(haupt); hauptInit12(haupt); hauptInit13(haupt); hauptInit14(haupt); update.init(haupt);
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// Android-SDK einmal suchen und in die Umgebung eintragen: Gradle und der Pruefstand brauchen ANDROID_HOME,
+// sonst scheitert jeder Android-Lauf mit «SDK location not found».
+const ANDROID = androidsdk.richtetEin();
 const DATA = path.join(ROOT, 'data');
 const DIST = path.join(ROOT, 'web', 'dist');
 // Eigene Seiten, die der Agent herstellt (Uebersichten, Vergleichsbilder). Sie liegen ausserhalb des Bauordners,
@@ -1786,6 +1791,7 @@ const server = http.createServer(async (req, res) => {
     }
     { const r = await routenVorhaben(req, res, url, m, parts); if (r !== WEITER) return; }
     { const r = await routenEinspielAnhalten(req, res, url, m, parts); if (r !== WEITER) return; }
+    { const r = await routenAndroid(haupt, req, res, url, m, parts); if (r !== WEITER) return; }
     if (parts[1] === 'shutdown' && !parts[2] && m === 'POST') { json(res, 200, { ok: true }); setTimeout(shutdown, 200); return; }
     if (parts[1] === 'projects' && parts[2] && parts[3] === 'preview') {
       const p = db.project(parts[2]); if (!p) throw httpError(404, 'Projekt nicht gefunden');

@@ -1,0 +1,135 @@
+// Routen der Android-Vorschau: Gerät starten, Bild ansehen, tippen, Projekt-App bauen und starten.
+// Das Gerät ist eines für alle Projekte; das Projekt bestimmt nur, welche App darauf läuft.
+import http from 'node:http';
+import path from 'node:path';
+import * as sdk from '../android/sdk.ts';
+import * as geraet from '../android/geraet.ts';
+import * as kino from '../android/kino.ts';
+import * as bauen from '../android/bauen.ts';
+import * as adb from '../android/adb.ts';
+import type { Haupt } from '../main.ts';
+import { WEITER } from './weiter.ts';
+
+// Der letzte Bau je Projekt laeuft im Hintergrund; die Oberflaeche fragt seinen Stand ab, statt zu warten.
+type Bau = { laeuft: boolean; seit: number; schritte: string[]; ok: boolean; paket: string };
+const bauStand = new Map<string, Bau>();
+
+function sdkOrdner(): string | null {
+  const s = sdk.richtetEin();
+  return s.ordner;
+}
+
+async function erstesGeraet(s: string): Promise<string> {
+  const d = await adb.adb(s, ['devices'], { zeit: 8000 });
+  return adb.geraeteAus(d.text).serien.find((x) => x.startsWith('emulator-')) || '';
+}
+
+export async function routenAndroid(haupt: Haupt, req: http.IncomingMessage, res: http.ServerResponse, url: URL, m: string, parts: string[]) {
+  if (parts[1] !== 'android') return WEITER;
+  const s = sdkOrdner();
+  const was = parts[2] || '';
+
+  if (was === 'stand' && m === 'GET') {
+    const st = await geraet.stand(s);
+    const geraetName = st.geraete.find((x) => x.startsWith('emulator-')) || '';
+    const groesse = geraetName ? await kino.geraeteGroesse(s!, geraetName) : null;
+    const p = url.searchParams.get('projekt');
+    const pj = p ? haupt.db.project(p) : null;
+    return haupt.json(res, 200, {
+      ...st,
+      geraet: geraetName,
+      groesse,
+      sende: geraetName ? kino.senderFuer(s!, geraetName).stand() : null,
+      androidProjekt: pj ? bauen.istAndroidProjekt(pj.folder) : false,
+      jdk: sdk.findeJdk(),
+      bau: p ? bauStand.get(p) || null : null,
+      zuletzt: pj ? bauen.zuletztInstalliert(pj.folder) : null,
+    });
+  }
+
+  if (was === 'start' && m === 'POST') {
+    if (!s) throw haupt.httpError(409, 'Kein Android-SDK gefunden.');
+    const r = await geraet.starten(s);
+    if (!r.ok) throw haupt.httpError(409, r.meldung);
+    // Der Start selbst kehrt sofort zurück; das Hochfahren dauert ein bis zwei Minuten. Im Hintergrund wird darauf
+    // gewartet und der Sperrbildschirm weggenommen, damit die Vorschau ohne Handgriff ein Bild zeigt.
+    void geraet.warteAufStart(s).then((w) => { if (!w.ok) console.log('Android: ' + w.meldung); });
+    return haupt.json(res, 200, r);
+  }
+
+  if (was === 'stoppen' && m === 'POST') {
+    if (!s) throw haupt.httpError(409, 'Kein Android-SDK gefunden.');
+    return haupt.json(res, 200, await geraet.stoppen(s));
+  }
+
+  // Ein einzelnes Bild: Ersatz für Fenster ohne Videounterstützung und Grundlage für Beweisfotos.
+  if (was === 'bild' && m === 'GET') {
+    if (!s) throw haupt.httpError(409, 'Kein Android-SDK gefunden.');
+    const g = await erstesGeraet(s);
+    if (!g) throw haupt.httpError(409, 'Der Emulator läuft nicht.');
+    const b = await geraet.bild(s, g);
+    if (!b.ok) throw haupt.httpError(409, b.meldung);
+    res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store', 'content-length': b.png.length });
+    res.end(b.png); return;
+  }
+
+  // Der laufende Videostrom. Er wird nicht im Stück geliefert, sondern fortlaufend, bis das Fenster schließt.
+  if (was === 'kino' && m === 'GET') {
+    if (!s) throw haupt.httpError(409, 'Kein Android-SDK gefunden.');
+    const g = await erstesGeraet(s);
+    if (!g) throw haupt.httpError(409, 'Der Emulator läuft nicht.');
+    const groesse = url.searchParams.get('groesse') || undefined;
+    res.writeHead(200, { 'content-type': 'video/h264', 'cache-control': 'no-store', 'connection': 'keep-alive', 'x-geraet': g });
+    const ab = kino.senderFuer(s, g, groesse).anhaengen((stueck) => { try { res.write(stueck); } catch { /* Fenster zu */ } });
+    const ende = () => { ab(); try { res.end(); } catch { /* schon zu */ } };
+    req.on('close', ende); res.on('close', ende);
+    return;
+  }
+
+  if (was === 'logcat' && m === 'GET') {
+    if (!s) throw haupt.httpError(409, 'Kein Android-SDK gefunden.');
+    const g = await erstesGeraet(s);
+    if (!g) throw haupt.httpError(409, 'Der Emulator läuft nicht.');
+    const p = url.searchParams.get('projekt');
+    const pj = p ? haupt.db.project(p) : null;
+    const paket = pj ? bauen.zuletztInstalliert(pj.folder)?.paket || '' : '';
+    return haupt.json(res, 200, { text: await bauen.logcat(s, g, paket) });
+  }
+
+  if (m !== 'POST') throw haupt.httpError(405, 'Methode nicht erlaubt');
+  const b: any = await haupt.readBody(req);
+
+  // Bedienung: die Punkte kommen in Gerätepunkten, so wie das Gerät sie erwartet.
+  if (was === 'tippen' || was === 'wischen' || was === 'text' || was === 'taste') {
+    if (!s) throw haupt.httpError(409, 'Kein Android-SDK gefunden.');
+    const g = await erstesGeraet(s);
+    if (!g) throw haupt.httpError(409, 'Der Emulator läuft nicht.');
+    let r: adb.Aus;
+    if (was === 'tippen') r = await adb.tippen(s, g, Number(b.x) || 0, Number(b.y) || 0);
+    else if (was === 'wischen') r = await adb.wischen(s, g, Number(b.x1) || 0, Number(b.y1) || 0, Number(b.x2) || 0, Number(b.y2) || 0, Number(b.ms) || 250);
+    else if (was === 'text') r = await adb.schreiben(s, g, String(b.text || ''));
+    else r = await adb.taste(s, g, String(b.code || ''));
+    if (!r.ok) throw haupt.httpError(409, r.text || 'Die Eingabe kam nicht an.');
+    return haupt.json(res, 200, { ok: true });
+  }
+
+  // Die App des Projekts bauen, installieren und starten. Das dauert Minuten, deshalb im Hintergrund.
+  if (was === 'bauen' && m === 'POST') {
+    const p = haupt.db.project(String(b.projekt || ''));
+    if (!p) throw haupt.httpError(404, 'Projekt nicht gefunden');
+    if (!s) throw haupt.httpError(409, 'Kein Android-SDK gefunden.');
+    if (!bauen.istAndroidProjekt(p.folder)) throw haupt.httpError(409, 'Im Projektordner liegt kein Android-Projekt mit Gradle-Wrapper.');
+    const g = await erstesGeraet(s);
+    if (!g) throw haupt.httpError(409, 'Der Emulator läuft nicht. Erst das Gerät starten.');
+    const vorher = bauStand.get(p.id);
+    if (vorher?.laeuft) return haupt.json(res, 200, { ok: true, text: 'Es läuft schon ein Bau.', bau: vorher });
+    const lauf: Bau = { laeuft: true, seit: Date.now(), schritte: ['Bau gestartet: ' + path.basename(p.folder)], ok: false, paket: '' };
+    bauStand.set(p.id, lauf);
+    bauen.aufsGeraet(p.folder, s, g, Array.isArray(b.zusatz) ? b.zusatz.map(String) : [])
+      .then((r) => { bauStand.set(p.id, { laeuft: false, seit: Date.now(), schritte: r.schritte, ok: r.ok, paket: r.paket }); })
+      .catch((e) => { bauStand.set(p.id, { laeuft: false, seit: Date.now(), schritte: ['Abbruch: ' + e.message], ok: false, paket: '' }); });
+    return haupt.json(res, 200, { ok: true, text: 'Der Bau läuft im Hintergrund.', bau: lauf });
+  }
+
+  throw haupt.httpError(404, 'Unbekannter Android-Aufruf');
+}
