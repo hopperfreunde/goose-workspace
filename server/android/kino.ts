@@ -48,7 +48,11 @@ export class Sender {
 
   stand() { return { laeuft: this.läuft, kunden: this.kunden.size, fehler: this.fehler, seit: this.seit }; }
 
+  // Ein neues Fenster bekommt den gemerkten Abschnitt nur, wenn der wirklich mit einer Bildbeschreibung beginnt.
+  // Sonst startet die Aufnahme neu: der Strom beginnt dann sauber mit Beschreibung und Schlüsselbild, statt mit
+  // Bildresten, die kein Browser entschlüsseln kann (das sah bisher wie eine schwarze Fläche aus).
   anhaengen(fn: Zuschauer): () => void {
+    if (this.puffer.length && !beginntMitBeschreibung(this.puffer)) this.stoppen();
     this.starten();
     if (this.puffer.length) { try { fn(this.puffer); } catch { /* Fenster schon weg */ } }
     this.kunden.add(fn);
@@ -58,27 +62,29 @@ export class Sender {
   private starten() {
     if (this.proc) return;
     const exe = this.sdk + '/platform-tools/' + (process.platform === 'win32' ? 'adb.exe' : 'adb');
-    // Zeitgrenze 170 Sekunden: screenrecord beendet sich selbst, danach wird neu gestartet. Der Strom beginnt
-    // jedes Mal mit einer neuen Bildbeschreibung, das verkraftet der Browser.
-    const args = ['-s', this.geraet, 'exec-out', 'screenrecord', '--time-limit', '170', '--size', this.groesse, '--bit-rate', '4000000', '--output-format=h264', '-'];
+    // Zeitgrenze 30 Sekunden: screenrecord beendet sich selbst, danach wird neu gestartet. Der Strom beginnt
+    // jedes Mal mit einer neuen Bildbeschreibung, damit sich ein Fenster nach einem Neuladen schnell erholt.
+    const args = ['-s', this.geraet, 'exec-out', 'screenrecord', '--time-limit', '30', '--size', this.groesse, '--bit-rate', '4000000', '--output-format=h264', '-'];
     this.fehler = '';
     try { this.proc = spawn(exe, args, { windowsHide: true, env: process.env }); }
     catch (e: any) { this.fehler = 'Start fehlgeschlagen: ' + e.message; this.proc = null; return; }
     this.läuft = true; this.seit = Date.now();
     this.proc.stdout?.on('data', (d: Buffer) => this.verteilen(d));
     this.proc.stderr?.on('data', (d: Buffer) => { this.fehler = String(d).slice(0, 300); });
+    const p = this.proc;
     const ende = () => {
+      if (this.proc !== p) return; // Es laeuft schon eine neue Aufnahme; deren Zustand darf nicht ueberschrieben werden.
       this.proc = null; this.läuft = false;
       if (this.kunden.size) setTimeout(() => this.starten(), 800);
     };
-    this.proc.on('close', ende); this.proc.on('error', ende);
+    p.on('close', ende); p.on('error', ende);
   }
 
   private verteilen(d: Buffer) {
     this.puffer = Buffer.concat([this.puffer, d]);
     const abschnitt = abschnittStart(this.puffer);
     if (abschnitt > 0) this.puffer = this.puffer.subarray(abschnitt);
-    if (this.puffer.length > 6 * 1024 * 1024) this.puffer = Buffer.alloc(0);
+    if (this.puffer.length > 4 * 1024 * 1024) { this.stoppen(); this.starten(); return; }
     for (const k of this.kunden) { try { k(d); } catch { this.kunden.delete(k); } }
   }
 
@@ -94,6 +100,15 @@ export class Sender {
     }, 15000);
     t.unref?.();
   }
+}
+
+// Beginnt ein Stück mit der Bildbeschreibung (Typ 7)? Nur dann ist es als Anfang für ein neues Fenster brauchbar.
+export function beginntMitBeschreibung(d: Buffer): boolean {
+  if (d.length < 6) return false;
+  for (let i = 0; i + 4 < d.length && i < 64; i++) {
+    if (d[i] === 0 && d[i + 1] === 0 && d[i + 2] === 0 && d[i + 3] === 1) return (d[i + 4] & 0x1f) === 7;
+  }
+  return false;
 }
 
 const sender = new Map<string, Sender>();

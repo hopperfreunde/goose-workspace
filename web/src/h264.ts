@@ -56,6 +56,7 @@ export class Film {
   private rest: Uint8Array = new Uint8Array(0);
   private bilder: Uint8Array[] = [];
   private hatBild = false;
+  private hatSchluessel = false;
   private dec: any = null;
   private zeit = 0;
   private angemeldet = '';
@@ -107,13 +108,19 @@ export class Film {
     alle.set(this.rest, 0); alle.set(d, this.rest.length);
     const { einheiten, rest } = zerlegen(alle);
     this.rest = rest;
+    // Ein Strom, der mitten im Bild beginnt (etwa wenn ein Fenster später dazukommt), ist ohne Beschreibung und
+    // Schlüsselbild nicht zu entschlüsseln. Bis beides da ist, wird nichts an den Entschlüssler gegeben; sonst
+    // meldet er «Decoding error» und die Vorschau bleibt schwarz.
     for (const n of einheiten) {
       const t = typ(n);
-      if (t === 7) { this.sps = n; continue; }
+      if (t === 7) { this.sps = n; this.hatSchluessel = false; continue; }
       if (t === 8) { this.pps = n; continue; }
       if (t === 9 || t === 6) continue; // Zugriffseinheit-Grenze und Zusatzdaten braucht der Browser nicht
       if (t >= 1 && t <= 5) {
+        if (!this.sps || !this.pps) continue;
+        if (!this.hatSchluessel) { if (t !== 5) continue; this.hatSchluessel = true; }
         if (this.hatBild) this.abgeben();
+        if (this.bilder.length > 60) this.bilder = []; // Bei einem Fehlschlag nicht endlos sammeln.
         this.bilder.push(n); this.hatBild = true;
       }
     }

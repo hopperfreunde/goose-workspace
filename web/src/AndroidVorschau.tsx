@@ -3,7 +3,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { css } from './css';
 import { api } from './api';
-import { Film, unterstuetzt } from './h264';
 
 type Stand = {
   sdk: string | null; emulator: boolean; avd: boolean; geraete: string[]; fremd: string[];
@@ -15,6 +14,7 @@ type Stand = {
   bau: { laeuft: boolean; seit: number; schritte: string[]; ok: boolean; paket: string } | null;
   zuletzt: { paket: string; zeit: number } | null;
   pruefstandLaeuft: boolean;
+  film: { pfad: string | null; holt: boolean; meldung: string; laeuft: boolean; kunden: number; fehler: string; bilder: number; seit: number } | null;
 };
 
 const btn = 'height:28px;padding:0 10px;border:1px solid var(--bd);border-radius:7px;background:transparent;color:var(--tx);cursor:pointer;font-size:12px;';
@@ -24,13 +24,8 @@ export function AndroidVorschau({ projectId, notify }: { projectId: string; noti
   const [stand, setStand] = useState<Stand | null>(null);
   const [fehler, setFehler] = useState('');
   const [beschaeftigt, setBeschaeftigt] = useState('');
-  const [bildUrl, setBildUrl] = useState('');
   const [text, setText] = useState('');
-  const leinwand = useRef<HTMLCanvasElement>(null);
-  const film = useRef<Film | null>(null);
-  const abbruch = useRef<AbortController | null>(null);
   const ersterKlick = useRef<{ x: number; y: number; t: number } | null>(null);
-  const [bilder, setBilder] = useState(0);
   const appVersucht = useRef(false);
   const [ohneBildSeit, setOhneBildSeit] = useState(0);
 
@@ -41,50 +36,10 @@ export function AndroidVorschau({ projectId, notify }: { projectId: string; noti
 
   useEffect(() => { hole(); const t = setInterval(hole, 4000); return () => clearInterval(t); }, [hole]);
 
-  // Der Videostrom läuft, solange das Gerät läuft und der Browser Videos entschlüsseln kann.
-  const videoMoeglich = unterstuetzt();
-  useEffect(() => {
-    const startbar = !!stand?.laeuft && videoMoeglich;
-    if (!startbar) { abbruch.current?.abort(); abbruch.current = null; return; }
-    if (abbruch.current) return;
-    const c = new AbortController(); abbruch.current = c;
-    (async () => {
-      try {
-        const r = await fetch('/api/android/kino', { headers: { 'x-token': token() }, signal: c.signal });
-        if (!r.ok || !r.body) throw new Error('Videostrom nicht verfügbar (' + r.status + ')');
-        if (!film.current && leinwand.current) film.current = new Film(leinwand.current, (m) => setFehler(m));
-        const leser = r.body.getReader();
-        for (; ;) {
-          const { value, done } = await leser.read();
-          if (done) break;
-          if (value) film.current?.stueck(value);
-        }
-        setFehler('Der Videostrom ist zu Ende gegangen. Er wird gleich neu geöffnet.');
-      } catch (e: any) { if (e.name !== 'AbortError') setFehler('Videostrom: ' + e.message); }
-      finally { if (abbruch.current === c) abbruch.current = null; }
-    })();
-    const z = setInterval(() => setBilder(film.current?.bilder2 || 0), 1000);
-    return () => { c.abort(); clearInterval(z); };
-  }, [stand?.laeuft, videoMoeglich]);
-
-  // Ersatz ohne Videounterstützung: einzelne Bilder, so oft das Gerät sie hergibt.
-  useEffect(() => {
-    if (!stand?.laeuft || videoMoeglich) return;
-    let lebt = true; let url = '';
-    const tick = async () => {
-      try {
-        const r = await fetch('/api/android/bild', { headers: { 'x-token': token() } });
-        if (!r.ok) return;
-        const b = await r.blob();
-        if (!lebt) return;
-        const neu = URL.createObjectURL(b);
-        setBildUrl((alt) => { if (alt) URL.revokeObjectURL(alt); return neu; });
-        url = neu;
-      } catch { /* nächstes Bild */ }
-    };
-    tick(); const t = setInterval(tick, 2500);
-    return () => { lebt = false; clearInterval(t); if (url) URL.revokeObjectURL(url); };
-  }, [stand?.laeuft, videoMoeglich]);
+  // Das Bild kommt als Folge einzelner Fotos vom Server (ffmpeg macht sie aus der Geräteaufnahme). Der Browser
+  // zeigt sie ohne eigenen Videodecoder an; genau daran blieb die Fläche vorher schwarz.
+  const filmBild = stand?.film;
+  const bilder = filmBild?.bilder || 0;
 
   // Nach einem Geraetestart zeigt die Vorschau sonst nur den Systemstartbildschirm. Deshalb wird die zuletzt
   // installierte App des Projekts von selbst geoeffnet: kurz nach dem Hochfahren, und bis zu drei Anlaeufe, weil das
@@ -125,7 +80,7 @@ export function AndroidVorschau({ projectId, notify }: { projectId: string; noti
     setBeschaeftigt(''); hole();
   };
 
-  const geraetPunkt = (e: React.MouseEvent<HTMLCanvasElement>) => {
+  const geraetPunkt = (e: React.MouseEvent<HTMLElement>) => {
     const c = e.currentTarget; const r = c.getBoundingClientRect();
     const g = stand?.groesse || { breite: 1080, hoehe: 2400 };
     const x = Math.round(((e.clientX - r.left) / r.width) * g.breite);
@@ -159,7 +114,8 @@ export function AndroidVorschau({ projectId, notify }: { projectId: string; noti
       </div>
       <div style={css('padding:4px 12px;font-size:12px;color:var(--mu)')}>
         {stand.laeuft ? 'Gerät ' + (stand.geraet || (stand.geraete[0] || '')) + ' läuft' + (stand.seit ? ' seit ' + Math.round((Date.now() - stand.seit) / 60000) + ' min' : '') + '.' : (stand.meldung || 'Das Gerät ist aus.')}
-        {stand.laeuft && videoMoeglich ? ' Bild: ' + bilder + ' Bilder.' : stand.laeuft ? ' Ihr Browser kann keine Videos entschlüsseln; ich zeige einzelne Bilder.' : ''}
+        {stand.laeuft ? ' Bild: ' + bilder + ' Bilder.' : ''}
+        {stand.laeuft && filmBild && !filmBild.pfad ? (filmBild.holt ? ' Die Bildhilfe (ffmpeg) wird gerade geholt, das dauert ein bis zwei Minuten.' : (filmBild.meldung ? ' ' + filmBild.meldung : '')) : ''}
         {stand.zuletzt ? ' Zuletzt installiert: ' + stand.zuletzt.paket + '.' : ''}
       </div>
       {stand.pruefstandLaeuft && (
@@ -172,15 +128,18 @@ export function AndroidVorschau({ projectId, notify }: { projectId: string; noti
           {stand.bau.schritte.map((s, i) => <div key={i}>· {s}</div>)}
         </div>
       )}
-      {fehler && <div style={css('padding:0 12px 6px;font-size:12px;color:#e08a8a')}>{fehler}</div>}
+      {(fehler || (stand.laeuft && bilder === 0 && !!filmBild?.fehler)) && (
+        <div style={css('padding:0 12px 6px;font-size:12px;color:#e08a8a')}>{fehler || filmBild?.fehler}</div>
+      )}
       <div style={css('position:relative;flex:1 1 0;min-height:0;display:flex;align-items:center;justify-content:center;padding:8px 12px 12px;gap:8px')}>
-        {stand.laeuft && videoMoeglich && bilder === 0 && ohneBildSeit >= 8 && (
+        {stand.laeuft && bilder === 0 && ohneBildSeit >= 8 && (
           <div style={css('position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);max-width:260px;padding:10px 12px;border-radius:10px;background:rgba(20,22,24,.82);color:#d8dadd;font-size:12px;line-height:1.45;text-align:center;pointer-events:none;z-index:2')}>
             Noch kein Bild vom Gerät. Es fährt noch hoch, oder die App zeigt gerade nichts. Mit „Bildschirm" weckst du es, mit „Home" und der App-Schaltfläche holst du die App nach vorn.
           </div>
         )}
-        {stand.laeuft && videoMoeglich ? (
-          <canvas ref={leinwand} width={540} height={1200}
+        {stand.laeuft ? (
+          <img key={stand.seit} src={'/api/android/bildstrom?token=' + token()}
+            alt="Android-Vorschau"
             onClick={(e) => { const p = geraetPunkt(e); const t = Date.now(); const a = ersterKlick.current;
               if (a && t - a.t < 600 && Math.abs(a.x - p.x) + Math.abs(a.y - p.y) < 25) { ersterKlick.current = null; return; }
               ersterKlick.current = null; tu('tippen', p, ''); }}
@@ -192,9 +151,7 @@ export function AndroidVorschau({ projectId, notify }: { projectId: string; noti
               if (dx < 15 && dy < 15) return;
               const g = stand.groesse || { breite: 1080, hoehe: 2400 };
               tu('wischen', { x1: Math.round(a.x * g.breite), y1: Math.round(a.y * g.hoehe), x2: Math.round(x2 * g.breite), y2: Math.round(y2 * g.hoehe), ms: 220 }, ''); }}
-            style={css('height:100%;max-height:100%;max-width:100%;aspect-ratio:' + ((stand.groesse?.breite || 1080) / (stand.groesse?.hoehe || 2400)) + ';border:1px solid var(--bd);border-radius:14px;background:#000;cursor:pointer;touch-action:none')} />
-        ) : stand.laeuft && bildUrl ? (
-          <img src={bildUrl} alt="Android-Vorschau" style={css('height:100%;max-height:100%;max-width:100%;border:1px solid var(--bd);border-radius:14px;background:#000')} />
+            style={css('height:100%;max-height:100%;max-width:100%;aspect-ratio:' + ((stand.groesse?.breite || 1080) / (stand.groesse?.hoehe || 2400)) + ';border:1px solid var(--bd);border-radius:14px;background:#000;cursor:pointer;touch-action:none;object-fit:contain')} />
         ) : (
           <div style={css('flex:1 1 0;min-height:160px;border:1px dashed var(--bd);border-radius:10px;display:flex;align-items:center;justify-content:center;padding:16px;text-align:center;font-size:13px;color:var(--mu);line-height:1.5')}>
             {beschaeftigt || (stand.laeuft ? 'Das Gerät ist bereit, das Bild kommt gleich.' : 'Starte das Gerät, um die App zu sehen und zu bedienen. Der erste Start dauert ein bis zwei Minuten.')}

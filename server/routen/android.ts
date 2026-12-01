@@ -5,6 +5,8 @@ import path from 'node:path';
 import * as sdk from '../android/sdk.ts';
 import * as geraet from '../android/geraet.ts';
 import * as kino from '../android/kino.ts';
+import * as bildstrom from '../android/bildstrom.ts';
+import * as ffmpeg from '../android/ffmpeg.ts';
 import * as bauen from '../android/bauen.ts';
 import * as adb from '../android/adb.ts';
 import * as pruefstand from '../pruefstand/index.ts';
@@ -41,6 +43,7 @@ export async function routenAndroid(haupt: Haupt, req: http.IncomingMessage, res
       geraet: geraetName,
       groesse,
       sende: geraetName ? kino.senderFuer(s!, geraetName).stand() : null,
+      film: geraetName ? { ...ffmpeg.stand(), ...bildstrom.standFuer(geraetName) } : null,
       androidProjekt: pj ? bauen.istAndroidProjekt(pj.folder) : false,
       jdk: sdk.findeJdk(),
       bau: p ? bauStand.get(p) || null : null,
@@ -73,6 +76,32 @@ export async function routenAndroid(haupt: Haupt, req: http.IncomingMessage, res
     if (!b.ok) throw haupt.httpError(409, b.meldung);
     res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store', 'content-length': b.png.length });
     res.end(b.png); return;
+  }
+
+  // Die Bildfolge: ffmpeg macht aus der Geräteaufnahme einzelne JPEG-Bilder. Das zeigt jeder Browser, auch
+  // wenn er keine Videos entschlüsseln kann (genau daran blieb die Fläche bisher schwarz).
+  if (was === 'bildstrom' && m === 'GET') {
+    if (!s) throw haupt.httpError(409, 'Kein Android-SDK gefunden.');
+    const g = await erstesGeraet(s);
+    if (!g) throw haupt.httpError(409, 'Der Emulator läuft nicht.');
+    const ff = ffmpeg.finde();
+    if (!ff) {
+      void ffmpeg.sicherstellen();
+      throw haupt.httpError(409, ffmpeg.stand().meldung || 'Die Bildhilfe (ffmpeg) fehlt und wird gerade geholt.');
+    }
+    res.writeHead(200, {
+      'content-type': 'multipart/x-mixed-replace; boundary=rahmen',
+      'cache-control': 'no-store', 'connection': 'keep-alive', 'x-geraet': g,
+    });
+    const ab = bildstrom.stromFuer(s, g, ff).anhaengen((jpg) => {
+      try {
+        res.write('--rahmen\r\nContent-Type: image/jpeg\r\nContent-Length: ' + jpg.length + '\r\n\r\n');
+        res.write(jpg); res.write('\r\n');
+      } catch { /* Fenster zu */ }
+    });
+    const ende = () => { ab(); try { res.end(); } catch { /* schon zu */ } };
+    req.on('close', ende); res.on('close', ende);
+    return;
   }
 
   // Der laufende Videostrom. Er wird nicht im Stück geliefert, sondern fortlaufend, bis das Fenster schließt.

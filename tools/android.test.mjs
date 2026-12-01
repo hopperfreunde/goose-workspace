@@ -9,6 +9,8 @@ import path from 'node:path';
 import * as sdk from '../server/android/sdk.ts';
 import * as kino from '../server/android/kino.ts';
 import * as bauen from '../server/android/bauen.ts';
+import * as bildstrom from '../server/android/bildstrom.ts';
+import * as ffmpeg from '../server/android/ffmpeg.ts';
 import { zerlegen, typ, beschreibung, alsBild } from '../web/src/h264.ts';
 
 const kopf = Buffer.from([0, 0, 0, 1]);
@@ -48,6 +50,13 @@ const strom = Buffer.concat([
 ]);
 const arten = kino.nals(strom).map((x) => x.typ);
 assert.deepEqual(arten, [7, 8, 5, 1]);
+// K-neu: Ein gemerktes Stück taugt nur als Anfang, wenn es mit der Bildbeschreibung beginnt. Genau daran
+// scheiterte die Vorschau: ein später dazukommendes Fenster bekam Bildreste und blieb schwarz.
+const mitSps = Buffer.concat([kopf, Buffer.from([0x67, 0x42, 0xc0, 0x29, 0x8d]), kopf, Buffer.from([0x65, 0x88])]);
+const ohneSps = Buffer.concat([kopf, Buffer.from([0x41, 0x9a, 0x11]), kopf, Buffer.from([0x41, 0x22])]);
+assert.equal(kino.beginntMitBeschreibung(mitSps), true, 'SPS am Anfang ist ein brauchbarer Anfang');
+assert.equal(kino.beginntMitBeschreibung(ohneSps), false, 'Bildreste ohne Beschreibung sind es nicht');
+assert.equal(kino.beginntMitBeschreibung(Buffer.alloc(0)), false, 'Ein leerer Puffer beginnt mit nichts');
 assert.equal(kino.abschnittStart(strom), 0, 'der Abschnitt beginnt bei der ersten Beschreibung');
 // Steht davor noch ein Folgebild, beginnt der zeigbare Abschnitt erst bei der Beschreibung davor.
 const mitVorlauf = Buffer.concat([kopf, Buffer.from([0x41, 0x9a]), strom]);
@@ -95,6 +104,30 @@ const alt = path.join(apkOrdner, 'alt.apk'); const neu = path.join(apkOrdner, 'n
 fs.writeFileSync(alt, 'a'); fs.writeFileSync(neu, 'b');
 fs.utimesSync(alt, new Date(2020, 1, 1), new Date(2020, 1, 1));
 assert.equal(bauen.neuestesApk(projekt), neu);
+
+// K9: Aus dem JPEG-Strom werden nur vollständige Bilder herausgeschnitten; ein angefangenes bleibt als Rest.
+const bild1 = Buffer.from([0xff, 0xd8, 1, 2, 3, 0xff, 0xd9]);
+const bild2 = Buffer.from([0xff, 0xd8, 9, 9, 0xff, 0xd9]);
+const beides = bildstrom.trenne(Buffer.concat([bild1, bild2]));
+assert.equal(beides.bilder.length, 2, 'zwei Bilder');
+assert.deepEqual([...beides.bilder[1]], [...bild2], 'das zweite Bild kommt unverändert an');
+assert.equal(beides.rest.length, 0, 'nichts bleibt liegen');
+const halb = bildstrom.trenne(Buffer.concat([bild1, bild2.subarray(0, 3)]));
+assert.equal(halb.bilder.length, 1, 'nur das erste ist fertig');
+assert.deepEqual([...halb.rest], [...bild2.subarray(0, 3)], 'der Anfang des zweiten wartet');
+
+// K10: Ein Rest ohne Bildanfang darf nicht wachsen. Nur ein einzelnes Schlussbyte wird aufgehoben, weil daraus
+// im nächsten Stück ein Bildanfang werden kann.
+const muell = bildstrom.trenne(Buffer.from([1, 2, 3, 4, 5]));
+assert.equal(muell.bilder.length, 0);
+assert.equal(muell.rest.length, 0, 'Müll ohne Bildanfang wird verworfen');
+assert.deepEqual([...bildstrom.trenne(Buffer.from([1, 2, 0xff])).rest], [0xff], 'ein Schlussbyte 0xFF bleibt');
+
+// K11: Die Bildhilfe wird nur als vorhanden gemeldet, wenn die Datei wirklich ffmpeg ist.
+assert.equal(ffmpeg.istFfmpeg('/gibt/es/nicht'), false);
+const falsch = path.join(tmp, 'ffmpeg'); fs.writeFileSync(falsch, 'kein Programm'); fs.chmodSync(falsch, 0o755);
+assert.equal(ffmpeg.istFfmpeg(falsch), false, 'ein leeres Skript ist kein ffmpeg');
+assert.ok(ffmpeg.kandidaten({ PATH: '' }).length > 0, 'es gibt immer Suchorte');
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log('Android-Vorschau: alle Prüfungen bestanden');
