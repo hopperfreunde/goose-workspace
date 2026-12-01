@@ -10,6 +10,7 @@ import * as sdk from '../server/android/sdk.ts';
 import * as kino from '../server/android/kino.ts';
 import * as bauen from '../server/android/bauen.ts';
 import * as bildstrom from '../server/android/bildstrom.ts';
+import * as geraet from '../server/android/geraet.ts';
 import * as ffmpeg from '../server/android/ffmpeg.ts';
 import { zerlegen, typ, beschreibung, alsBild } from '../web/src/h264.ts';
 
@@ -128,6 +129,21 @@ assert.equal(ffmpeg.istFfmpeg('/gibt/es/nicht'), false);
 const falsch = path.join(tmp, 'ffmpeg'); fs.writeFileSync(falsch, 'kein Programm'); fs.chmodSync(falsch, 0o755);
 assert.equal(ffmpeg.istFfmpeg(falsch), false, 'ein leeres Skript ist kein ffmpeg');
 assert.ok(ffmpeg.kandidaten({ PATH: '' }).length > 0, 'es gibt immer Suchorte');
+
+// K12: Zu einem Projekt gehoert die App aus seinem Gradle-Bau. Der Paketname steht dort als applicationId,
+// ersatzweise als namespace; ohne beides bleibt es leer. Darueber findet die Vorschau die App auch dann, wenn sie
+// nicht ueber «Bauen» installiert wurde und deshalb kein Installationsvermerk existiert.
+const pj = path.join(tmp, 'projekt'); fs.mkdirSync(path.join(pj, 'app'), { recursive: true });
+fs.writeFileSync(path.join(pj, 'app', 'build.gradle.kts'), 'android {\n namespace = "app.beispiel.app"\n defaultConfig { applicationId = "app.beispiel" }\n}');
+assert.equal(bauen.paketImProjekt(pj), 'app.beispiel', 'applicationId gewinnt vor namespace');
+fs.writeFileSync(path.join(pj, 'app', 'build.gradle.kts'), 'android {\n namespace = "app.nur.namespace"\n}');
+assert.equal(bauen.paketImProjekt(pj), 'app.nur.namespace', 'ohne applicationId gilt namespace');
+assert.equal(bauen.paketImProjekt(leer), '', 'ohne Gradle kein Paketname');
+
+// K13: Ein Klick im Bild wird auf Geraetepunkte umgerechnet. Stimmt das Verhaeltnis nicht, landet der Tippser
+// neben dem Knopf.
+assert.deepEqual(geraet.aufGeraet(360, 800, 720, 1600, { breite: 720, hoehe: 1600 }), { x: 360, y: 800 }, 'gleiche Groesse bleibt gleich');
+assert.deepEqual(geraet.aufGeraet(50, 100, 200, 400, { breite: 800, hoehe: 1600 }), { x: 200, y: 400 }, 'halbe Groesse verdoppelt');
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log('Android-Vorschau: alle Prüfungen bestanden');

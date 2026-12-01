@@ -90,3 +90,7 @@ export function richtetEin(k: string[] = kandidaten(), env: NodeJS.ProcessEnv = 
   if (neu) { env.PATH = teile.join(path.delimiter); gesetzt.push('PATH'); }
   return { ordner, gesetzt, jdk };
 }
+
+// Beim Laden gleich die Umgebung richten: Gradle und die Vorschau brauchen ANDROID_HOME ab dem ersten Aufruf,
+// sonst scheitert jeder Android-Lauf mit «SDK location not found».
+richtetEin();

@@ -31,7 +31,6 @@ import * as rollen from './rollen.ts';
 import { WorkspaceBrowser } from './browser.ts';
 import * as profile from './profile.ts';
 import * as vorschau from './vorschau.ts';
-import * as androidsdk from './android/sdk.ts';
 import * as ziel from './ziel.ts';
 import * as wiedervorholen from './wiedervorholen.ts';
 import * as commitwache from './commitwache.ts';
@@ -71,9 +70,8 @@ import { HttpError, httpError } from './httpFehler.ts';
 import * as statisch from './statisch.ts';
 import * as vurl from './vorschauurl.ts';
 import { anhaengeZuBloecken, anhaengeZuText } from './anhaenge.ts';
-// Wird der Server ohne die gewohnte Umgebung gestartet (etwa von einem Helfer ueber WMI), fehlt Git im Suchpfad,
-// und Projektstand, Commitwache und Groessenpruefung scheitern mit «spawn git ENOENT». Darum ergaenzt der Server
-// beim Start die ueblichen Installationsorte von Git, wenn keiner davon im Suchpfad steht.
+// Ohne gewohnte Umgebung (etwa von einem Helfer ueber WMI gestartet) fehlt Git im Suchpfad, und Projektstand,
+// Commitwache und Groessenpruefung scheitern mit «spawn git ENOENT»: darum die ueblichen Installationsorte ergaenzen.
 {
   const gitName = process.platform === 'win32' ? 'git.exe' : 'git';
   const imPfad = (process.env.PATH || '').split(path.delimiter).some((d) => !!d && fs.existsSync(path.join(d, gitName)));
@@ -165,13 +163,9 @@ export type Haupt = typeof haupt;
 hauptInit1(haupt); hauptInit2(haupt); hauptInit3(haupt); hauptInit4(haupt); hauptInit5(haupt); hauptInit6(haupt); hauptInit7(haupt); hauptInit8(haupt); hauptInit9(haupt); hauptInit10(haupt); hauptInit11(haupt); hauptInit12(haupt); hauptInit13(haupt); hauptInit14(haupt); update.init(haupt);
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-// Android-SDK einmal suchen und in die Umgebung eintragen: Gradle und der Pruefstand brauchen ANDROID_HOME,
-// sonst scheitert jeder Android-Lauf mit «SDK location not found».
-const ANDROID = androidsdk.richtetEin();
 const DATA = path.join(ROOT, 'data');
 const DIST = path.join(ROOT, 'web', 'dist');
-// Eigene Seiten, die der Agent herstellt (Uebersichten, Vergleichsbilder). Sie liegen ausserhalb des Bauordners,
-// damit sie einen neuen Build ueberleben, und werden von der App selbst unter /ansichten/ ausgeliefert.
+// Eigene Seiten des Agenten (Uebersichten, Vergleichsbilder) liegen ausserhalb des Bauordners, damit sie einen neuen Build ueberleben.
 const ANSICHTEN = path.join(DATA, 'ansichten');
 const BILDER = path.join(DATA, 'bilder');
 vorschau.init(path.join(ROOT, '.runtime'));

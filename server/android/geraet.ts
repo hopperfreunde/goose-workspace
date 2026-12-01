@@ -75,7 +75,31 @@ export async function anlegen(sdk: string, abbild = ABBILD): Promise<{ ok: boole
   if (avdVorhanden()) return { ok: true, meldung: 'Der Emulator ist schon angelegt.' };
   const r = await adb.ruf(avdmanagerExe(sdk), ['create', 'avd', '-n', AVD, '-k', abbild, '-d', 'pixel_6', '--force'], { zeit: 120000, eingabe: 'no\n' });
   if (!r.ok && !avdVorhanden()) return { ok: false, meldung: 'Emulator anlegen fehlgeschlagen: ' + r.text.slice(0, 400) };
+  leichterMachen();
   return { ok: true, meldung: 'Emulator angelegt.' };
+}
+
+// Das Gerät rechnet ohne echte Grafik (Software-Darstellung) und teilt sich den Rechner mit der App selbst. Ein
+// Bild mit 1080 Punkten Breite braucht dafür so viel Zeit, dass die System-Oberfläche von Android hängt und ein
+// Fenster «System UI isn't responding» alle Tippser schluckt. Mit 720 Punkten bleibt das Gerät bedienbar, und für
+// die Vorschau reicht es ohnehin: das Bild wird auf 432 Punkte Breite verkleinert übertragen.
+const LEICHT = { breite: 720, hoehe: 1600, dichte: 320 };
+
+export function leichterMachen(): boolean {
+  try {
+    const datei = path.join(avdOrdner(), AVD + '.avd', 'config.ini');
+    if (!fs.existsSync(datei)) return false;
+    let t = fs.readFileSync(datei, 'utf8');
+    const setze = (name: string, wert: number) => {
+      const rx = new RegExp('^' + name.replace(/\./g, '\\.') + '\\s*=.*$', 'm');
+      t = rx.test(t) ? t.replace(rx, name + ' = ' + wert) : t + '\n' + name + ' = ' + wert + '\n';
+    };
+    setze('hw.lcd.width', LEICHT.breite);
+    setze('hw.lcd.height', LEICHT.hoehe);
+    setze('hw.lcd.density', LEICHT.dichte);
+    fs.writeFileSync(datei, t);
+    return true;
+  } catch { return false; }
 }
 
 export async function starten(sdk: string): Promise<{ ok: boolean; meldung: string }> {
@@ -83,6 +107,7 @@ export async function starten(sdk: string): Promise<{ ok: boolean; meldung: stri
   if (s.laeuft) return { ok: true, meldung: 'Der Emulator läuft schon.' };
   if (!s.emulator) return { ok: false, meldung: 'Der Emulator ist nicht installiert. Im SDK fehlt das Paket «emulator».' };
   if (!s.avd) { const a = await anlegen(sdk); if (!a.ok) return a; }
+  leichterMachen();
   const args = ['-avd', AVD, '-no-window', '-no-audio', '-no-boot-anim', '-no-snapshot-save', '-gpu', 'swiftshader_indirect', '-memory', '1536', '-cores', '2', '-netdelay', 'none', '-netspeed', 'full'];
   try {
     prozess = spawn(emulatorExe(sdk), args, { detached: true, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: process.env });
@@ -116,6 +141,13 @@ export async function warteAufStart(sdk: string, sekunden = 180): Promise<{ ok: 
 }
 
 export async function entsperren(sdk: string, geraet: string) {
+  // Zwei Einstellungen, die die Vorschau bedienbar halten. Erstens keine Fehlerfenster: hängt die System-Oberfläche
+  // beim Hochfahren kurz, legt Android ein Fenster «System UI isn't responding» über das Bild, und jeder Tippser
+  // landet in diesem Fenster statt in der App. Zweitens keine Übergänge: sie kosten ohne echte Grafik nur Zeit.
+  await adb.adb(sdk, ['shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1'], { geraet, zeit: 6000 });
+  for (const s of ['window_animation_scale', 'transition_animation_scale', 'animator_duration_scale']) {
+    await adb.adb(sdk, ['shell', 'settings', 'put', 'global', s, '0'], { geraet, zeit: 6000 });
+  }
   await adb.adb(sdk, ['shell', 'wm', 'dismiss-keyguard'], { geraet, zeit: 6000 });
   await adb.adb(sdk, ['shell', 'input', 'keyevent', '82'], { geraet, zeit: 6000 });
 }

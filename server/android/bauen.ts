@@ -143,6 +143,33 @@ export async function aufsGeraet(ordner: string, sdk: string, geraet: string, zu
   return { ok: s.ok, schritte, paket, apk: b.apk };
 }
 
+// Auch ein Start von Hand zaehlt: sonst steht nach einem Geraetestart «zuletzt installiert» leer da und die App
+// kommt nicht von selbst auf den Schirm, obwohl sie installiert ist.
+export function merkeStart(ordner: string, paket: string) {
+  if (!paket) return;
+  const alt = zuletzt.get(ordner);
+  merke(ordner, { apk: alt?.apk || '', paket, zeit: Date.now() });
+}
+
+// Welche App zu einem Projekt gehoert, steht in seinem Gradle-Bau. Damit findet die Vorschau die App auch dann,
+// wenn sie nicht ueber «Bauen» installiert wurde und deshalb kein Vermerk ueber sie existiert.
+export function paketImProjekt(ordner: string): string {
+  for (const k of ['app/build.gradle.kts', 'app/build.gradle', 'build.gradle.kts', 'build.gradle']) {
+    try {
+      const t = fs.readFileSync(path.join(ordner, k), 'utf8');
+      const m = /applicationId\s*=?\s*["']([A-Za-z0-9_.]+)["']/.exec(t) || /namespace\s*=?\s*["']([A-Za-z0-9_.]+)["']/.exec(t);
+      if (m) return m[1];
+    } catch { /* naechste Datei */ }
+  }
+  return '';
+}
+
+export async function istInstalliert(sdk: string, geraet: string, paket: string): Promise<boolean> {
+  if (!paket) return false;
+  const r = await adb.adb(sdk, ['shell', 'pm', 'list', 'packages', paket], { geraet, zeit: 15000 });
+  return r.ok && r.text.includes('package:' + paket);
+}
+
 export function zuletztInstalliert(ordner: string) { return zuletzt.get(ordner) || null; }
 export function bautGerade(ordner: string) { return !!baut.get(ordner); }
 

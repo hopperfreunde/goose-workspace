@@ -28,6 +28,14 @@ export function AndroidVorschau({ projectId, notify }: { projectId: string; noti
   const ersterKlick = useRef<{ x: number; y: number; t: number } | null>(null);
   const appVersucht = useRef(false);
   const [ohneBildSeit, setOhneBildSeit] = useState(0);
+  // Ein Punkt an der getippten Stelle: ohne ihn sieht man nicht, ob der Tippser am Geraet angekommen ist.
+  const [marke, setMarke] = useState<{ x: number; y: number; n: number } | null>(null);
+  const markeWeg = useRef<any>(null);
+  const zeigeMarke = (x: number, y: number) => {
+    setMarke({ x, y, n: Date.now() });
+    if (markeWeg.current) clearTimeout(markeWeg.current);
+    markeWeg.current = setTimeout(() => setMarke(null), 450);
+  };
 
   const hole = useCallback(async () => {
     try { const s: Stand = await api('/api/android/stand?projekt=' + encodeURIComponent(projectId)); setStand(s); setFehler(''); }
@@ -115,6 +123,7 @@ export function AndroidVorschau({ projectId, notify }: { projectId: string; noti
       <div style={css('padding:4px 12px;font-size:12px;color:var(--mu)')}>
         {stand.laeuft ? 'Gerät ' + (stand.geraet || (stand.geraete[0] || '')) + ' läuft' + (stand.seit ? ' seit ' + Math.round((Date.now() - stand.seit) / 60000) + ' min' : '') + '.' : (stand.meldung || 'Das Gerät ist aus.')}
         {stand.laeuft ? ' Bild: ' + bilder + ' Bilder.' : ''}
+        {stand.laeuft ? ' Tippe oder ziehe direkt ins Bild, um das Gerät zu bedienen.' : ''}
         {stand.laeuft && filmBild && !filmBild.pfad ? (filmBild.holt ? ' Die Bildhilfe (ffmpeg) wird gerade geholt, das dauert ein bis zwei Minuten.' : (filmBild.meldung ? ' ' + filmBild.meldung : '')) : ''}
         {stand.zuletzt ? ' Zuletzt installiert: ' + stand.zuletzt.paket + '.' : ''}
       </div>
@@ -138,20 +147,28 @@ export function AndroidVorschau({ projectId, notify }: { projectId: string; noti
           </div>
         )}
         {stand.laeuft ? (
-          <img key={stand.seit} src={'/api/android/bildstrom?token=' + token()}
-            alt="Android-Vorschau"
-            onClick={(e) => { const p = geraetPunkt(e); const t = Date.now(); const a = ersterKlick.current;
-              if (a && t - a.t < 600 && Math.abs(a.x - p.x) + Math.abs(a.y - p.y) < 25) { ersterKlick.current = null; return; }
-              ersterKlick.current = null; tu('tippen', p, ''); }}
-            onPointerDown={(e) => { const r = e.currentTarget.getBoundingClientRect(); ersterKlick.current = { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height, t: Date.now() }; }}
-            onPointerUp={(e) => { const a = ersterKlick.current; ersterKlick.current = null; if (!a) return;
-              const r = e.currentTarget.getBoundingClientRect();
-              const x2 = (e.clientX - r.left) / r.width, y2 = (e.clientY - r.top) / r.height;
-              const dx = Math.abs(x2 - a.x) * r.width, dy = Math.abs(y2 - a.y) * r.height;
-              if (dx < 15 && dy < 15) return;
-              const g = stand.groesse || { breite: 1080, hoehe: 2400 };
-              tu('wischen', { x1: Math.round(a.x * g.breite), y1: Math.round(a.y * g.hoehe), x2: Math.round(x2 * g.breite), y2: Math.round(y2 * g.hoehe), ms: 220 }, ''); }}
-            style={css('height:100%;max-height:100%;max-width:100%;aspect-ratio:' + ((stand.groesse?.breite || 1080) / (stand.groesse?.hoehe || 2400)) + ';border:1px solid var(--bd);border-radius:14px;background:#000;cursor:pointer;touch-action:none;object-fit:contain')} />
+          <div style={css('position:relative;height:100%;max-height:100%;aspect-ratio:' + ((stand.groesse?.breite || 1080) / (stand.groesse?.hoehe || 2400)) + ';border:1px solid var(--bd);border-radius:14px;overflow:hidden;background:#000')}>
+            <img key={stand.seit} src={'/api/android/bildstrom?token=' + token()}
+              alt="Android-Vorschau"
+              onClick={(e) => { const p = geraetPunkt(e); const t = Date.now(); const a = ersterKlick.current;
+                if (a && t - a.t < 600 && Math.abs(a.x - p.x) + Math.abs(a.y - p.y) < 25) { ersterKlick.current = null; return; }
+                ersterKlick.current = null;
+                const r = e.currentTarget.getBoundingClientRect();
+                zeigeMarke(((e.clientX - r.left) / r.width) * 100, ((e.clientY - r.top) / r.height) * 100);
+                tu('tippen', p, ''); }}
+              onPointerDown={(e) => { const r = e.currentTarget.getBoundingClientRect(); ersterKlick.current = { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height, t: Date.now() }; }}
+              onPointerUp={(e) => { const a = ersterKlick.current; ersterKlick.current = null; if (!a) return;
+                const r = e.currentTarget.getBoundingClientRect();
+                const x2 = (e.clientX - r.left) / r.width, y2 = (e.clientY - r.top) / r.height;
+                const dx = Math.abs(x2 - a.x) * r.width, dy = Math.abs(y2 - a.y) * r.height;
+                if (dx < 15 && dy < 15) return;
+                const g = stand.groesse || { breite: 1080, hoehe: 2400 };
+                tu('wischen', { x1: Math.round(a.x * g.breite), y1: Math.round(a.y * g.hoehe), x2: Math.round(x2 * g.breite), y2: Math.round(y2 * g.hoehe), ms: 220 }, ''); }}
+              style={css('display:block;width:100%;height:100%;object-fit:contain;cursor:pointer;touch-action:none;user-select:none')} />
+            {marke && (
+              <div key={marke.n} style={css('position:absolute;left:' + marke.x + '%;top:' + marke.y + '%;width:36px;height:36px;margin:-18px 0 0 -18px;border-radius:50%;border:2px solid #7fe3c8;background:rgba(127,227,200,.22);pointer-events:none')} />
+            )}
+          </div>
         ) : (
           <div style={css('flex:1 1 0;min-height:160px;border:1px dashed var(--bd);border-radius:10px;display:flex;align-items:center;justify-content:center;padding:16px;text-align:center;font-size:13px;color:var(--mu);line-height:1.5')}>
             {beschaeftigt || (stand.laeuft ? 'Das Gerät ist bereit, das Bild kommt gleich.' : 'Starte das Gerät, um die App zu sehen und zu bedienen. Der erste Start dauert ein bis zwei Minuten.')}

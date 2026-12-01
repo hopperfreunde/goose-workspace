@@ -17,6 +17,20 @@ import { WEITER } from './weiter.ts';
 type Bau = { laeuft: boolean; seit: number; schritte: string[]; ok: boolean; paket: string };
 const bauStand = new Map<string, Bau>();
 
+// Ob die App eines Projekts auf dem Geraet liegt, wird hoechstens einmal je Minute gefragt: die Antwort aendert
+// sich selten, und jede Frage ist ein adb-Aufruf.
+const geprueft = new Map<string, { paket: string; zeit: number }>();
+async function paketAufGeraet(s: string, geraet: string, ordner: string): Promise<string> {
+  const schluessel = geraet + '|' + ordner;
+  const alt = geprueft.get(schluessel);
+  if (alt && Date.now() - alt.zeit < 60000) return alt.paket;
+  const paket = bauen.paketImProjekt(ordner);
+  const da = paket ? await bauen.istInstalliert(s, geraet, paket) : false;
+  const treffer = da ? paket : '';
+  geprueft.set(schluessel, { paket: treffer, zeit: Date.now() });
+  return treffer;
+}
+
 function sdkOrdner(): string | null {
   const s = sdk.richtetEin();
   return s.ordner;
@@ -47,7 +61,7 @@ export async function routenAndroid(haupt: Haupt, req: http.IncomingMessage, res
       androidProjekt: pj ? bauen.istAndroidProjekt(pj.folder) : false,
       jdk: sdk.findeJdk(),
       bau: p ? bauStand.get(p) || null : null,
-      zuletzt: pj ? bauen.zuletztInstalliert(pj.folder) : null,
+      zuletzt: pj ? (bauen.zuletztInstalliert(pj.folder) || (geraetName ? await paketAufGeraet(s!, geraetName, pj.folder).then((k) => (k ? { paket: k, zeit: 0 } : null)) : null)) : null,
       pruefstandLaeuft: !!pruefstand.stand().laeuft,
     });
   }
@@ -138,9 +152,10 @@ export async function routenAndroid(haupt: Haupt, req: http.IncomingMessage, res
     if (!s) throw haupt.httpError(409, 'Kein Android-SDK gefunden.');
     const g = await erstesGeraet(s);
     if (!g) throw haupt.httpError(409, 'Der Emulator läuft nicht.');
-    const paket = bauen.zuletztInstalliert(p.folder)?.paket || '';
+    const paket = bauen.zuletztInstalliert(p.folder)?.paket || await paketAufGeraet(s, g, p.folder);
     if (!paket) return haupt.json(res, 200, { ok: false, text: 'Für dieses Projekt ist keine App installiert.' });
     const r = await bauen.starten(s, g, paket);
+    if (r.ok) bauen.merkeStart(p.folder, paket);
     return haupt.json(res, 200, { ok: r.ok, text: r.meldung, paket });
   }
 
