@@ -84,7 +84,24 @@ export async function drive(env: Umgebung) {
     // Schritt 2: Planung, wenn noch keine Pakete da sind oder eine Revision ansteht
     const needPlan = !Array.isArray(st?.pakete) || st.pakete.length === 0;
     if (needPlan || c.revision) {
-      const rev = c.revision || ''; c.revision = undefined;
+      const revRoh = c.revision || ''; c.revision = undefined;
+      // Der Planer kennt nur den Auftrag, nicht den Stand des Auftrags. Ohne diesen Hinweis plant er bei einer
+      // Revision schon gebaute Pakete erneut und laesst fertige Arbeit ein zweites Mal umsetzen (statt eines
+      // kleinen Nachbesserungspakets kamen so P06 und P07 als Doppel von P01 und P02).
+      const standHinweis = (() => {
+        const alle = Array.isArray(st?.pakete) ? st.pakete : [];
+        const fertig = alle.filter((x: any) => String(x.status).toUpperCase() === 'ERLEDIGT');
+        if (!fertig.length) return '';
+        const zeilen = fertig.map((x: any) => '- ' + x.id + ': ' + String(x.ziel || '').replace(/\s+/g, ' ').slice(0, 170));
+        const offen = alle.filter((x: any) => String(x.status).toUpperCase() !== 'ERLEDIGT').map((x: any) => x.id);
+        return '\n\nSTAND DES AUFTAGS (aus plan/state.json, verbindlich):\n'
+          + zeilen.join('\n')
+          + '\nDiese Pakete sind bereits umgesetzt und liegen im Integrationszweig. Sie duerfen NICHT erneut geplant werden, ihr Code ist vorhanden.'
+          + (offen.length ? ' Noch nicht erledigt und deshalb neu zu planen: ' + offen.join(', ') + '.' : '')
+          + ' Nimm in plan/entwurf.json nur die Pakete auf, die zur Behebung noetig und noch nicht erledigt sind.'
+          + ' Fasse gleichartige Schritte zu einem kleinen Paket zusammen und erfinde keine Arbeit, die schon gebaut ist.';
+      })();
+      const rev = revRoh + standHinweis;
       post(pid, needPlan ? '… Planer zerlegt das Vorhaben in Pakete.' : '… Planer überarbeitet den Plan nach deiner Entscheidung.');
       if (needPlan) { try { fs.rmSync(path.join(repo, 'plan', 'entwurf.json'), { force: true }); } catch { /* */ } } // kein alter Entwurf aus einem früheren Auftrag
       const auftragTxt = 'Vorhaben ' + id + ', der vollständige Auftrag steht in der Datei plan/lauf/' + id + '.md. Entscheide technische Einzelheiten und kleine Widersprüche selbst im Sinne der Überschrift des Vorhabens und halte sie als Annahmen im Plan fest. Stelle nur dann Rückfragen, wenn die Antwort das für den Nutzer sichtbare Ergebnis, die Kosten oder die Sicherheit wesentlich ändert. Formuliere jede Rückfrage in einfachem Deutsch ohne Fachwissen.';

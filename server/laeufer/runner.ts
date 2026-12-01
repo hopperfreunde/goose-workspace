@@ -140,10 +140,13 @@ export const runner = {
       const z = plan.loadPlan(p.folder).items.find((x) => x.id === r.stopNach);
       if (!z || (z.status !== 'offen' && z.status !== 'bearbeitung')) { r.active = false; r.stopNach = null; setStopLinie(pid, { an: true, nach: null }); setNote(pid, 'Angehalten an der Stopplinie'); return; }
     }
-    const pl = plan.loadPlan(p.folder); let n = plan.nextItem(pl);
-    // Offenes Tor nach einem Slice: Mit Rückfragen bleibt es eine Sicherheitsfrage an den Nutzer. Läuft der Betrieb
-    // ohne Rückfragen (etwa über Nacht), entscheidet der Lauf selbst «weiter» und protokolliert es am Feature.
-    if (!n && ohneFragen()) n = torwaechter.naechsterOhneTor(p.folder, pl, (t) => post(pid, t));
+    let pl = plan.loadPlan(p.folder);
+    // Offenes Tor nach einem Slice: Mit Rückfragen bleibt es eine Sicherheitsfrage an den Nutzer. Läuft der Betrieb ohne
+    // Rückfragen, entscheidet der Lauf selbst «weiter» — und zwar BEVOR das nächste Vorhaben gewählt wird. Stand der Wächter
+    // erst als Notlösung am Ende, griff er nur, wenn im ganzen Plan nichts anderes startbar war; dann sprang der Lauf zum
+    // nächsten Feature und die restlichen Slices desselben Features blieben für immer liegen.
+    if (ohneFragen() && torwaechter.naechsterOhneTor(p.folder, pl, (t) => post(pid, t))) pl = plan.loadPlan(p.folder);
+    const n = plan.nextItem(pl);
     // Niedrige Priorität: Ist in der normalen Reihe nichts mehr offen, rückt das erste Vorhaben der niedrigen Priorität nach,
     // damit die Abarbeitung nicht vor einer leeren Reihe steht. Teile eines Features kommen gemeinsam mit, sonst zerbricht der Block.
     if (n) {
