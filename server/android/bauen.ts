@@ -37,7 +37,7 @@ export function neuestesApk(ordner: string): string | null {
 
 // Bauen braucht das SDK, sonst bricht Gradle mit «SDK location not found» ab. Der Wrapper wird ausgefuehrt,
 // nicht mit «sh» aufgerufen, damit er auf beiden Systemen gleich funktioniert.
-export async function bauen(ordner: string, sdk: string, zusatz: string[] = []): Promise<{ ok: boolean; meldung: string; apk?: string }> {
+export async function bauen(ordner: string, sdk: string, zusatz: string[] = [], melden?: (t: string) => void): Promise<{ ok: boolean; meldung: string; apk?: string }> {
   if (baut.get(ordner)) return { ok: false, meldung: 'Es läuft schon ein Bau für dieses Projekt.' };
   // Ohne Compiler scheitert Gradle erst nach einer halben Minute mit einer Meldung, die wie ein Projektfehler aussieht.
   // Besser gleich sagen, was fehlt: ein JDK, keine bloße Laufzeit.
@@ -46,7 +46,21 @@ export async function bauen(ordner: string, sdk: string, zusatz: string[] = []):
   try {
     const wrapper = path.join(ordner, process.platform === 'win32' ? 'gradlew.bat' : 'gradlew');
     if (process.platform !== 'win32') { try { fs.chmodSync(wrapper, 0o755); } catch { /* schon ausführbar */ } }
-    const r = await adb.ruf(wrapper, ['assembleDebug', '--console=plain', ...zusatz], { zeit: 900000, cwd: ordner });
+    // Nur die App bauen, nicht jedes Beiprojekt daneben: ein Wurzelaufruf baut auch Testmodule und dauert dadurch
+    // unnötig lange. Ein kalter Bau dieses Projekts hat die frühere Grenze von 15 Minuten überschritten.
+    const ziel = fs.existsSync(path.join(ordner, 'app', 'build.gradle.kts')) || fs.existsSync(path.join(ordner, 'app', 'build.gradle'))
+      ? ':app:assembleDebug' : 'assembleDebug';
+    // Gradle meldet jede Aufgabe in einer Zeile «> Task :app:…». Diese Zeilen gehen an die Oberfläche, damit ein
+    // langer Bau nicht wie ein hängender Knopf aussieht.
+    let rest = '';
+    const beiDaten = (t: string) => {
+      if (!melden) return;
+      rest += t;
+      const zeilen = rest.split(/\r?\n/);
+      rest = zeilen.pop() || '';
+      for (const z of zeilen) { const m = /^> Task (\S+)/.exec(z.trim()); if (m) melden('Gradle: ' + m[1]); }
+    };
+    const r = await adb.ruf(wrapper, [ziel, '--console=plain', ...zusatz], { zeit: 2700000, cwd: ordner, beiDaten });
     if (!r.ok) return { ok: false, meldung: 'Der Bau ist gescheitert: ' + letzteZeilen(r.text) };
     const apk = neuestesApk(ordner);
     if (!apk) return { ok: false, meldung: 'Der Bau lief durch, aber ich finde keine APK.' };
@@ -84,10 +98,10 @@ export async function starten(sdk: string, geraet: string, paket: string): Promi
 }
 
 // Bauen, installieren, starten in einem Zug. Das Ergebnis nennt jeden Schritt, damit ein Fehlschlag zuzuordnen ist.
-export async function aufsGeraet(ordner: string, sdk: string, geraet: string, zusatz: string[] = []): Promise<{ ok: boolean; schritte: string[]; paket: string; apk: string }> {
+export async function aufsGeraet(ordner: string, sdk: string, geraet: string, zusatz: string[] = [], melden?: (t: string) => void): Promise<{ ok: boolean; schritte: string[]; paket: string; apk: string }> {
   const schritte: string[] = [];
   if (!istAndroidProjekt(ordner)) return { ok: false, schritte: ['Im Projektordner liegt kein Android-Projekt mit Gradle-Wrapper.'], paket: '', apk: '' };
-  const b = await bauen(ordner, sdk, zusatz);
+  const b = await bauen(ordner, sdk, zusatz, melden);
   schritte.push(b.meldung);
   if (!b.ok || !b.apk) return { ok: false, schritte, paket: '', apk: '' };
   const paket = await paketname(sdk, b.apk);

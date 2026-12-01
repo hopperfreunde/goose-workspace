@@ -6,7 +6,7 @@ export type Aus = { code: number; ok: boolean; text: string; roh: Buffer };
 
 // Fuehrt ein Werkzeug aus und sammelt Ausgabe als Rohbytes (Bildschirmfotos sind Binaerdaten).
 // zeit in Millisekunden; nach Ablauf wird der Prozess beendet und code ist -1.
-export function ruf(exe: string, args: string[], o: { zeit?: number; cwd?: string; eingabe?: string } = {}): Promise<Aus> {
+export function ruf(exe: string, args: string[], o: { zeit?: number; cwd?: string; eingabe?: string; beiDaten?: (t: string) => void } = {}): Promise<Aus> {
   const zeit = o.zeit ?? 20000;
   return new Promise((fertig) => {
     let p: ReturnType<typeof spawn>;
@@ -20,8 +20,9 @@ export function ruf(exe: string, args: string[], o: { zeit?: number; cwd?: strin
       fertig({ code, ok: code === 0, text: roh.toString('utf8').trim() + (zusatz ? '\n' + zusatz : ''), roh });
     };
     zeitgeber = setTimeout(() => { try { p.kill('SIGKILL'); } catch { /* schon weg */ } }, zeit);
-    p.stdout?.on('data', (d: Buffer) => teile.push(d));
-    p.stderr?.on('data', (d: Buffer) => teile.push(d));
+    const bei = o.beiDaten;
+    p.stdout?.on('data', (d: Buffer) => { teile.push(d); if (bei) { try { bei(d.toString('utf8')); } catch { /* Zuhörer stört nicht */ } } });
+    p.stderr?.on('data', (d: Buffer) => { teile.push(d); if (bei) { try { bei(d.toString('utf8')); } catch { /* Zuhörer stört nicht */ } } });
     p.on('error', (e: any) => ende(-1, 'Start fehlgeschlagen: ' + e.message));
     p.on('close', (code: number | null) => ende(code ?? -1, code === null ? 'ohne Ergebnis abgebrochen (Zeitgrenze ' + zeit + ' ms)' : ''));
     if (o.eingabe !== undefined) { try { p.stdin?.write(o.eingabe); p.stdin?.end(); } catch { /* kein Eingabekanal */ } }

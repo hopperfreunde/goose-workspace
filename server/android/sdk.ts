@@ -50,7 +50,7 @@ export function jdkKandidaten(env: NodeJS.ProcessEnv = process.env): string[] {
   b.push(path.join(heim, 'android-studio', 'jbr'), path.join(heim, 'Android', 'android-studio', 'jbr'),
     '/opt/android-studio/jbr', '/usr/local/android-studio/jbr', '/snap/android-studio/current/jbr');
   // Die ueblichen Ablagen enthalten je einen Ordner pro JDK; gesucht wird im Ordner selbst und eine Ebene darunter.
-  for (const basis of ['/usr/lib/jvm', path.join(heim, '.jdks'), path.join(heim, '.sdkman', 'candidates', 'java'), 'C:\\Program Files\\Java', 'C:\\Program Files\\Eclipse Adoptium']) {
+  for (const basis of ['/usr/lib/jvm', path.join(heim, '.jdks'), path.join(heim, '.sdkman', 'candidates', 'java'), path.join(heim, 'opt'), 'C:\\Program Files\\Java', 'C:\\Program Files\\Eclipse Adoptium']) {
     try { for (const x of fs.readdirSync(basis)) b.push(path.join(basis, x)); } catch { /* Ablage fehlt */ }
   }
   return [...new Set(b.filter((x) => !!x && !!x.trim()).map((x) => x.trim()))];

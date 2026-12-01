@@ -125,7 +125,14 @@ export async function routenAndroid(haupt: Haupt, req: http.IncomingMessage, res
     if (vorher?.laeuft) return haupt.json(res, 200, { ok: true, text: 'Es läuft schon ein Bau.', bau: vorher });
     const lauf: Bau = { laeuft: true, seit: Date.now(), schritte: ['Bau gestartet: ' + path.basename(p.folder)], ok: false, paket: '' };
     bauStand.set(p.id, lauf);
-    bauen.aufsGeraet(p.folder, s, g, Array.isArray(b.zusatz) ? b.zusatz.map(String) : [])
+    // Der Fortschritt geht in denselben Eintrag, den die Oberfläche alle vier Sekunden abfragt: die letzten Zeilen
+    // bleiben stehen, ältere fallen weg, damit die Liste nicht endlos wächst.
+    const mitschreiben = (t: string) => {
+      const s2 = [...lauf.schritte, t].slice(-8);
+      lauf.schritte = s2;
+      bauStand.set(p.id, lauf);
+    };
+    bauen.aufsGeraet(p.folder, s, g, Array.isArray(b.zusatz) ? b.zusatz.map(String) : [], mitschreiben)
       .then((r) => { bauStand.set(p.id, { laeuft: false, seit: Date.now(), schritte: r.schritte, ok: r.ok, paket: r.paket }); })
       .catch((e) => { bauStand.set(p.id, { laeuft: false, seit: Date.now(), schritte: ['Abbruch: ' + e.message], ok: false, paket: '' }); });
     return haupt.json(res, 200, { ok: true, text: 'Der Bau läuft im Hintergrund.', bau: lauf });
