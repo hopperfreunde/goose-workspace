@@ -271,6 +271,20 @@ try {
   offen.vergiss();
   assert.equal(offen.lies('subrecipes/planer'), null, 'nach dem Vergessen ist nichts mehr gemerkt');
 
+  // K19: Eine Antwort ohne Plan ist ein Aussetzer, kein Urteil über das Rezept. Der Prüfstand fragt deshalb einmal
+  // nach – wie der echte Ablauf – und schreibt den wirklichen Grund in den Beleg. Vorher stand dort nur «kein
+  // auswertbares Ergebnis», worauf der Hüter die falsche Ursache erfand und «antwortet nur mit JSON» nachbesserte.
+  assert.match(laufQuelle, /export function warumOhneJson/, 'es gibt einen Grund für ein fehlendes Ergebnis');
+  assert.match(laufQuelle, /res\.stalled \? 'beendet: 15 Min ohne Aktivität'/, 'ein Aussetzer wird als solcher benannt');
+  assert.match(laufQuelle, /res\.timedOut \? 'Zeitgrenze erreicht'/, 'eine Zeitgrenze wird benannt');
+  assert.match(laufQuelle, /'Antwort ohne die Pflichtfelder'/, 'eine unvollständige Antwort wird benannt');
+  assert.match(laufQuelle, /Der erste Versuch endete ohne Plan/, 'der Planer bekommt einen zweiten Anlauf');
+  assert.match(laufQuelle, /beleg: warumOhneJson\(planNach\.res\)/, 'der Grund steht im Beleg');
+  assert.match(laufQuelle, /Der Prüfer lieferte kein Urteil/, 'ein fehlendes Prüferurteil bleibt nicht unsichtbar');
+  assert.match(laufQuelle, /Der Umsetzer lieferte kein auswertbares Ergebnis/, 'auch beim Umsetzer steht der Grund dabei');
+  assert.match(standQuelle, /Die Form der Antwort steht nicht zur Debatte/, 'der Hüter darf die Antwortform nicht antasten');
+  assert.match(standQuelle, /keine Ursache, wenn das Rezept den Antwortblock schon hat/, 'die falsche Ursache wird ausgeschlossen');
+
   console.log('Prüfstand: alle Fälle bestanden');
 } finally {
   fs.rmSync(ordner, { recursive: true, force: true });

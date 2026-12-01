@@ -99,6 +99,12 @@ async function kandidaten(h: Haupt, key: string, text: string, bisher: Beleg[]):
     + 'Schritt beim Umsetzer). Ändere nur, was mit den Belegen zu tun hat; keine neuen Werkzeuge, keine Aufweichung '
     + 'der Regeln, keine längeren Texte als nötig. Der Satz zu Commit und Push muss stehen bleiben, wenn er im '
     + 'Ausgangstext steht. Gib zu jeder Variante in einem Satz die Ursache an. '
+    + 'Die Form der Antwort steht nicht zur Debatte: Jedes Rezept hat einen Antwortblock mit Pflichtfeldern und gibt am '
+    + 'Ende ein kleines JSON mit diesen Feldern zurück; der eigentliche Inhalt (Plan, Code) gehört in die Dateien. Eine '
+    + 'Anweisung, die das Modell auffordert, statt dessen den Plan oder Code als Antwort auszugeben, macht die Rolle '
+    + 'unbrauchbar. Ändere nur den Arbeitsteil, nie die Antwortform. Steht im Beleg «Antwort ohne die Pflichtfelder», '
+    + '«Zeitgrenze» oder «ohne Aktivität», dann ändere die Ursache (zu viele Schritte, zu großer Umfang) und nicht den '
+    + 'Wortlaut der Ausgabe; «antwortet nur mit JSON» ist keine Ursache, wenn das Rezept den Antwortblock schon hat. '
     + 'Antworte ausschließlich mit JSON: {"varianten":[{"name":"kurz","hypothese":"Ursache in einem Satz",'
     + '"dateien":[{"key":"subrecipes/umsetzer","anweisung":"vollständiger neuer Anweisungstext"}]}]}. '
     + 'Ohne überzeugende Ursache antworte mit {"varianten":[]}.';

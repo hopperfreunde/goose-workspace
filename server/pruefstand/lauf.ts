@@ -32,6 +32,20 @@ function kopiere(von: string, nach: string) {
 
 // Punkte: bestanden zählt vor allem, dann wenige Versuche, dann Tempo. Die Abstände sind absichtlich klein, damit
 // kein Rezept durch bloßes Schnellsein gewinnt.
+// Warum eine Rolle kein auswertbares Ergebnis geliefert hat. Ohne diese Angabe steht im Beleg nur «kein
+// auswertbares Ergebnis», und weder der Hüter noch ein Mensch kann daraus eine Ursache ableiten – der Hüter hat
+// deshalb wiederholt vermutet, es fehle eine Anweisung zur JSON-Ausgabe, und jede neue Fassung scheiterte gleich.
+export function warumOhneJson(res?: ablauf.Res): string {
+  if (!res) return 'kein Lauf zustande gekommen';
+  const zeilen = (res.out + '\n' + res.err).split(/\r\n|\r|\n/).filter((l) => l.trim());
+  const letzte = (zeilen[zeilen.length - 1] || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+  const grund = res.stalled ? 'beendet: 15 Min ohne Aktivität'
+    : res.timedOut ? 'Zeitgrenze erreicht'
+    : res.code !== 0 ? 'Rückgabewert ' + res.code
+    : 'Antwort ohne die Pflichtfelder';
+  return grund + (letzte ? ' · zuletzt: ' + letzte : '');
+}
+
 function punkte(ok: boolean, versuche: number, dauer: number) {
   return (ok ? 100 : 0) - Math.min(6, versuche) * 6 - Math.min(20, Math.round(dauer / 60000));
 }
@@ -147,18 +161,27 @@ async function spieleAufgabe(h: Haupt, v: Variante, arbeitsordner: string, rezep
     await g([...KOPF, 'add', '-A'], repo); await g([...KOPF, 'commit', '-q', '-m', 'Ausgangsstand'], repo);
 
     const A = (args: string[]) => ablauf.exec('python', [ctl, ...args], repo, 15 * 60000);
-    const R = async (name: string, params: Record<string, string>, min: number, vorspann?: string) => {
+    // Der ganze Lauf wird zurückgegeben, nicht nur das JSON: ohne Ausgabe und Rückgabewert lässt sich nicht sagen,
+    // warum eine Rolle kein Ergebnis geliefert hat, und im Beleg stünde nur «kein auswertbares Ergebnis».
+    const R = async (name: string, params: Record<string, string>, min: number, vorspann?: string): Promise<{ json: any; res: ablauf.Res }> => {
       const x = await h.lauf(name, (zug) => ablauf.runRecipe(h.GOOSE_BIN, rezepte, name, params, repo, outDir, min * 60000, new Set(), undefined,
         { vorspann, maxTurns: 20, zugang: zug }), () => {}, () => {});
-      return x?.json || null;
+      return { json: x?.json || null, res: x?.res };
     };
 
     const i = await A(['init', '--auftrag', 'pruefstand']);
     if (i.code !== 0) return ende({ fehler: 'agentctl init: ' + (i.err || i.out).trim().split(/\r?\n/).slice(-1)[0] });
     const auftrag = 'Vorhaben pruefstand, der vollständige Auftrag steht in der Datei plan/lauf/pruefstand.md. Halte die Abnahmekriterien klein und prüfbar; der Prüfbefehl ist node pruefen.mjs.';
-    const pj = await R('planer', { repo, auftrag, revision_hinweis: 'keiner' }, 15,
-      'Der Arbeitsordner ist ein kleines, leeres Node-Projekt mit einer festen Aufgabe. Lies plan/lauf/pruefstand.md und die vorhandenen Dateien, plane nur so viel wie nötig, in der Regel ein bis zwei Pakete.');
-    if (!pj) return ende({ fehler: 'Der Planer lieferte kein auswertbares Ergebnis' });
+    const planVorspann = 'Der Arbeitsordner ist ein kleines, leeres Node-Projekt mit einer festen Aufgabe. Lies plan/lauf/pruefstand.md und die vorhandenen Dateien, plane nur so viel wie nötig, in der Regel ein bis zwei Pakete.';
+    const planLauf = await R('planer', { repo, auftrag, revision_hinweis: 'keiner' }, 15, planVorspann);
+    // Wie im echten Ablauf: eine Antwort ohne Plan ist kein Urteil über das Rezept, sondern ein Aussetzer. Der Ablauf
+    // fragt den Planer dann ein zweites Mal; würde der Prüfstand das nicht tun, verlöre eine Fassung durch einen
+    // einzigen Aussetzer, und der Hüter lernte aus Zufall statt aus einer Rezeptschwäche.
+    const planNach = planLauf.json ? planLauf : await R('planer',
+      { repo, auftrag, revision_hinweis: 'Der erste Versuch endete ohne Plan. Lies plan/lauf/pruefstand.md und den nötigen Code, schreibe plan/entwurf.json vollständig und gib erst danach das Ergebnis zurück.' },
+      15, planVorspann);
+    const pj = planNach.json;
+    if (!pj) return ende({ fehler: 'Der Planer lieferte kein auswertbares Ergebnis', beleg: warumOhneJson(planNach.res) });
     const dateiPlan = String(pj.datei || 'plan/entwurf.json');
     const imp = await A(['import', dateiPlan]);
     if (imp.code !== 0) return ende({ fehler: 'Plan nicht importierbar: ' + (imp.err || imp.out).trim().split(/\r?\n/).slice(-1)[0] });
@@ -175,7 +198,11 @@ async function spieleAufgabe(h: Haupt, v: Variante, arbeitsordner: string, rezep
         return (roh.beleg = grund);
       }
       if (/PRUEFER=JA/.test(ch.out)) {
-        const pr = await R('pruefer', { repo, paket_id: pk }, 10);
+        const prLauf = await R('pruefer', { repo, paket_id: pk }, 10);
+        const pr = prLauf.json;
+        // Ohne Urteil ist das Paket nicht geprüft: das wird vermerkt, damit ein späterer Blick sieht, wo die
+        // Entscheidung fehlte, statt dass die Lücke wie ein bestandener Prüfer aussieht.
+        if (!pr) roh.beleg = 'Der Prüfer lieferte kein Urteil (' + warumOhneJson(prLauf.res) + ')';
         if (pr?.urteil === 'FAIL') {
           const grund = 'Pruefer: ' + (Array.isArray(pr.gruende) ? pr.gruende.join('; ') : '').slice(0, 200);
           await A(['fail', pk, '--grund', grund, '--art', 'code']);
@@ -196,8 +223,10 @@ async function spieleAufgabe(h: Haupt, v: Variante, arbeitsordner: string, rezep
           const sx = ablauf.lastJsonLine((await A(['start', pk])).out);
           if (!sx?.worktree) { roh.beleg = 'Paket ' + pk + ' liess sich nicht starten: ' + String(sx?.grund || 'unbekannt').slice(0, 200); continue; }
           roh.versuche += Math.max(1, Number(sx.versuch) || 1);
-          const um = await R('umsetzer', { repo, paket_id: pk, worktree: String(sx.worktree) }, 20,
+          const umLauf = await R('umsetzer', { repo, paket_id: pk, worktree: String(sx.worktree) }, 20,
             'Arbeite nur im genannten Arbeitsordner. Der Prüfbefehl des Pakets ist node pruefen.mjs, die Abnahmekriterien stehen im Plan.');
+          const um = umLauf.json;
+          if (!um) roh.beleg = 'Der Umsetzer lieferte kein auswertbares Ergebnis (' + warumOhneJson(umLauf.res) + ')';
           if (um?.status === 'BLOCKIERT') { await A(['fail', pk, '--grund', 'blockiert: ' + String(um.hinweis || '').slice(0, 180)]); continue; }
           await fertig(pk);
         }
