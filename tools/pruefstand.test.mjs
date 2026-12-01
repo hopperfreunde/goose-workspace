@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import * as pruefstand from '../server/pruefstand/index.ts';
+import * as offen from '../server/pruefstand/offen.ts';
 import { ablage, abnehmen, aufgaben, ohneHerkunft } from '../server/pruefstand/aufgabe.ts';
 import { mittel, bestanden } from '../server/pruefstand/lauf.ts';
 import { execFile } from 'node:child_process';
@@ -255,6 +256,20 @@ try {
   assert.match(standQuelle, /function kuerzer\(v: Variante\): number/, 'es gibt einen Maßstab für kürzere Fassungen');
   assert.match(standQuelle, /neu > alt \* 0\.9/, 'gleich gut zählt nur bei mindestens einem Zehntel weniger');
   assert.match(standQuelle, /ist gleich gut und ' \+ ersparnis \+ ' Zeichen kürzer/, 'die Übernahme wird als Gleichstand benannt');
+
+  // K18: Ein Lauf, den ein neues Vorhaben unterbricht, verwirft seinen Entwurf nicht. Der Satz wird gemerkt und beim
+  // nächsten Leerlauf von vorne gemessen; erst ein vollständiger Lauf entscheidet über ihn. Ein Abbruch entscheidet
+  // also nichts, er wiederholt nur – sonst wäre eine fertige Messung mit dem Leerlauf weg.
+  assert.match(standQuelle, /const gemerkt = offen\.lies\(key\)/, 'vor neuen Entwürfen wird ein gemerkter Satz gelesen');
+  assert.match(standQuelle, /offen\.merke\(key, kand\.map/, 'der Abbruch merkt seine Entwürfe');
+  assert.match(standQuelle, /offen\.vergiss\(\)/, 'ein durchgemessener Lauf vergisst den Satz');
+  offen.merke('subrecipes/planer', [{ name: 'Probe', grund: 'weil', dateien: { 'subrecipes/planer': 'a: 1\n' } }], 2);
+  const gemerkt = offen.lies('subrecipes/planer');
+  assert.equal(gemerkt.male, 2, 'die Zahl der Anläufe bleibt erhalten');
+  assert.equal(gemerkt.entwuerfe[0].name, 'Probe', 'der Entwurf kommt vollständig zurück');
+  assert.equal(offen.lies('subrecipes/pruefer'), null, 'ein anderer Schlüssel gehört nicht dazu');
+  offen.vergiss();
+  assert.equal(offen.lies('subrecipes/planer'), null, 'nach dem Vergessen ist nichts mehr gemerkt');
 
   console.log('Prüfstand: alle Fälle bestanden');
 } finally {

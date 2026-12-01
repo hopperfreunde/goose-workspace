@@ -9,6 +9,7 @@ import * as werkstatt from '../werkstatt.ts';
 import * as leiter from '../leiter.ts';
 import * as aufgabe from './aufgabe.ts';
 import * as ablage from './ablage.ts';
+import * as offen from './offen.ts';
 import { daten } from './pfade.ts';
 import { spiele, mittel, bestanden, type Ergebnis, type Variante } from './lauf.ts';
 import * as hueter from '../hueter.ts';
@@ -221,8 +222,15 @@ async function durchlauf(h: Haupt, key: string, automatisch: boolean) {
     if (text == null) { setze({ laeuft: false, letzterLauf: new Date().toISOString(), hinweis: 'Die Rezeptdatei ' + key + ' gibt es nicht' }); return; }
     const quelle = werkstatt.rezeptordnerVon();
     const bisher = belege(8);
-    setze({ laeuft: true, seit: new Date().toISOString(), schritt: 'Der Hüter überlegt Varianten', key, hinweis: '', entwuerfe: stand().entwuerfe || [] });
-    const kand = automatisch || s0.an ? await kandidaten(h, key, text, bisher) : [];
+    // Ein voriger Lauf brach ab, weil wieder Arbeit kam. Dann wird nicht neu überlegt, sondern derselbe Entwurfssatz
+    // von vorne gemessen: eine angefangene Messung wird nicht verworfen, und der Hüter muss nicht jede Runde neue
+    // Vorschläge machen, von denen keiner je zu Ende geprüft wurde.
+    const gemerkt = offen.lies(key);
+    const notizVorher = gemerkt ? 'Der letzte Lauf brach ab (Anlauf ' + (gemerkt.male + 1) + '); seine Entwürfe werden noch einmal gemessen.' : '';
+    setze({ laeuft: true, seit: new Date().toISOString(), schritt: gemerkt ? 'Misst die gemerkten Entwürfe noch einmal' : 'Der Hüter überlegt Varianten', key, hinweis: notizVorher, entwuerfe: stand().entwuerfe || [] });
+    const kand = gemerkt
+      ? gemerkt.entwuerfe.map((e) => ({ entwurf: { at: gemerkt.at, name: e.name, grund: e.grund, dateien: Object.keys(e.dateien) }, dateien: e.dateien }))
+      : (automatisch || s0.an ? await kandidaten(h, key, text, bisher) : []);
     letzteEntwuerfe = kand;
     // Die Entwürfe kommen in den Stand: so bleiben sie nach einem Neustart sichtbar, auch die Verlierer.
     setze({ entwuerfe: kand.map((k) => k.entwurf) });
@@ -239,13 +247,16 @@ async function durchlauf(h: Haupt, key: string, automatisch: boolean) {
     const ergebnisse: Ergebnis[] = [];
     // Alle Messungen je Fassung, damit eine Nachmessung das Ergebnis mitteln kann statt es zu überschreiben.
     const messungen = new Map<string, Ergebnis[]>();
-    // Der Lauf ist Gast: sobald wieder ein Vorhaben oder Chat arbeitet, macht er beim nächsten Schritt Platz.
+    // Der Lauf ist Gast: sobald wieder ein Vorhaben oder Chat arbeitet, macht er beim nächsten Schritt Platz. Seine
+    // Entwürfe gehen dabei nicht verloren: sie werden gemerkt und beim nächsten Leerlauf von vorne gemessen.
     const abbruch = () => {
-      const s = { ...stand(), laeuft: false, schritt: '', ergebnisse,
-        gewaehlt: automatisch ? 'Abgebrochen, weil wieder Arbeit da ist' : 'Abgebrochen, weil ein Vorhabenlauf dazwischenkam', key,
+      offen.merke(key, kand.map((k) => ({ name: k.entwurf.name, grund: k.entwurf.grund, dateien: k.dateien })), (gemerkt?.male || 0) + 1);
+      const ende = automatisch ? 'Abgebrochen, weil wieder Arbeit da ist' : 'Abgebrochen, weil ein Vorhabenlauf dazwischenkam';
+      const dazu = kand.length ? ' · Entwürfe für den nächsten Leerlauf gemerkt' : '';
+      const s = { ...stand(), laeuft: false, schritt: '', ergebnisse, gewaehlt: ende + dazu, key,
         hinweis: automatisch ? 'Der Prüfstand hat Platz gemacht und misst beim nächsten Leerlauf weiter.' : 'Von Hand gestartete Läufe machen Vorhabenläufen und Einschätzungen Platz, nicht aber einem Chat.' };
       schreib(standDatei(), s);
-      anhaengen(laeufeDatei(), { at: new Date().toISOString(), key, quelle: meta.basis, automatisch, abgebrochen: true, ergebnisse });
+      anhaengen(laeufeDatei(), { at: new Date().toISOString(), key, quelle: meta.basis, automatisch, abgebrochen: true, ergebnisse, gewaehlt: ende + dazu });
     };
     // Eine Messung, die auch als Nachmessung laufen kann. null heißt: unterbrochen, der Lauf endet hier.
     const messe = async (v: Variante, runde: number): Promise<Ergebnis | null> => {
@@ -322,6 +333,9 @@ async function durchlauf(h: Haupt, key: string, automatisch: boolean) {
         ? art + ' «' + v.name + '» übernommen: ' + u.uebernommen.join(', ') + (u.abgelehnt.length ? ' · nicht übernommen: ' + u.abgelehnt.join(', ') : '')
         : art + ' «' + v.name + '» verworfen: ' + (u.abgelehnt.join(', ') || 'keine übernehmbare Änderung');
     }
+    // Der Satz ist durchgemessen und entschieden, gleich wie das Urteil ausfällt. Ab jetzt darf der Hüter wieder
+    // selbst überlegen, statt dass derselbe Entwurf noch einmal an die Reihe kommt.
+    offen.vergiss();
     const s = { ...stand(), laeuft: false, schritt: '', letzterLauf: new Date().toISOString(), ergebnisse, gewaehlt, key, belege: belege(12), hinweis: notiz };
     schreib(standDatei(), s);
     anhaengen(laeufeDatei(), { at: new Date().toISOString(), key, quelle: meta.basis, automatisch, ergebnisse, gewaehlt });
