@@ -84,37 +84,55 @@ function baut(projektOrdner?: string): boolean {
 // halbe Maschine für die App und die Werkzeuge frei; reine Denk-Läufe dürfen fast alle Kerne nutzen.
 const reserveFuer = (gesamtMb: number) => Math.min(4096, Math.max(1024, Math.round(gesamtMb * 0.15)));
 
-export function plaetze(laufendeOrdner: string[], projektOrdner?: string): Stand {
-  const s = speicher();
-  const k = kerne();
-  const bedarf = bedarfMb(projektOrdner);
-  const laufend = laufendeOrdner.length;
-  const reserveMb = reserveFuer(s.gesamtMb);
+export type Lage = {
+  gesamtMb: number;      // Arbeitsspeicher des Geräts
+  freiMb: number;        // davon gerade verfügbar
+  kerne: number;         // Kerne des Geräts
+  bedarfMb: number;      // Bedarf eines Laufs dieses Projekts
+  baut: boolean;         // ob der Lauf einen Gradle-Bau enthält
+  laufend: number;       // wie viele Läufe schon laufen
+  eigeneMb: number;      // was diese laufenden Läufe nach Plan brauchen
+};
+
+// Die Rechnung selbst, ohne Blick auf das Gerät: damit lässt sie sich mit erfundenen Grössen prüfen.
+export function rechne(l: Lage): Stand {
+  const reserveMb = reserveFuer(l.gesamtMb);
 
   // Was ausserhalb unserer Läufe belegt ist. Bekannt ist nur die Summe aus dem Betriebssystem; der Anteil unserer
   // eigenen Läufe wird mit ihrem geplanten Bedarf herausgerechnet. So zählt ein Gradle-Bau vom ersten Moment an
   // voll, auch wenn die JVM ihren Speicher erst nach einer Minute wirklich anfasst.
-  const gemessenBelegt = Math.max(0, s.gesamtMb - s.freiMb);
-  const eigeneMb = laufendeOrdner.reduce((sum, o) => sum + bedarfMb(o), 0);
-  const fremdMb = Math.max(0, gemessenBelegt - eigeneMb);
+  const gemessenBelegt = Math.max(0, l.gesamtMb - l.freiMb);
+  const fremdMb = Math.max(0, gemessenBelegt - Math.max(0, l.eigeneMb));
 
-  const nutzbarMb = Math.max(0, s.gesamtMb - reserveMb - fremdMb);
-  const nachSpeicher = Math.floor(nutzbarMb / bedarf);
-  const nachKernen = baut(projektOrdner) ? Math.max(1, Math.floor(k / 2)) : Math.max(1, k - 1);
+  const nutzbarMb = Math.max(0, l.gesamtMb - reserveMb - fremdMb);
+  const nachSpeicher = Math.floor(nutzbarMb / Math.max(1, l.bedarfMb));
+  const nachKernen = l.baut ? Math.max(1, Math.floor(l.kerne / 2)) : Math.max(1, l.kerne - 1);
   const kapazitaet = Math.max(1, Math.min(nachSpeicher, nachKernen));
-  const frei = Math.max(0, kapazitaet - laufend);
+  const frei = Math.max(0, kapazitaet - l.laufend);
   // Läuft noch nichts, ist immer ein Platz frei: sonst bliebe die Abarbeitung auf einer vollen Maschine stehen,
   // statt wenigstens ein Vorhaben zu beginnen (es meldet dann selbst, wenn es zu eng wird).
-  const plaetze = laufend <= 0 ? Math.max(1, frei) : frei;
+  const plaetze = l.laufend <= 0 ? Math.max(1, frei) : frei;
 
   const enge = nachSpeicher <= nachKernen ? 'Speicher' : 'Kerne';
-  const masse = nutzbarMb + ' MB nutzbar, ein Lauf braucht ' + bedarf + ' MB, Grenze: ' + enge;
+  const masse = nutzbarMb + ' MB nutzbar, ein Lauf braucht ' + l.bedarfMb + ' MB, Grenze: ' + enge;
   const grund = nachSpeicher < 1
     ? 'knapp: ' + masse + '. Es läuft trotzdem einer, damit die Abarbeitung nicht steht'
     : plaetze > 0
-      ? laufend + ' von ' + kapazitaet + ' Plätzen belegt (' + masse + ')'
-      : 'ausgelastet: ' + laufend + (laufend === 1 ? ' Lauf' : ' Läufe') + ' zugleich, Platz reicht für ' + kapazitaet + ' (' + masse + ')';
-  return { kerne: k, gesamtMb: s.gesamtMb, freiMb: s.freiMb, fremdMb, reserveMb, bedarfMb: bedarf, kapazitaet, plaetze, laufend, grund };
+      ? l.laufend + ' von ' + kapazitaet + ' Plätzen belegt (' + masse + ')'
+      : 'ausgelastet: ' + l.laufend + (l.laufend === 1 ? ' Lauf' : ' Läufe') + ' zugleich, Platz reicht für ' + kapazitaet + ' (' + masse + ')';
+  return { kerne: l.kerne, gesamtMb: l.gesamtMb, freiMb: l.freiMb, fremdMb, reserveMb, bedarfMb: l.bedarfMb, kapazitaet, plaetze, laufend: l.laufend, grund };
+}
+
+// Was dieses Gerät gerade hergibt: Speicher und Kerne vom Betriebssystem, den Bedarf aus dem Projekt,
+// die laufenden Läufe aus ihren Ordnern.
+export function plaetze(laufendeOrdner: string[], projektOrdner?: string): Stand {
+  const s = speicher();
+  return rechne({
+    gesamtMb: s.gesamtMb, freiMb: s.freiMb, kerne: kerne(),
+    bedarfMb: bedarfMb(projektOrdner), baut: baut(projektOrdner),
+    laufend: laufendeOrdner.length,
+    eigeneMb: laufendeOrdner.reduce((sum, o) => sum + bedarfMb(o), 0),
+  });
 }
 
 // Kurze Sätze für die Oberfläche: der Lauf nennt selbst, warum er wartet oder startet.
