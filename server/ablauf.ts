@@ -57,20 +57,30 @@ export function agentsDir(repo: string, template: string): { dir: string; agentc
   }
   return null;
 }
-// Werkzeug ins Projekt legen, wenn dort keines liegt: agentctl nimmt sein Repository aus dem eigenen Pfad. Ein Aufruf
-// direkt aus der Werkstatt schriebe state.json, Arbeitsordner und Zweige in die App statt ins Projekt. Kopiert wird nur
-// das Werkzeug samt config.json; die Rezepte bleiben die der Werkstatt.
+// Werkzeug ins Projekt legen, damit agentctl im richtigen Repository rechnet: es nimmt sein Repository aus dem
+// eigenen Pfad, nie aus dem Arbeitsverzeichnis. Ein Aufruf direkt aus der Werkstatt schriebe state.json,
+// Arbeitsordner und Zweige in die App statt ins Projekt (Fehler vom 1.12.). Die Werkstatt haelt ihr Werkzeug bei
+// jedem Oeffnen auf dem Stand der Quelle; diese Kopie hier wird ebenso nachgezogen, damit Rezept und Werkzeug nicht
+// auseinanderlaufen. Die Rezepte bleiben die der Werkstatt, die projekteigene config.json bleibt unangetastet.
 export function werkzeugImProjekt(repo: string, ag: { dir: string; agentctl: string }): string {
   const ziel = path.join(repo, '.goose-agents', 'scripts', 'agentctl.py');
-  if (fs.existsSync(ziel)) return ziel;
+  const gleich = () => { try { return fs.readFileSync(ziel, 'utf8') === fs.readFileSync(ag.agentctl, 'utf8'); } catch { return false; } };
   try {
+    if (fs.existsSync(ziel) && (gleich() || path.resolve(ziel) === path.resolve(ag.agentctl))) return ziel;
     fs.mkdirSync(path.dirname(ziel), { recursive: true });
     fs.copyFileSync(ag.agentctl, ziel);
     const quelle = path.join(path.dirname(path.dirname(ag.agentctl)), 'config.json');
     const config = path.join(repo, '.goose-agents', 'config.json');
     if (fs.existsSync(quelle) && !fs.existsSync(config)) fs.copyFileSync(quelle, config);
     return ziel;
-  } catch { return ag.agentctl; } // nicht beschreibbar: dann bleibt es beim bisherigen Weg
+  } catch { return fs.existsSync(ziel) ? ziel : ag.agentctl; } // nicht beschreibbar: der Aufrufer prueft den Ort
+}
+// Gegenprobe vor dem ersten Aufruf: agentctl muss im Projektordner liegen. Sonst schriebe es state.json, Arbeitsordner
+// und Zweige dorthin, wo es selbst liegt – am 1.12. in die App statt ins Projekt, und der Läufer suchte die state.json
+// vergebens. Lieber den Lauf anhalten als den fremden Ordner beschmutzen.
+export function werkzeugPasst(repo: string, agentctl: string): boolean {
+  const r = path.resolve(repo);
+  return path.resolve(agentctl).startsWith(r + path.sep);
 }
 function recipeFile(dir: string, name: string): string | null {
   for (const f of [path.join(dir, name + '.yaml'), path.join(dir, 'subrecipes', name + '.yaml')]) if (fs.existsSync(f)) return f;

@@ -35,15 +35,17 @@ export type Umgebung = {
 export async function drive(env: Umgebung) {
   const { haupt, pid, r, c, p } = env; if (!c || !p || c.modus !== 'ablauf' || c.driving) return;
   const ag = ablauf.agentsDir(p.folder, haupt.templatePath()); if (!ag) return env.halt(pid, 'agentctl.py nicht gefunden');
+  // agentctl rechnet sein Repository aus dem eigenen Pfad. Liegt es nur in der Werkstatt, kommt es vorher ins Projekt,
+  // sonst landeten state.json, Arbeitsordner und Zweige in der App statt im Projekt (Fehler vom 1.12.). Die Gegenprobe
+  // steht vor dem ersten Schritt: ein Lauf, der woanders schreibt, darf gar nicht erst beginnen.
+  const werkzeug = ablauf.werkzeugImProjekt(p.folder, ag);
+  if (!ablauf.werkzeugPasst(p.folder, werkzeug)) return env.halt(pid, 'agentctl liegt nicht im Projektordner (' + werkzeug + '). Von dort schriebe es state.json und Arbeitsordner ins falsche Repository; der Lauf wird angehalten.');
   c.driving = true; env.resume(c);
   const repo = p.folder; const id = c.itemId; const outDir = path.join(repo, 'plan', 'rezepte'); const logF = path.join(repo, 'plan', 'lauf', id + '.log');
   // Eskalationsleiter (S15): welche Rollen es gibt, und genug Versuche, damit die dritte Stufe eine Chance bekommt.
   const da = leiter.vorhanden(haupt.llDir());
   try { leiter.versucheSichern(repo); } catch { /* Einstellung bleibt, wie sie ist */ }
   const log = (s: string) => { try { fs.appendFileSync(logF, '[' + new Date().toISOString() + '] ' + s + '\n', 'utf8'); } catch { /* */ } };
-  // agentctl rechnet sein Repository aus dem eigenen Pfad. Liegt es nur in der Werkstatt, kommt es vorher ins Projekt,
-  // sonst landeten state.json, Arbeitsordner und Zweige in der App statt im Projekt (Fehler vom 1.12.).
-  const werkzeug = ablauf.werkzeugImProjekt(repo, ag);
   const A = async (...args: string[]) => { const x = await ablauf.exec('python', [werkzeug, ...args], repo, 15 * 60000, {}, c.procs); log('A ' + args.join(' ') + ' -> ' + x.code + '\n' + x.out + x.err); return x; };
   // R fuehrt ein Rezept aus. rolle und modell erlauben eine andere Stufe der Eskalationsleiter: die Rolle bestimmt
   // Abo und Zugangskette, modell den LiteLLM Alias, den das Rezept anspricht (S15).
