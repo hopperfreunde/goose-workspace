@@ -105,6 +105,8 @@ async function kandidaten(h: Haupt, key: string, text: string, bisher: Beleg[]):
     + 'unbrauchbar. Ändere nur den Arbeitsteil, nie die Antwortform. Steht im Beleg «Antwort ohne die Pflichtfelder», '
     + '«Zeitgrenze» oder «ohne Aktivität», dann ändere die Ursache (zu viele Schritte, zu großer Umfang) und nicht den '
     + 'Wortlaut der Ausgabe; «antwortet nur mit JSON» ist keine Ursache, wenn das Rezept den Antwortblock schon hat. '
+    + 'Platzhalter wie {{ auftrag }}, {{ repo }} oder {{ revision_hinweis }} gehören zum Rezept: sie müssen im neuen '
+    + 'Anweisungstext erhalten bleiben, sonst startet goose das Rezept überhaupt nicht. '
     + 'Antworte ausschließlich mit JSON: {"varianten":[{"name":"kurz","hypothese":"Ursache in einem Satz",'
     + '"dateien":[{"key":"subrecipes/umsetzer","anweisung":"vollständiger neuer Anweisungstext"}]}]}. '
     + 'Ohne überzeugende Ursache antworte mit {"varianten":[]}.';

@@ -177,6 +177,14 @@ function pruefen(alt: string, neu: string): { ok: boolean; grund?: string } {
   const kopf = (t: string) => new Set([...t.matchAll(/^([a-z_]+):/gm)].map((m) => m[1]));
   const A = kopf(alt), B = kopf(neu); const weg = [...A].filter((k) => !B.has(k));
   if (weg.length) return { ok: false, grund: 'Diese Abschnitte fehlen jetzt: ' + weg.join(', ') };
+  // Platzhalter wie {{ auftrag }} und {{ revision_hinweis }} gehoeren zu den Parametern des Rezepts. Fehlt einer,
+  // deklariert das Rezept einen Parameter, den es nicht mehr benutzt, und goose startet es gar nicht erst
+  // («Unnecessary parameter definitions»). Genau daran sind drei Entwuerfe des Hueters gescheitert, ohne dass der
+  // Grund sichtbar war: der Planer bekam nie eine Chance, es kam nur «kein auswertbares Ergebnis» zurueck.
+  const platz = (t: string) => new Set([...t.matchAll(/\{\{\s*([\w.\-]+)\s*\}\}/g)].map((m) => m[1]));
+  const PA = platz(alt), PB = platz(neu);
+  const ohne = [...PA].filter((k) => !PB.has(k));
+  if (ohne.length) return { ok: false, grund: 'Diese Platzhalter fehlen jetzt: ' + ohne.map((k) => '{{ ' + k + ' }}').join(', ') + ' – ein Rezept mit unbenutzten Parametern startet goose nicht' };
   return { ok: true };
 }
 

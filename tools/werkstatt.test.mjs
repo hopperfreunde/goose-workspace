@@ -66,7 +66,18 @@ try {
   assert.equal(abgelehnt.ok, false); assert.match(abgelehnt.grund, /Commit/);
   assert.equal(werkstatt.lies(key), mitRegel.replace(/\r\n/g, '\n'), 'die Fassung mit Regel bleibt stehen');
 
-  // K6: Zurueckspringen holt den alten Text und ist selbst wieder eine neue Fassung
+  // K5b: Ein Rezept deklariert Parameter und benutzt sie über Platzhalter. Fällt ein Platzhalter weg, startet goose
+  // das Rezept überhaupt nicht («Unnecessary parameter definitions»). Genau so sind drei Entwürfe des Hüters
+  // gescheitert, und der Prüfstand konnte keinen Grund nennen, weil der Planer nie lief.
+  const mitPlatz = ['version: "1.0.0"', 'parameters:', '  - key: auftrag', 'instructions: |', '  Auftrag: {{ auftrag }}', '  Hinweis: {{ revision_hinweis }}', '  goose_model: rolle-planer', ''].join('\n');
+  const ohnePlatz = mitPlatz.replace('  Hinweis: {{ revision_hinweis }}', '');
+  const fehlt = werkstatt.pruefenText(mitPlatz, ohnePlatz);
+  assert.equal(fehlt.ok, false, 'ohne Platzhalter ist das Rezept nicht startbar');
+  assert.match(fehlt.grund, /Platzhalter/);
+  assert.match(fehlt.grund, /\{\{ revision_hinweis \}\}/);
+  assert.equal(werkstatt.pruefenText(mitPlatz, mitPlatz.replace('  Halt dich an den Auftrag.', '')).ok, true, 'vollständiger Text bleibt zulässig');
+
+  // K6: Zurückspringen holt den alten Text und ist selbst wieder eine neue Fassung
   const z = werkstatt.zurueck(key, 1, 'Probe: zurueck');
   assert.equal(z.ok, true, z.grund);
   assert.equal(werkstatt.lies(key), alt.replace(/\r\n/g, '\n'), 'der alte Stand ist wieder wirksam');
