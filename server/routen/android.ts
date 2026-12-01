@@ -7,6 +7,7 @@ import * as geraet from '../android/geraet.ts';
 import * as kino from '../android/kino.ts';
 import * as bauen from '../android/bauen.ts';
 import * as adb from '../android/adb.ts';
+import * as pruefstand from '../pruefstand/index.ts';
 import type { Haupt } from '../main.ts';
 import { WEITER } from './weiter.ts';
 
@@ -44,6 +45,7 @@ export async function routenAndroid(haupt: Haupt, req: http.IncomingMessage, res
       jdk: sdk.findeJdk(),
       bau: p ? bauStand.get(p) || null : null,
       zuletzt: pj ? bauen.zuletztInstalliert(pj.folder) : null,
+      pruefstandLaeuft: !!pruefstand.stand().laeuft,
     });
   }
 
@@ -98,6 +100,20 @@ export async function routenAndroid(haupt: Haupt, req: http.IncomingMessage, res
 
   if (m !== 'POST') throw haupt.httpError(405, 'Methode nicht erlaubt');
   const b: any = await haupt.readBody(req);
+
+  // Nur starten, nicht bauen: nach einem Neustart des Geraets soll die schon installierte App wieder auf den
+  // Schirm kommen, damit die Vorschau nicht den Startbildschirm des Systems zeigt.
+  if (was === 'appstarten') {
+    const p = haupt.db.project(String(b.projekt || ''));
+    if (!p) throw haupt.httpError(404, 'Projekt nicht gefunden');
+    if (!s) throw haupt.httpError(409, 'Kein Android-SDK gefunden.');
+    const g = await erstesGeraet(s);
+    if (!g) throw haupt.httpError(409, 'Der Emulator läuft nicht.');
+    const paket = bauen.zuletztInstalliert(p.folder)?.paket || '';
+    if (!paket) return haupt.json(res, 200, { ok: false, text: 'Für dieses Projekt ist keine App installiert.' });
+    const r = await bauen.starten(s, g, paket);
+    return haupt.json(res, 200, { ok: r.ok, text: r.meldung, paket });
+  }
 
   // Bedienung: die Punkte kommen in Gerätepunkten, so wie das Gerät sie erwartet.
   if (was === 'tippen' || was === 'wischen' || was === 'text' || was === 'taste') {

@@ -14,6 +14,7 @@ type Stand = {
   jdk: string | null;
   bau: { laeuft: boolean; seit: number; schritte: string[]; ok: boolean; paket: string } | null;
   zuletzt: { paket: string; zeit: number } | null;
+  pruefstandLaeuft: boolean;
 };
 
 const btn = 'height:28px;padding:0 10px;border:1px solid var(--bd);border-radius:7px;background:transparent;color:var(--tx);cursor:pointer;font-size:12px;';
@@ -30,6 +31,8 @@ export function AndroidVorschau({ projectId, notify }: { projectId: string; noti
   const abbruch = useRef<AbortController | null>(null);
   const ersterKlick = useRef<{ x: number; y: number; t: number } | null>(null);
   const [bilder, setBilder] = useState(0);
+  const appVersucht = useRef(false);
+  const [ohneBildSeit, setOhneBildSeit] = useState(0);
 
   const hole = useCallback(async () => {
     try { const s: Stand = await api('/api/android/stand?projekt=' + encodeURIComponent(projectId)); setStand(s); setFehler(''); }
@@ -83,6 +86,32 @@ export function AndroidVorschau({ projectId, notify }: { projectId: string; noti
     return () => { lebt = false; clearInterval(t); if (url) URL.revokeObjectURL(url); };
   }, [stand?.laeuft, videoMoeglich]);
 
+  // Nach einem Geraetestart zeigt die Vorschau sonst nur den Systemstartbildschirm. Deshalb wird die zuletzt
+  // installierte App des Projekts von selbst geoeffnet: kurz nach dem Hochfahren, und bis zu drei Anlaeufe, weil das
+  // System beim ersten Versuch oft noch nicht bereit ist.
+  useEffect(() => {
+    if (!stand?.laeuft) { appVersucht.current = false; return; }
+    const paket = stand.zuletzt?.paket;
+    if (appVersucht.current || !paket) return;
+    appVersucht.current = true;
+    let versuche = 0; let lebt = true; let t: any;
+    const probier = async () => {
+      if (!lebt) return;
+      versuche++;
+      try { const r: any = await api('/api/android/appstarten', { body: { projekt: projectId } }); if (r?.ok) return; } catch { /* naechster Versuch */ }
+      if (versuche < 3 && lebt) t = setTimeout(probier, 8000);
+    };
+    t = setTimeout(probier, 8000);
+    return () => { lebt = false; clearTimeout(t); };
+  }, [stand?.laeuft, stand?.zuletzt?.paket, projectId]);
+
+  // Zaehlt mit, wie lange schon kein Bild ankommt: ein schwarzes Rechteck ohne Erklaerung sieht wie ein Fehler aus.
+  useEffect(() => {
+    if (bilder > 0) { setOhneBildSeit(0); return; }
+    const t = setInterval(() => setOhneBildSeit((x) => x + 1), 1000);
+    return () => clearInterval(t);
+  }, [bilder]);
+
   const tu = async (pfad: string, koerper: any, meldung: string) => {
     setBeschaeftigt(meldung); setFehler('');
     try { const r: any = await api('/api/android/' + pfad, { body: koerper }); if (r.text) notify(r.text); return r; }
@@ -133,13 +162,23 @@ export function AndroidVorschau({ projectId, notify }: { projectId: string; noti
         {stand.laeuft && videoMoeglich ? ' Bild: ' + bilder + ' Bilder.' : stand.laeuft ? ' Ihr Browser kann keine Videos entschlüsseln; ich zeige einzelne Bilder.' : ''}
         {stand.zuletzt ? ' Zuletzt installiert: ' + stand.zuletzt.paket + '.' : ''}
       </div>
+      {stand.pruefstandLaeuft && (
+        <div style={css('padding:0 12px 6px;font-size:12px;color:#d9a94a;line-height:1.4')}>
+          Der Prüfstand misst gerade. Die Vorschau nimmt ihm Rechenzeit weg, die Messung wird dadurch langsamer und ungenauer.
+        </div>
+      )}
       {stand.bau && stand.bau.schritte.length > 0 && (
         <div style={css('padding:4px 12px 8px;font-size:12px;color:' + (stand.bau.ok ? 'var(--mu)' : '#e08a8a') + ';line-height:1.45')}>
           {stand.bau.schritte.map((s, i) => <div key={i}>· {s}</div>)}
         </div>
       )}
       {fehler && <div style={css('padding:0 12px 6px;font-size:12px;color:#e08a8a')}>{fehler}</div>}
-      <div style={css('flex:1 1 0;min-height:0;display:flex;align-items:center;justify-content:center;padding:8px 12px 12px;gap:8px')}>
+      <div style={css('position:relative;flex:1 1 0;min-height:0;display:flex;align-items:center;justify-content:center;padding:8px 12px 12px;gap:8px')}>
+        {stand.laeuft && videoMoeglich && bilder === 0 && ohneBildSeit >= 8 && (
+          <div style={css('position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);max-width:260px;padding:10px 12px;border-radius:10px;background:rgba(20,22,24,.82);color:#d8dadd;font-size:12px;line-height:1.45;text-align:center;pointer-events:none;z-index:2')}>
+            Noch kein Bild vom Gerät. Es fährt noch hoch, oder die App zeigt gerade nichts. Mit „Bildschirm" weckst du es, mit „Home" und der App-Schaltfläche holst du die App nach vorn.
+          </div>
+        )}
         {stand.laeuft && videoMoeglich ? (
           <canvas ref={leinwand} width={540} height={1200}
             onClick={(e) => { const p = geraetPunkt(e); const t = Date.now(); const a = ersterKlick.current;

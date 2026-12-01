@@ -8,6 +8,34 @@ import { findeJdk } from './sdk.ts';
 const zuletzt = new Map<string, { apk: string; paket: string; zeit: number }>();
 const baut = new Map<string, boolean>();
 
+// Was zuletzt auf dem Geraet landete, muss einen Serverneustart ueberleben: sonst steht nach jedem Einspielen
+// «zuletzt installiert» leer da und die App wird nach einem Geraetestart nicht mehr von selbst geoeffnet.
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..');
+const ABLAGE = process.env.GOOSE_ANDROID_ABLAGE?.trim() || path.join(ROOT, 'data', 'android');
+const DATEI = path.join(ABLAGE, 'zuletzt.json');
+
+function merke(ordner: string, eintrag: { apk: string; paket: string; zeit: number }) {
+  zuletzt.set(ordner, eintrag);
+  try {
+    fs.mkdirSync(ABLAGE, { recursive: true });
+    const alle: Record<string, unknown> = {};
+    try { Object.assign(alle, JSON.parse(fs.readFileSync(DATEI, 'utf8'))); } catch { /* erste Datei */ }
+    alle[ordner] = eintrag;
+    fs.writeFileSync(DATEI, JSON.stringify(alle, null, 2));
+  } catch { /* Die Anzeige kommt auch ohne Datei aus. */ }
+}
+
+function lade() {
+  try {
+    const alle = JSON.parse(fs.readFileSync(DATEI, 'utf8'));
+    for (const [k, v] of Object.entries(alle)) {
+      const e = v as { apk?: string; paket?: string; zeit?: number };
+      if (e?.paket) zuletzt.set(k, { apk: String(e.apk || ''), paket: String(e.paket), zeit: Number(e.zeit) || 0 });
+    }
+  } catch { /* noch nichts gemerkt */ }
+}
+lade();
+
 export function istAndroidProjekt(ordner: string): boolean {
   try {
     const wrapper = process.platform === 'win32' ? 'gradlew.bat' : 'gradlew';
@@ -111,7 +139,7 @@ export async function aufsGeraet(ordner: string, sdk: string, geraet: string, zu
   if (!i.ok) return { ok: false, schritte, paket, apk: b.apk };
   const s = await starten(sdk, geraet, paket);
   schritte.push(s.meldung);
-  if (s.ok) zuletzt.set(ordner, { apk: b.apk, paket, zeit: Date.now() });
+  if (s.ok) merke(ordner, { apk: b.apk, paket, zeit: Date.now() });
   return { ok: s.ok, schritte, paket, apk: b.apk };
 }
 
