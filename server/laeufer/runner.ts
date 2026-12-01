@@ -24,6 +24,7 @@ import { artVon, grundVon, type Art } from './abnahmefehler.ts';
 import * as pruefbefehl from './pruefbefehl.ts';
 import * as ablaufLauf from './ablauflauf.ts';
 import * as torwaechter from './torwaechter.ts';
+import * as leistung from '../leistung.ts';
 import * as hueterlauf from './hueterlauf.ts';
 import type { Haupt } from '../main.ts';
 
@@ -46,6 +47,12 @@ export const runner = {
     const vid = haupt.db.getSetting('ablaufChat.' + pid); const verlauf = vid && haupt.db.chat(vid) && !haupt.db.chat(vid)!.deleted_at ? vid : null;
     return { verlauf, active: r.active, stopAfter: r.stopAfter, stopLinie: { ...stopLinie(pid), ziel: stopZiel(pid) }, note: r.note, at: r.at, stopOnDev: haupt.db.getSetting('planStopOnDev') === 'on', devFactor: Number(haupt.db.getSetting('planDevFactor')) || 1.5,
       cur: c && (c.modus === 'ablauf' || (c.modus === 'direkt' && !!c.procs)) ? { itemId: c.itemId, chatId: c.chatId, start: c.start, netMs: c.netMs + (c.activeSince ? Date.now() - c.activeSince : 0), turns: c.turns, waiting: !!c.wait || !c.driving, schritt: c.schritt, stille: c.stille, wer: werLive(c) } : c && { itemId: c.itemId, chatId: c.chatId, start: c.start, netMs: c.netMs + (haupt.L(c.chatId).prompting ? Date.now() - haupt.L(c.chatId).promptStart - haupt.L(c.chatId).waitMs - (haupt.L(c.chatId).waitSince ? Date.now() - haupt.L(c.chatId).waitSince : 0) : 0), turns: c.turns, waiting: !haupt.L(c.chatId).prompting, schritt: c.schritt, stille: c.stille } };
+  },
+  // Ordner der Vorhaben, die gerade laufen: daraus bestimmt die Leistungsrechnung, wie viel Speicher sie brauchen.
+  laufendeOrdner(): string[] {
+    const out: string[] = [];
+    for (const [pid, r] of runs) { if (!r.cur) continue; const p = haupt.db.project(pid); if (p && p.folder) out.push(p.folder); }
+    return out;
   },
   isRunChat(chatId: string) { for (const r of runs.values()) if (r.cur?.chatId === chatId) return true; return false; },
   // Laufen während eines Laufs andere Chats, ist die Messung über LiteLLM nicht mehr eindeutig diesem Vorhaben zuzuordnen
@@ -162,6 +169,10 @@ export const runner = {
       return;
     }
     const it = pl.items.find((x) => x.id === n.id)!;
+    // Wie viele Läufe verkraftet dieses Gerät? Der Platz wird bei jedem Start frisch bestimmt, nirgends eingestellt.
+    const lg = leistung.plaetze(this.laufendeOrdner(), p.folder);
+    if (!lg.plaetze) { if (r.active) setTimeout(() => { this.next(pid).catch(() => {}); }, 60000); setNote(pid, leistung.warte(lg, n.id)); return; }
+    if (lg.laufend > 0) setNote(pid, leistung.startet(lg, n.id));
     // Ohne Git-Repository kann kein Lauf starten: Arbeitsordner, Zweige, Prüfung und Merge hängen daran. Statt mit einer
     // Git-Fehlermeldung abzubrechen, richtet die App den Ordner einmal selbst ein und arbeitet danach normal weiter.
     { const fehler = await this.repoBereit(pid, p); if (fehler) { r.active = false; setNote(pid, fehler); post(pid, '✕ ' + fehler); return; } }

@@ -15,7 +15,9 @@ export type Watch = { quietKillMs: number; last: () => Promise<number> | number;
 // Läuft ein Kindprozess und liefert Ausgabe und Exit Code, ohne bei Code ungleich 0 abzubrechen (agentctl meldet FAIL so)
 export function exec(cmd: string, args: string[], cwd: string, timeoutMs: number, env: Record<string, string> = {}, track?: Set<ChildProcess>, watch?: Watch): Promise<Res> {
   return new Promise((resolve) => {
-    const p = spawn(cmd, args, { cwd, windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', PYTHONIOENCODING: 'utf-8', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.autocrlf', GIT_CONFIG_VALUE_0: 'false', ...env } });
+    // detached: der Kindprozess bekommt eine eigene Prozessgruppe. Nur so lässt sich später der ganze Baum beenden;
+    // ohne das überlebte ein hängender Gradle- oder Kotlin-Bau das Ende der Zeitgrenze und blockierte den nächsten Lauf.
+    const p = spawn(cmd, args, { cwd, windowsHide: true, detached: process.platform !== 'win32', env: { ...process.env, GIT_TERMINAL_PROMPT: '0', PYTHONIOENCODING: 'utf-8', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.autocrlf', GIT_CONFIG_VALUE_0: 'false', ...env } });
     track?.add(p);
     let out = ''; let err = ''; let timedOut = false; let stalled = false; let busy = false;
     p.stdout.on('data', (d) => { out += d.toString(); if (out.length > 2_000_000) out = out.slice(-1_000_000); });
@@ -29,9 +31,22 @@ export function exec(cmd: string, args: string[], cwd: string, timeoutMs: number
     p.on('close', (code) => { clearTimeout(t); if (w) clearInterval(w); track?.delete(p); resolve({ code: code ?? -1, out, err, timedOut, stalled }); });
   });
 }
-// Ganzen Prozessbaum beenden (goose startet eigene Unterprozesse)
+// Ganzen Prozessbaum beenden (goose startet eigene Unterprozesse, gradlew einen Daemon und einen Übersetzer).
+// Ein SIGTERM an das direkte Kind genügt nicht: Die Hülle stirbt, die Java-Kinder laufen weiter, halten die Ausgabe
+// offen und den Arbeitsordner gesperrt. Deshalb zuerst die ganze Gruppe freundlich, nach fünf Sekunden hart.
 export function kill(p: ChildProcess) {
-  try { if (process.platform === 'win32' && p.pid) spawn('taskkill', ['/PID', String(p.pid), '/T', '/F'], { windowsHide: true }); else p.kill('SIGTERM'); } catch { /* schon beendet */ }
+  const pid = p.pid;
+  if (process.platform === 'win32') {
+    try { if (pid) spawn('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true }); } catch { /* schon beendet */ }
+    return;
+  }
+  if (!pid) { try { p.kill('SIGKILL'); } catch { /* schon beendet */ } return; }
+  const signal = (sig: NodeJS.Signals) => {
+    try { process.kill(-pid, sig); } catch { try { p.kill(sig); } catch { /* schon beendet */ } }
+  };
+  signal('SIGTERM');
+  const hart = setTimeout(() => signal('SIGKILL'), 5000);
+  if (typeof hart.unref === 'function') hart.unref();
 }
 
 // Wo die Agentenbausteine liegen: die Werkstatt (weiterentwickelte Rezepte für alle Projekte), sonst im Projekt,
