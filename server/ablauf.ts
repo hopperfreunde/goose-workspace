@@ -34,12 +34,20 @@ export function kill(p: ChildProcess) {
   try { if (process.platform === 'win32' && p.pid) spawn('taskkill', ['/PID', String(p.pid), '/T', '/F'], { windowsHide: true }); else p.kill('SIGTERM'); } catch { /* schon beendet */ }
 }
 
-// Wo die Agentenbausteine liegen: die Werkstatt (weiterentwickelte Rezepte samt Werkzeug für alle Projekte), sonst im
-// Projekt, sonst die installierte Fassung in Goose, sonst die Vorlage der App.
+// Wo die Agentenbausteine liegen: die Werkstatt (weiterentwickelte Rezepte für alle Projekte), sonst im Projekt,
+// sonst die installierte Fassung in Goose, sonst die Vorlage der App.
+// Das Werkzeug agentctl kommt dagegen aus dem Projekt, sobald es dort liegt: agentctl rechnet sein Repository aus dem
+// eigenen Pfad. Aus der Werkstatt heraus zeigte es deshalb auf data/werkstatt — Arbeitsordner und state.json landeten
+// im App-Repository statt im Projekt, und kein Paket fand seine Dateien. Die Rezepte bleiben die der Werkstatt, die
+// Läufe arbeiten damit im richtigen Projektordner. Fehlt dort ein eigenes .goose-agents, legt werkzeugImProjekt
+// das Werkzeug samt config.json vor dem ersten Aufruf im Projekt ab.
 export function agentsDir(repo: string, template: string): { dir: string; agentctl: string } | null {
-  const w = werkstatt.agentenordnerFuer(); if (w) return { dir: w, agentctl: path.join(w, 'scripts', 'agentctl.py') };
+  const imProjekt = path.join(repo, '.goose-agents');
+  const projektAgentctl = path.join(imProjekt, 'scripts', 'agentctl.py');
+  const w = werkstatt.agentenordnerFuer();
+  if (w) return { dir: w, agentctl: fs.existsSync(projektAgentctl) ? projektAgentctl : path.join(w, 'scripts', 'agentctl.py') };
   const cands = [
-    path.join(repo, '.goose-agents'),
+    imProjekt,
     path.join((process.platform === 'win32' ? path.join(os.homedir(), 'AppData', 'Roaming', 'Block', 'goose', 'config', 'recipes') : path.join(os.homedir(), '.config', 'goose', 'recipes')), 'agentensystem_v2'),
     template,
   ];
@@ -48,6 +56,21 @@ export function agentsDir(repo: string, template: string): { dir: string; agentc
     if (fs.existsSync(a)) return { dir: d, agentctl: a };
   }
   return null;
+}
+// Werkzeug ins Projekt legen, wenn dort keines liegt: agentctl nimmt sein Repository aus dem eigenen Pfad. Ein Aufruf
+// direkt aus der Werkstatt schriebe state.json, Arbeitsordner und Zweige in die App statt ins Projekt. Kopiert wird nur
+// das Werkzeug samt config.json; die Rezepte bleiben die der Werkstatt.
+export function werkzeugImProjekt(repo: string, ag: { dir: string; agentctl: string }): string {
+  const ziel = path.join(repo, '.goose-agents', 'scripts', 'agentctl.py');
+  if (fs.existsSync(ziel)) return ziel;
+  try {
+    fs.mkdirSync(path.dirname(ziel), { recursive: true });
+    fs.copyFileSync(ag.agentctl, ziel);
+    const quelle = path.join(path.dirname(path.dirname(ag.agentctl)), 'config.json');
+    const config = path.join(repo, '.goose-agents', 'config.json');
+    if (fs.existsSync(quelle) && !fs.existsSync(config)) fs.copyFileSync(quelle, config);
+    return ziel;
+  } catch { return ag.agentctl; } // nicht beschreibbar: dann bleibt es beim bisherigen Weg
 }
 function recipeFile(dir: string, name: string): string | null {
   for (const f of [path.join(dir, name + '.yaml'), path.join(dir, 'subrecipes', name + '.yaml')]) if (fs.existsSync(f)) return f;

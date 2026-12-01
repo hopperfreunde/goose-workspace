@@ -41,7 +41,10 @@ export async function drive(env: Umgebung) {
   const da = leiter.vorhanden(haupt.llDir());
   try { leiter.versucheSichern(repo); } catch { /* Einstellung bleibt, wie sie ist */ }
   const log = (s: string) => { try { fs.appendFileSync(logF, '[' + new Date().toISOString() + '] ' + s + '\n', 'utf8'); } catch { /* */ } };
-  const A = async (...args: string[]) => { const x = await ablauf.exec('python', [ag.agentctl, ...args], repo, 15 * 60000, {}, c.procs); log('A ' + args.join(' ') + ' -> ' + x.code + '\n' + x.out + x.err); return x; };
+  // agentctl rechnet sein Repository aus dem eigenen Pfad. Liegt es nur in der Werkstatt, kommt es vorher ins Projekt,
+  // sonst landeten state.json, Arbeitsordner und Zweige in der App statt im Projekt (Fehler vom 1.12.).
+  const werkzeug = ablauf.werkzeugImProjekt(repo, ag);
+  const A = async (...args: string[]) => { const x = await ablauf.exec('python', [werkzeug, ...args], repo, 15 * 60000, {}, c.procs); log('A ' + args.join(' ') + ' -> ' + x.code + '\n' + x.out + x.err); return x; };
   // R fuehrt ein Rezept aus. rolle und modell erlauben eine andere Stufe der Eskalationsleiter: die Rolle bestimmt
   // Abo und Zugangskette, modell den LiteLLM Alias, den das Rezept anspricht (S15).
   const R = async (name: string, params: Record<string, string>, min: number, opts?: { vorspann?: string; maxTurns?: number; rolle?: string; modell?: string }) => {
