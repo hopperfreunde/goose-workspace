@@ -158,7 +158,8 @@ try {
 
   // K10: In jedem Messlauf werden beide Aufgaben gespielt, je in einem eigenen Arbeitsordner, und eine Fassung
   // besteht nur, wenn sie beide besteht.
-  assert.match(laufQuelle, /for \(const a of aufgabe\.aufgaben\(\)\)/, 'der Messlauf geht alle Aufgaben durch');
+  assert.match(laufQuelle, /for \(const a of liste\)/, 'der Messlauf geht die gewählten Aufgaben durch');
+  assert.match(laufQuelle, /nur && nur\.length \? aufgabe\.aufgaben\(\)\.filter/, 'eine Nachmessung spielt nur die strittigen Stufen');
   assert.match(laufQuelle, /path\.join\(arbeitsordner, a\.id\)/, 'jede Aufgabe bekommt einen eigenen Arbeitsordner');
   assert.match(ergQuelle, /const ok = teile\.every\(\(r\) => r\.ok\)/, 'bestanden heißt: alle Aufgaben bestanden');
   assert.match(ergQuelle, /punkte: teile\.reduce\(\(s, r\) => s \+ r\.punkte, 0\)/, 'die Punkte sind die Summe der Aufgaben');
@@ -166,7 +167,7 @@ try {
   // K10b: Fällt schon die leichteste Stufe, endet der Lauf sofort. Die übrigen Stufen kosten je einen vollen
   // Modellaufruf, und ein Rezept, das die einfachste Aufgabe nicht besteht, besteht keine höhere. Ein echter Abbruch
   // (wieder Arbeit da) bleibt davon getrennt: der wird nachgemessen, der Vorab-Lauf gilt als fertig gemessen.
-  assert.match(laufQuelle, /if \(teile\.length === 1 && !r\.ok\) return zusammen\(teile, v, true\);/, 'nach der leichtesten Stufe wird abgebrochen');
+  assert.match(laufQuelle, /if \(teile\.length === 1 && !r\.ok && !nur\?\.length\) return zusammen\(teile, v, true\);/, 'nach der leichtesten Stufe wird abgebrochen, außer bei einer Nachmessung');
   assert.match(laufQuelle, /if \(r\.abgebrochen\) return \{ \.\.\.r, aufgaben: teile\.map\(teil\) \};/, 'ein echter Abbruch bleibt ein Abbruch');
   assert.match(ergQuelle, /vorab: true/, 'der Vorab-Abbruch ist als solcher gekennzeichnet');
 
@@ -297,7 +298,16 @@ try {
   assert.match(standQuelle, /bestanden\(kandidatErst\) > bestanden\(istErst\)/, 'eine zusätzliche Aufgabe weckt den Verdacht');
   assert.match(standQuelle, /const verdacht =/, 'nur bei Verdacht wird nachgemessen');
   assert.match(standQuelle, /for \(const n of \[2, 3\]\)/, 'der Verdacht wird dreifach gemessen');
-  assert.match(standQuelle, /mittel\(messungen\.get\(x\.slug\)/, 'aus den Messungen wird der Mittelwert');
+  assert.match(standQuelle, /const voll = \(messungen\.get\(x\.slug\) \|\| \[\]\)\.filter\(\(r\) => !r\.teilweise\)/, 'für die Anzeige zählen nur vollständige Messungen');
+  assert.match(standQuelle, /mittel\(voll\)/, 'aus den vollständigen Messungen wird der Mittelwert');
+  // K16b: Nachgemessen wird nur, was strittig ist. Eine Stufe, die beide Fassungen sicher bestehen, bringt keinen
+  // Aufschluss und kostet trotzdem einen vollen Modellaufruf; in der Nacht vom 1. auf den 2. Dezember schwankte
+  // dieselbe Fassung bei drei von vier Stufen, sodass drei Durchgänge je Kandidat keinen Unterschied zeigen konnten.
+  assert.match(standQuelle, /const strittig = \(a: Ergebnis, b: Ergebnis\): string\[\] =>/, 'es wird bestimmt, welche Stufen strittig sind');
+  assert.match(standQuelle, /return !x \|\| !y \|\| !x\.ok \|\| !y\.ok;/, 'strittig ist, was eine der beiden Fassungen nicht bestand');
+  assert.match(standQuelle, /const r = await messe\(x, n, thema\)/, 'die Nachmessung spielt nur die strittigen Stufen');
+  assert.match(standQuelle, /stufenverlauf\(12\)/, 'der Verlauf der letzten Läufe zeigt, welche Stufe ohnehin selten gelingt');
+  assert.match(standQuelle, /\(verlauf\.get\(t\.id\) \?\? 1\) < 0\.5/, 'eine sonst selten bestandene Stufe weckt den Verdacht auch dann');
   // Das Urteil stützt sich auf Trefferquoten, nicht auf Punkte: sonst entscheidet der Zufall.
   assert.match(standQuelle, /streuung\.urteil\(messungen\.get\('ist'\)/, 'das Urteil kommt aus der Streuung');
   // Eine übernommene Fassung tritt im nächsten Leerlauf gegen ihren Vorgänger an.

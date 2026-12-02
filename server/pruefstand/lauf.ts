@@ -74,9 +74,15 @@ function punkte(ok: boolean, versuche: number, dauer: number) {
 // ist nur, wer alle besteht; die Punkte werden summiert, damit ein Vorsprung bei einer Aufgabe nicht einen Fehlschlag
 // bei der anderen verdeckt. Wie viele Aufgaben eine Fassung besteht, ist der eigentliche Fortschritt auf der Leiter –
 // nicht die Summe.
-export async function spiele(h: Haupt, v: Variante, arbeitsordner: string, rezeptquelle: string, weiter?: () => boolean): Promise<Ergebnis> {
+// «nur» beschränkt die Messung auf bestimmte Stufen. Das ist der Hebel gegen den Zufall: eine schwankende Stufe
+// braucht viele Durchgänge, bis sich zwei Fassungen unterscheiden lassen – die sicheren Stufen bringen dabei nichts
+// ein und kosten trotzdem je einen vollen Modellaufruf. In der Nacht vom 1. auf den 2. Dezember schwankte dieselbe
+// Fassung bei «Schwer» (38 % Treffer), «Prüfer» (58 %) und «Sehr schwer» (50 %); bei drei Durchgängen je Kandidat war
+// ein Unterschied damit nicht messbar. Nachgemessen wird deshalb nur noch, was strittig ist.
+export async function spiele(h: Haupt, v: Variante, arbeitsordner: string, rezeptquelle: string, weiter?: () => boolean, nur?: string[]): Promise<Ergebnis> {
   const teile: Ergebnis[] = [];
-  for (const a of aufgabe.aufgaben()) {
+  const liste = nur && nur.length ? aufgabe.aufgaben().filter((a) => nur.includes(a.id)) : aufgabe.aufgaben();
+  for (const a of liste) {
     const r = await spieleAufgabe(h, v, path.join(arbeitsordner, a.id), rezeptquelle, weiter, a);
     teile.push(r);
     // Wer mittendrin Platz machen muss, bricht den ganzen Lauf ab: halbe Messungen sind nicht vergleichbar.
@@ -86,9 +92,9 @@ export async function spiele(h: Haupt, v: Variante, arbeitsordner: string, rezep
     // Nacht vom 1. auf den 2. Dezember brauchten die meisten Läufe über eine Stunde für ein Ergebnis, das nach der
     // ersten Stufe schon festlag. Der Lauf gilt dabei als fertig gemessen und nicht als abgebrochen – er zählt null
     // bestandene Aufgaben, und genau so würde ein vollständiger Lauf mit demselben Fehlschlag auch dastehen.
-    if (teile.length === 1 && !r.ok) return zusammen(teile, v, true);
+    if (teile.length === 1 && !r.ok && !nur?.length) return zusammen(teile, v, true);
   }
-  return zusammen(teile, v);
+  return zusammen(teile, v, false, !!nur?.length);
 }
 
 // Der Verbrauch während eines Durchgangs, aus dem LiteLLM-Protokoll. Während der Prüfstand läuft, arbeitet niemand

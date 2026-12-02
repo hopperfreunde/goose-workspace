@@ -9,14 +9,17 @@ export type AufgabeTeil = { id: string; name: string; ok: boolean; punkte: numbe
 // dafür ein Vielfaches kostet, ist im Alltag kein Fortschritt.
 // «vorab» markiert einen Lauf, der nach dem Fehlschlag der leichtesten Stufe abgebrochen wurde. Er ist fertig
 // gemessen und kein Abbruch: die leichteste Stufe ist die Schwelle, wer sie nicht besteht, besteht keine höhere.
-export type Ergebnis = { variante: string; slug: string; herkunft?: string; ok: boolean; punkte: number; dauer: number; versuche: number; pakete: number; fehler?: string; beleg?: string; abgebrochen?: boolean; vorab?: boolean; aufgaben?: AufgabeTeil[]; durchgaenge?: number; treffer?: number; tokens?: number };
+// «teilweise» markiert eine Nachmessung, die nur die strittigen Stufen gespielt hat. Sie zählt für das Urteil je
+// Aufgabe, aber nicht für die Anzeige des ganzen Laufs: dort fehlten ihr sonst die übrigen Stufen, und die Fassung sähe
+// schlechter aus, als sie ist.
+export type Ergebnis = { variante: string; slug: string; herkunft?: string; ok: boolean; punkte: number; dauer: number; versuche: number; pakete: number; fehler?: string; beleg?: string; abgebrochen?: boolean; vorab?: boolean; teilweise?: boolean; aufgaben?: AufgabeTeil[]; durchgaenge?: number; treffer?: number; tokens?: number };
 
 export const teil = (r: Ergebnis): AufgabeTeil => ({ id: r.slug, name: r.variante, ok: r.ok, punkte: r.punkte, dauer: r.dauer, versuche: r.versuche, pakete: r.pakete, fehler: r.fehler, beleg: r.beleg });
 
 // Das Ergebnis eines Laufs aus den gemessenen Aufgaben. Wird an zwei Stellen gebraucht: am Ende des ganzen Laufs und
 // beim Vorab-Abbruch nach der leichtesten Stufe. «vorab» markiert den zweiten Fall, damit ein kurzer Lauf in der
 // Anzeige nicht wie ein vollständiger aussieht.
-export function zusammen(teile: Ergebnis[], v: Variante, vorab = false): Ergebnis {
+export function zusammen(teile: Ergebnis[], v: Variante, vorab = false, teilweise = false): Ergebnis {
   const ok = teile.every((r) => r.ok);
   const dauer = teile.reduce((s, r) => s + r.dauer, 0);
   const versuche = teile.reduce((s, r) => s + r.versuche, 0);
@@ -29,6 +32,7 @@ export function zusammen(teile: Ergebnis[], v: Variante, vorab = false): Ergebni
     pakete: teile.reduce((s, r) => s + r.pakete, 0), treffer: teile.filter((t) => t.ok).length,
     tokens: teile.reduce((s, r) => s + (r.tokens || 0), 0),
     ...(vorab ? { vorab: true } : {}),
+    ...(teilweise ? { teilweise: true } : {}),
     fehler: schlecht ? '[' + schlecht.variante + '] ' + (schlecht.fehler || 'nicht bestanden') : undefined,
     beleg: schlecht?.beleg,
     aufgaben: teile.map(teil),

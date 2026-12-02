@@ -58,6 +58,27 @@ export function belege(hoechstens = 12): Beleg[] {
     .map((l) => { try { return JSON.parse(l) as Beleg; } catch { return null; } }).filter(Boolean) as Beleg[];
 }
 
+// Wie oft die jetzige Fassung jede Stufe in den letzten Läufen bestanden hat. Grundlage sind die festgehaltenen
+// Läufe; eine Stufe, die ein Lauf nicht gespielt hat, zählt dort nicht mit. Damit lässt sich eine einzelne Stufe
+// danach befragen, ob ein Treffer heute etwas Besonderes ist oder ob sie ohnehin meist gelingt – nur dann lohnt
+// die Nachmessung genau dieser Stufe.
+export function stufenverlauf(hoechstens = 12): Map<string, number> {
+  let zeilen: string[] = [];
+  try { zeilen = fs.readFileSync(laeufeDatei(), 'utf8').split(/\r?\n/).filter(Boolean).slice(-hoechstens); } catch { return new Map(); }
+  const zaehler = new Map<string, { t: number; n: number }>();
+  for (const z of zeilen) {
+    let r: any; try { r = JSON.parse(z); } catch { continue; }
+    const ist = (r?.ergebnisse || []).find((e: any) => e?.slug === 'ist');
+    for (const a of ist?.aufgaben || []) {
+      if (!a?.id) continue;
+      const s = zaehler.get(a.id) || { t: 0, n: 0 };
+      s.n += 1; if (a.ok) s.t += 1;
+      zaehler.set(a.id, s);
+    }
+  }
+  return new Map([...zaehler].map(([id, s]) => [id, s.t / s.n] as [string, number]));
+}
+
 export function setAn(an: boolean) {
   const s = stand(); schreib(standDatei(), { ...s, an: !!an });
 }
@@ -251,14 +272,16 @@ async function durchlauf(h: Haupt, key: string, automatisch: boolean) {
       anhaengen(laeufeDatei(), { at: new Date().toISOString(), key, quelle: meta.basis, automatisch, abgebrochen: true, ergebnisse, gewaehlt: ende + dazu });
     };
     // Eine Messung, die auch als Nachmessung laufen kann. null heißt: unterbrochen, der Lauf endet hier.
-    const messe = async (v: Variante, runde: number): Promise<Ergebnis | null> => {
-      setze({ schritt: 'Spielt «' + v.name + '» durch die Architektur' + (runde > 1 ? ' (Nachmessung ' + runde + ')' : '') });
+    const messe = async (v: Variante, runde: number, nur?: string[]): Promise<Ergebnis | null> => {
+      setze({ schritt: 'Spielt «' + v.name + '» ' + (nur?.length ? 'nur ' + nur.join(', ') : 'durch die Architektur') + (runde > 1 ? ' (Nachmessung ' + runde + ')' : '') });
       const ordner = path.join(daten(), 'laeufe', laufId, v.slug + (runde > 1 ? '-w' + runde : ''));
-      const r = await spiele(h, v, ordner, quelle, () => !arbeitFremd(h, automatisch));
+      const r = await spiele(h, v, ordner, quelle, () => !arbeitFremd(h, automatisch), nur);
       if (r.abgebrochen) return null;
       const bisherHier = messungen.get(v.slug) || [];
       bisherHier.push(r); messungen.set(v.slug, bisherHier);
-      anhaengen(belegeDatei(), { at: new Date().toISOString(), variante: v.name, ok: r.ok, beleg: r.beleg, fehler: r.fehler });
+      // Nur vollständige Messungen kommen in die Belegliste: ein Teillauf würde dort einen Fehlschlag zeigen, den die
+      // Fassung in den übrigen Stufen gar nicht hatte.
+      if (!r.teilweise) anhaengen(belegeDatei(), { at: new Date().toISOString(), variante: v.name, ok: r.ok, beleg: r.beleg, fehler: r.fehler });
       return r;
     };
     for (const v of varianten) {
@@ -266,33 +289,55 @@ async function durchlauf(h: Haupt, key: string, automatisch: boolean) {
       if (!r) { abbruch(); return; }
       ergebnisse.push(r);
     }
-    // Verdacht: ein Kandidat besteht in der ersten Messung mehr Aufgaben als die jetzige Fassung. Nur dann wird
-    // nachgemessen. Ein Punktevorsprung allein ist kein Verdacht: die Punkte schwanken mit jedem Versuch, und genau
-    // daraus sind in einer Nacht fünf Siege geworden, die keiner war.
+    // Verdacht: ein Kandidat besteht in der ersten Messung mehr Aufgaben als die jetzige Fassung, oder er besteht
+    // eine Stufe, die die jetzige Fassung in den letzten Läufen meist verfehlt hat. Ein Punktevorsprung allein ist
+    // kein Verdacht: die Punkte schwanken mit jedem Versuch, und genau daraus sind in einer Nacht fünf Siege geworden,
+    // die keiner war.
     const stellung = (a: Ergebnis, b: Ergebnis) => bestanden(b) - bestanden(a) || b.punkte - a.punkte;
     const istErst = ergebnisse.find((r) => r.slug === 'ist');
     const kandidatErst = ergebnisse.filter((r) => r.slug !== 'ist').sort((a, b) => stellung(a, b))[0];
-    const verdacht = !!istErst && !!kandidatErst && bestanden(kandidatErst) > bestanden(istErst);
+    // Wie oft die jetzige Fassung jede Stufe in den letzten Läufen bestanden hat. Damit zählt auch ein Treffer, der
+    // heute zufällig auch der jetzigen Fassung gelang, als Verdacht: «Schwer» gelingt ihr nur in 38 Prozent der Läufe.
+    const verlauf = stufenverlauf(12);
+    const neuGeschafft = (kandidatErst?.aufgaben || []).some((t) => t.ok && (verlauf.get(t.id) ?? 1) < 0.5);
+    const verdacht = !!istErst && !!kandidatErst && (bestanden(kandidatErst) > bestanden(istErst) || neuGeschafft);
+    // Strittig sind die Stufen, in denen sich die erste Messung unterscheidet, und die, die eine der beiden Fassungen
+    // nicht bestand. Nur die werden nachgemessen: die sicheren Stufen bringen keinen Aufschluss und kosten je einen
+    // vollen Modellaufruf. In der Nacht vom 1. auf den 2. Dezember schwankte dieselbe Fassung bei drei von vier
+    // Stufen; mit je drei Durchgängen für beide Fassungen war ein Unterschied dort nicht messbar.
+    const strittig = (a: Ergebnis, b: Ergebnis): string[] => {
+      const ids = new Set([...(a.aufgaben || []).map((t) => t.id), ...(b.aufgaben || []).map((t) => t.id)]);
+      return [...ids].filter((id) => {
+        const x = (a.aufgaben || []).find((t) => t.id === id);
+        const y = (b.aufgaben || []).find((t) => t.id === id);
+        return !x || !y || !x.ok || !y.ok;
+      });
+    };
     // Das Urteil entsteht aus den Einzelmessungen (server/pruefstand/streuung.ts), nicht aus dem Mittelwert: erst
     // zählt, wie oft eine Aufgabe in mehreren Durchgängen bestand, und ein Rückfall wiegt schwerer als ein Vorsprung.
-    // Reicht der Vorsprung nach drei Durchgängen nicht, kommen zwei weitere dazu – nur dann, nicht bei jedem Lauf.
+    // Reicht der Vorsprung nach drei Durchgängen nicht, kommen weitere dazu – nur dann, nicht bei jedem Lauf.
     let befund: { slug: string; art: string; grund: string; vorsprung: number } | null = null;
-    if (verdacht && kandidatErst) {
+    if (verdacht && kandidatErst && istErst) {
       const gegen = varianten.find((x) => x.slug === kandidatErst.slug)!;
+      const thema = strittig(istErst, kandidatErst);
       const runde = async (n: number) => {
-        for (const x of [jetzige, gegen]) { const r = await messe(x, n); if (!r) return false; }
+        for (const x of [jetzige, gegen]) { const r = await messe(x, n, thema); if (!r) return false; }
         return true;
       };
       const fasse = (x: Variante) => {
-        const zusammen = mittel(messungen.get(x.slug) || []);
+        // Für die Anzeige zählen nur vollständige Messungen: ein Teillauf würde die übrigen Stufen als «nicht
+        // bestanden» darstellen, obwohl sie gar nicht gespielt wurden.
+        const voll = (messungen.get(x.slug) || []).filter((r) => !r.teilweise);
+        if (!voll.length) return;
+        const zusammen = mittel(voll);
         const i = ergebnisse.findIndex((y) => y.slug === x.slug);
         if (i >= 0) ergebnisse[i] = zusammen;
       };
       for (const n of [2, 3]) if (!(await runde(n))) { abbruch(); return; }
       let u = streuung.urteil(messungen.get('ist') || [], messungen.get(gegen.slug) || []);
       if (u.art === 'nachmessen') {
-        for (const n of [4, 5]) if (!(await runde(n))) { abbruch(); return; }
-        u = streuung.urteil(messungen.get('ist') || [], messungen.get(gegen.slug) || []);
+        for (const n of [4, 5, 6]) if (!(await runde(n))) { abbruch(); return; }
+        u = streuung.urteil(messungen.get('ist') || [], messungen.get(gegen.slug) || [], 6);
       }
       fasse(jetzige); fasse(gegen);
       befund = { slug: gegen.slug, art: u.art, grund: u.grund, vorsprung: u.vorsprung };

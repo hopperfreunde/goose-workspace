@@ -79,6 +79,24 @@ const mehrfach = (slug, liste) => liste.map((b, i) => erg(slug, b, 200 + i));
   assert.equal(u.art, 'bleibt', 'zwei verlorene Treffer bei «Schwer» wiegen den Gewinn bei «Prüfer» nicht auf');
 }
 
+// K9: Eine Nachmessung auf einer einzelnen Stufe ist mit den vollen Läufen vergleichbar, weil Quoten verglichen
+// werden und nicht Trefferzahlen. Fehlt eine Stufe im Teillauf, zählt sie dort nicht mit – sonst sähe eine Fassung
+// so aus, als hätte sie «Leicht» in der Hälfte der Durchgänge verloren, obwohl sie dort nie gespielt wurde.
+{
+  const ist = mehrfach('ist', [[1, 0, 0, 0], [1, 0, 0, 0], [1, 0, 0, 0]].map((b) => b.map(Boolean)));
+  const voll = mehrfach('k', [[1, 0, 0, 0], [1, 0, 0, 0], [1, 0, 0, 0]].map((b) => b.map(Boolean)));
+  // Drei Nachmessungen, die nur die zweite Stufe spielen – und sie dreimal bestehen.
+  const teile = [0, 1, 2].map(() => ({
+    variante: 'k', slug: 'k', ok: false, punkte: 0, dauer: 1000, versuche: 1, pakete: 1, teilweise: true,
+    aufgaben: [{ id: 'a1', name: NAMEN[1], ok: true, punkte: 100, dauer: 1000, versuche: 1, pakete: 1 }],
+  }));
+  const u = streuung.urteil(ist, [...voll, ...teile]);
+  assert.equal(streuung.lage([...voll, ...teile]).je.find((x) => x.id === 'a1').n, 6, 'die nachgemessene Stufe hat sechs Messungen');
+  assert.equal(streuung.lage([...voll, ...teile]).je.find((x) => x.id === 'a0').n, 3, 'die nicht gespielte Stufe behält ihre drei');
+  assert.equal(u.art, 'uebernehmen', 'drei zusätzliche Treffer auf einer Stufe sind ein Vorsprung');
+  assert.equal(u.vorsprung, 0.5, 'die Quote zählt: drei von sechs gegen null von drei');
+}
+
 // K8: Die Kennzahlen, an denen das Urteil hängt, sind auch die, die die Anzeige zeigt.
 {
   const l = streuung.lage(mehrfach('ist', [[1, 0, 1, 0], [1, 1, 1, 0], [1, 0, 0, 0]].map((b) => b.map(Boolean))));
