@@ -151,5 +151,50 @@ assert.match(q, /was === 'hueter' && m === 'GET'/, 'die Anzeige des Hüters hat 
   assert.equal(hueter.rueckfallSchwelle(1, 5), 0.15, 'eine lückenlose Quote fällt nie unter die Untergrenze');
 }
 
+// K10: Eine Bewährung gehört zu der Fassung, die gerade die Datei ist. Wird inzwischen weitergeschrieben oder
+// zurückgesetzt, ist die Messung gegenstandslos – sie würde sonst eine neuere Fassung mit zurücknehmen, die niemand
+// gemessen hat. Außerdem gilt für Rezepte dieselbe Zufallsschwelle wie für die Zahlen: ein einzelner Fehlschlag bei
+// drei Versuchen ist kein Rückfall.
+{
+  const werkstatt = await import('../server/werkstatt.ts');
+  const daten = fs.mkdtempSync(path.join(os.tmpdir(), 'hueter-veraltet-'));
+  process.env.GOOSE_WERKSTATT_DATEN = daten;
+  const quelle = fs.mkdtempSync(path.join(os.tmpdir(), 'hueter-veraltet-quelle-'));
+  fs.cpSync(new URL('../server/vorlagen', import.meta.url), quelle, { recursive: true });
+  fs.mkdirSync(path.join(quelle, 'scripts'), { recursive: true });
+  fs.writeFileSync(path.join(quelle, 'scripts', 'agentctl.py'), '# Werkzeug\n', 'utf8');
+  werkstatt.oeffnen(quelle);
+  const key = 'profile/standard';
+  const alt = werkstatt.lies(key);
+  const r2 = werkstatt.schreiben(key, alt + '\n', { grund: 'Fassung 2' });
+  assert.equal(r2.nach, 2);
+  hueter.merkeFassung({ folders: [], key, von: 1, nach: 2, rolle: 'umsetzer', grund: 'Prüfstand: Probe' });
+  assert.equal(hueter.bewaehrung().jetzt.nach, 2, 'die frische Fassung steht unter Bewährung');
+  // Inzwischen schreibt jemand weiter: die Bewährung zeigt nicht mehr auf die geltende Fassung.
+  const r3 = werkstatt.schreiben(key, (werkstatt.lies(key) || '') + '\n', { grund: 'Fassung 3' });
+  assert.equal(r3.nach, 3);
+  assert.equal(hueter.bewaehrung().jetzt, null, 'die überholte Bewährung fällt weg');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(daten, 'hueter', 'stand.json'), 'utf8')).offenRezept.nach, 2,
+    'in der Datei steht sie noch, bis der nächste Lauf aufräumt');
+  await hueter.nachLauf({ folders: [], post: () => {}, rolle: 'rolle-hueter', chat: async () => '' });
+  assert.equal(JSON.parse(fs.readFileSync(path.join(daten, 'hueter', 'stand.json'), 'utf8')).offenRezept, null,
+    'der nächste Lauf räumt den überholten Eintrag weg');
+  // Dieselbe Regel für die Warteschlange: auch dort zählt nur die geltende Fassung.
+  hueter.merkeFassung({ folders: [], key, von: 2, nach: 3, rolle: 'umsetzer', grund: 'Prüfstand: Probe' });
+  hueter.merkeFassung({ folders: [], key: 'subrecipes/pruefer', von: 1, nach: 2, rolle: 'pruefer', grund: 'Prüfstand: Probe' });
+  assert.equal(hueter.bewaehrung().wartend.length, 1, 'die wartende Fassung ohne Vorgeschichte bleibt');
+  assert.equal(hueter.bewaehrung().wartend[0].key, 'subrecipes/pruefer');
+  // Rezeptschwelle: Ein prozentualer Abstand beweist nichts. Bei 75 Prozent sind drei Fehlschläge in Folge ein
+  // Rückfall, einer nicht. Bei der echten Quote von 29 Prozent braucht es mehr: dort ist auch eine gute Fassung
+  // dreimal hintereinander erfolglos, erst sieben Fehlschläge in Folge sind mehr als der Zufall erklärt.
+  assert.equal(hueter.rueckfallBelegt(0.75, 2, 3), false, 'ein Fehlschlag von drei ist kein Rückfall');
+  assert.equal(hueter.rueckfallBelegt(0.75, 0, 3), true, 'drei Fehlschläge von drei sind einer');
+  assert.equal(hueter.rueckfallBelegt(0.29, 0, 3), false, 'bei niedriger Quote sind drei Fehlschläge Zufall');
+  assert.equal(hueter.rueckfallBelegt(0.29, 0, 7), true, 'bei 29 Prozent belegen sieben Fehlschläge den Rückfall');
+  assert.equal(hueter.rueckfallBelegt(0, 0, 0), false, 'ohne Vorher gibt es keinen Rückfall');
+  fs.rmSync(quelle, { recursive: true, force: true });
+  fs.rmSync(daten, { recursive: true, force: true });
+}
+
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log('hueter.test: alle Fälle bestanden');

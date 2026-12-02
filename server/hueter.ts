@@ -107,15 +107,31 @@ export type OffenRezept = Offen & { key: string; von: number; nach: number; roll
 // aber immer nur eine Fassung gleichzeitig bewertet werden kann: eine Messung zur Zeit, sonst lässt sich Ursache
 // und Wirkung nicht mehr trennen. Die übrigen Fassungen warten und kommen danach an die Reihe.
 export type Stand = { zaehler: number; seitAenderung: number; letzterVorschlag: number; offen: OffenZahl | null; offenRezept: OffenRezept | null; warteschlange: OffenRezept[] };
+
+// Welche Fassung ist gerade die Datei? Die höchste Nummer im Fassungsverzeichnis. Ein Zurücksetzen legt ebenfalls
+// eine neue Fassung an, deshalb ist das immer der geltende Stand.
+function geltendeFassung(key: string): number | null {
+  const l = werkstatt.listeFassungen(key);
+  return l.length ? Math.max(...l.map((f) => f.n)) : null;
+}
+
+// Eine Bewährung gilt nur für die Fassung, die gerade die Datei ist. Wurde inzwischen weitergeschrieben oder
+// zurückgesetzt, ist die Messung gegenstandslos – sie würde sonst eine neuere Fassung mit zurücknehmen, die niemand
+// gemessen hat. Solange es keine Fassungen gibt (frisch angelegte Werkstatt), bleibt der Eintrag stehen.
+function gilt(e: OffenRezept): boolean { const a = geltendeFassung(e.key); return a == null || a === e.nach; }
+
 export function stand(): Stand {
   const j = lies(standDatei());
   const o = j?.offen; const rz = j?.offenRezept;
+  const rezept = (x: any): OffenRezept => ({ key: String(x.key), von: Number(x.von) || 0, nach: Number(x.nach) || 0, rolle: String(x.rolle || ''), at: String(x.at || ''), quoteVorher: Number(x.quoteVorher) || 0, versucheVorher: Number(x.versucheVorher) || 0 });
+  const offenRezept = rz && typeof rz === 'object' && typeof rz.key === 'string' ? rezept(rz) : null;
+  const wartend = Array.isArray(j?.warteschlange) ? j.warteschlange.filter((x: any) => x && typeof x.key === 'string').map(rezept) : [];
   return {
     zaehler: Math.max(0, Math.round(Number(j?.zaehler) || 0)), seitAenderung: Math.max(0, Math.round(Number(j?.seitAenderung) || 0)),
     letzterVorschlag: Math.max(0, Math.round(Number(j?.letzterVorschlag) || 0)),
     offen: o && typeof o === 'object' && typeof o.schluessel === 'string' ? { schluessel: String(o.schluessel), alt: Number(o.alt), neu: Number(o.neu), at: String(o.at || ''), quoteVorher: Number(o.quoteVorher) || 0, versucheVorher: Number(o.versucheVorher) || 0 } : null,
-    offenRezept: rz && typeof rz === 'object' && typeof rz.key === 'string' ? { key: String(rz.key), von: Number(rz.von) || 0, nach: Number(rz.nach) || 0, rolle: String(rz.rolle || ''), at: String(rz.at || ''), quoteVorher: Number(rz.quoteVorher) || 0, versucheVorher: Number(rz.versucheVorher) || 0 } : null,
-    warteschlange: Array.isArray(j?.warteschlange) ? j.warteschlange.filter((x: any) => x && typeof x.key === 'string').map((x: any) => ({ key: String(x.key), von: Number(x.von) || 0, nach: Number(x.nach) || 0, rolle: String(x.rolle || ''), at: String(x.at || ''), quoteVorher: Number(x.quoteVorher) || 0, versucheVorher: Number(x.versucheVorher) || 0 })) : [],
+    offenRezept: offenRezept && gilt(offenRezept) ? offenRezept : null,
+    warteschlange: wartend.filter(gilt),
   };
 }
 
@@ -143,6 +159,23 @@ export const MINDESTVERSUCHE = 3;
 export function rueckfallSchwelle(qv: number, n: number): number {
   const se = n > 0 ? Math.sqrt(Math.max(qv * (1 - qv), 0.0004) / n) : 1;
   return Math.max(0.15, Math.round(1.5 * se * 100) / 100);
+}
+
+// Reicht ein prozentualer Abstand als Beweis? Nein, sobald die Erfolgsquote ohnehin niedrig ist. In echter Arbeit
+// liegt der Umsetzer bei rund 29 Prozent; fällt er auf null, sind das 29 Punkte – aber bei drei Versuchen ist das
+// auch bei einer guten Fassung in jedem dritten Fall zu erwarten. Deshalb entscheidet hier ein exakter einseitiger
+// Test: Wie wahrscheinlich sind höchstens so viele Erfolge, wenn die Fassung gar nichts verändert hätte? Erst unter
+// zehn Prozent gilt der Rückfall als belegt. Bei niedriger Quote braucht es dafür mehr Versuche (bei 29 Prozent etwa
+// sieben Fehlschläge in Folge) – das ist keine Schwäche, sondern der Preis dafür, keine Fassung auf Verdacht zu
+// verwerfen. Solange nichts belegt ist, wartet die Bewährung, statt vorschnell «gehalten» zu sagen.
+export const IRRTUM = 0.1;
+export const HOECHSTVERSUCHE = 12;
+function binom(n: number, k: number): number { let r = 1; for (let i = 1; i <= k; i++) r = (r * (n - k + i)) / i; return r; }
+export function rueckfallBelegt(qv: number, erfolge: number, n: number): boolean {
+  if (n <= 0 || qv <= 0) return false;
+  let p = 0; const bis = Math.min(Math.max(0, Math.round(erfolge)), n);
+  for (let k = 0; k <= bis; k++) p += binom(n, k) * Math.pow(qv, k) * Math.pow(1 - qv, n - k);
+  return p <= IRRTUM;
 }
 
 // Alle gemessenen Versuche über alle Projekte. Der Hüter arbeitet an einer Architektur, die überall läuft; also
@@ -245,8 +278,12 @@ async function bewerteRezept(h: Haken, st: Stand) {
   if (nach.length < MINDESTVERSUCHE) { st.seitAenderung = st.zaehler - 1; return; }
   const qn = quote(nach); const qv = vor.length ? quote(vor) : o.quoteVorher;
   const prozent = (x: number) => Math.round(x * 100);
-  const schlechter = qv > 0 && qn < qv - 0.15;
-  if (schlechter) {
+  const erfolge = nach.filter((e) => e.erfolg).length;
+  const belegt = rueckfallBelegt(qv, erfolge, nach.length);
+  // Sieht es schlechter aus, ist aber noch nicht belegt, wird weiter gemessen statt vorschnell entschieden. Nur wenn
+  // sich auch nach HOECHSTVERSUCHE Versuchen nichts zeigt, bleibt die Fassung stehen.
+  if (!belegt && qn < qv - 0.05 && nach.length < HOECHSTVERSUCHE) { st.seitAenderung = st.zaehler - 1; return; }
+  if (belegt) {
     const r = werkstatt.zurueck(o.key, o.von, 'Rücknahme durch den Hüter, Erfolg von ' + prozent(qv) + ' auf ' + prozent(qn) + ' Prozent gefallen');
     werkstatt.beurteilen(o.key, o.nach, { vorher: prozent(qv), nachher: prozent(qn), versuche: nach.length, urteil: 'verschlechtert' });
     zeile({ at: new Date().toISOString(), art: 'zurueckgenommen', rezept: o.key, alt: o.nach, neu: o.von, grund: r.ok ? 'Erfolg der Rolle gefallen' : (r.grund || 'Rücknahme nicht möglich'), quoteVorher: qv, quoteNachher: qn, versuche: nach.length });
