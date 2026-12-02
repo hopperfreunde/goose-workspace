@@ -22,6 +22,8 @@ export async function routenPruefstand(haupt: Haupt, req: http.IncomingMessage, 
       varianten: pruefstand.varianten(),
       // Was der Hüter selbst entworfen hat, mit Ursache und beteiligten Dateien. Auch die Verlierer bleiben sichtbar.
       entwuerfe: pruefstand.entwuerfe(),
+      // Warum aus einem Vorschlag keine Variante wurde – sonst sieht es aus, als habe der Hüter nichts versucht.
+      ablehnungen: pruefstand.ablehnungen(),
       // Beide Aufgaben laufen in jedem Messlauf; hier steht, welche.
       aufgaben: pruefstand.aufgabenListe(),
       // Eine gewonnene Fassung steht unter Bewährung, bis echte Läufe sie bestätigen.

@@ -25,7 +25,7 @@ export function uebersicht(folders: string[]) {
     lage: { versuche: l.versuche, quote: l.quote, urteile: l.letzte.slice(-6) },
     // Was der Hüter selbst entworfen hat und was der Prüfstand damit gemacht hat.
     rezepte: rezepte(),
-    pruefstand: { entwuerfe: pruefstand.entwuerfe(), letzterLauf: pruefstand.stand().letzterLauf, gewaehlt: pruefstand.stand().gewaehlt },
+    pruefstand: { entwuerfe: pruefstand.entwuerfe(), ablehnungen: pruefstand.ablehnungen(), letzterLauf: pruefstand.stand().letzterLauf, gewaehlt: pruefstand.stand().gewaehlt },
     ordner: path.join(werkstatt.daten(), 'hueter'),
   };
 }

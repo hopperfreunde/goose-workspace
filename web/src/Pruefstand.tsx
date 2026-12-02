@@ -9,11 +9,11 @@ type Ergebnis = { variante: string; slug: string; herkunft?: string; ok: boolean
 type Ablage = { slug: string; name: string; beschreibung?: string; dateien: string[]; fehler?: string };
 type Beleg = { at: string; variante: string; ok: boolean; beleg?: string; fehler?: string };
 type Stand = { an: boolean; laeuft: boolean; seit?: string; schritt?: string; letzterLauf?: string; key?: string; ergebnisse: Ergebnis[]; gewaehlt?: string; hinweis?: string; belege: Beleg[] };
-type Entwurf = { at: string; name: string; grund: string; dateien: string[] };
+type Entwurf = { at: string; name: string; grund: string; dateien: string[]; art?: string; stellen?: string[] };
 type Aufgabe = { id: string; name: string; kurz: string; herkunft?: string; klasse?: string; quelle?: string; beweis?: boolean };
 // Eine im Prüfstand gewonnene Fassung gilt erst als Fortschritt, wenn echte Läufe sie bestätigen.
 type Offen = { key: string; von?: number; nach: number; rolle?: string; at?: string; quoteVorher?: number; versucheVorher?: number };
-type Daten = { stand: Stand; belege: Beleg[]; leerlauf: { ruhe: boolean; stilleSek: number }; ziel: string; dateien: { key: string; name: string }[]; varianten: Ablage[]; entwuerfe?: Entwurf[]; aufgaben?: Aufgabe[]; bewaehrung?: { jetzt: Offen | null; wartend: Offen[] }; ablage: string };
+type Daten = { stand: Stand; belege: Beleg[]; leerlauf: { ruhe: boolean; stilleSek: number }; ziel: string; dateien: { key: string; name: string }[]; varianten: Ablage[]; entwuerfe?: Entwurf[]; ablehnungen?: { name: string; grund: string }[]; aufgaben?: Aufgabe[]; bewaehrung?: { jetzt: Offen | null; wartend: Offen[] }; ablage: string };
 
 const sub = 'font-size:11.5px;color:var(--mu);line-height:1.45;';
 const btn = 'padding:5px 9px;border:1px solid var(--bd);border-radius:7px;background:transparent;color:var(--tx);cursor:pointer;font-size:11.5px;white-space:nowrap;';
@@ -140,11 +140,18 @@ export function Pruefstand({ notify }: { notify: (t: string) => void }) {
             <div key={i} style={css('display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:baseline;font-size:11.5px;color:var(--mu)')}>
               <span style={css('white-space:nowrap;color:' + (r ? (r.ok ? 'var(--ok)' : 'var(--err)') : 'var(--mu)'))}>{r ? (r.ok ? 'bestanden' : 'gescheitert') : 'wartet'}</span>
               <span style={css('min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap')} title={e.grund}>{e.name} · {e.grund}</span>
-              <span style={css('white-space:nowrap')} title={e.dateien.join(', ')}>{e.dateien.length} Dateien</span>
+              <span style={css('white-space:nowrap')} title={(e.stellen || []).join(' · ') || e.dateien.join(', ')}>{e.art === 'baustein' ? 'Bausteinwechsel' : e.dateien.length + ' Dateien'}</span>
             </div>
           );
         })}
-        <span style={css(sub)}>Der Hüter liest die Fehlschläge unten und schlägt daraus eigene Rezeptsätze vor; was die Werkstattprüfung nicht durchlässt, fällt still weg.</span>
+        <span style={css(sub)}>Der Hüter liest die Fehlschläge unten und schlägt daraus eigene Rezeptsätze vor. Für eine gezielte Korrektur zitiert er die falsche Stelle und legt den neuen Wortlaut daneben (Bausteinwechsel); was die Werkstattprüfung nicht durchlässt, steht oben mit Grund.</span>
+      </div>}
+
+      {(d.ablehnungen || []).length > 0 && <div style={css('display:flex;flex-direction:column;gap:2px;border-top:1px solid var(--bd);padding-top:6px')}>
+        <span style={css(sub + 'color:var(--tx)')}>Vom Hüter vorgeschlagen, aber vor der Messung abgelehnt:</span>
+        {(d.ablehnungen || []).slice(0, 4).map((a, i) => (
+          <div key={i} style={css(sub)}><span style={css(mono)}>{a.name}</span> · {a.grund}</div>
+        ))}
       </div>}
 
       {d.belege.filter((b) => !b.ok).length > 0 && <div style={css('display:flex;flex-direction:column;gap:2px;border-top:1px solid var(--bd);padding-top:6px')}>

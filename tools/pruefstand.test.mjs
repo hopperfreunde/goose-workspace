@@ -82,6 +82,8 @@ try {
   // K8: Der Prüfstand darf sich nicht selbst als Arbeit zählen. Steht der eigene Lauf in der Gastprüfung, bricht
   // jeder Lauf direkt nach dem Planen ab und es kommt nie ein Messergebnis zustande.
   const standQuelle = fs.readFileSync(new URL('../server/pruefstand/index.ts', import.meta.url), 'utf8');
+  // Der Hüter selbst liegt in einem eigenen Modul: Ausdenken und Bewerten gehören nicht in die Laufsteuerung.
+  const hueterQuelle = fs.readFileSync(new URL('../server/pruefstand/entwurf.ts', import.meta.url), 'utf8');
   const gast = /function arbeitFremd[\s\S]*?\n}/.exec(standQuelle);
   assert.ok(gast, 'die Gastprüfung ist vorhanden');
   assert.doesNotMatch(gast[0], /laeuftJetzt/, 'der eigene Lauf zählt nicht als fremde Arbeit');
@@ -304,8 +306,15 @@ try {
   assert.match(laufQuelle, /beleg: warumOhneJson\(planNach\.res\)/, 'der Grund steht im Beleg');
   assert.match(laufQuelle, /Der Prüfer lieferte kein Urteil/, 'ein fehlendes Prüferurteil bleibt nicht unsichtbar');
   assert.match(laufQuelle, /Der Umsetzer lieferte kein auswertbares Ergebnis/, 'auch beim Umsetzer steht der Grund dabei');
-  assert.match(standQuelle, /Die Form der Antwort steht nicht zur Debatte/, 'der Hüter darf die Antwortform nicht antasten');
-  assert.match(standQuelle, /keine Ursache, wenn das Rezept den Antwortblock schon hat/, 'die falsche Ursache wird ausgeschlossen');
+  assert.match(hueterQuelle, /Die Form der Antwort steht nicht zur Debatte/, 'der Hüter darf die Antwortform nicht antasten');
+  assert.match(hueterQuelle, /keine Ursache, wenn das Rezept den Antwortblock schon hat/, 'die falsche Ursache wird ausgeschlossen');
+  // K20: Der Hüter darf statt des ganzen Textes eine zitierte Stelle ersetzen. Das ist der sichere Weg: Regeln, die
+  // mit dem Fehlschlag nichts zu tun haben, bleiben Zeichen für Zeichen stehen.
+  assert.match(hueterQuelle, /\bdateiAus\(/, 'eine Datei des Vorschlags wird an einer Stelle gebaut');
+  assert.match(hueterQuelle, /baustein\.ersetze\(/, 'der Bausteinwechsel wird angewandt');
+  assert.match(hueterQuelle, /weg\.push\(/, 'eine Ablehnung bleibt nicht still');
+  assert.match(hueterQuelle, /ablehnungen\(\)/, 'die Ablehnungsgründe sind abrufbar');
+  assert.match(standQuelle, /pruefstand\.ablehnungen|ablehnungen: entwurf\.ablehnungen\(\)/, 'der Stand nimmt die Ablehnungen mit');
 
   console.log('Prüfstand: alle Fälle bestanden');
 } finally {
