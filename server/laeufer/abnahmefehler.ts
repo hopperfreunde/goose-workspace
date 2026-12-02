@@ -24,6 +24,20 @@ export function grundVon(out: string): string {
   return z[0] || 'Abnahme fehlgeschlagen';
 }
 
+// Derselbe Grund, aber mit der eigentlichen Fehlerzeile. agentctl gibt bei einem gescheiterten Prüfbefehl mehrere
+// Zeilen aus: erst «Kommando fehlgeschlagen: … (exit 1)», darunter den Schluss der Ausgabe. Die erste Zeile allein
+// sagt nur, DASS es scheiterte – nicht warum. Der Prüfstand nahm bisher nur die erste und gab sie an den Hüter
+// weiter; der las jede Nacht «node pruefen.mjs (exit 1)» und schlug deshalb immer dasselbe vor. Hier bleiben Anfang
+// und Ende erhalten, einzeilig, damit der Text in ein Feld passt.
+export function grundAusfuehrlich(out: string, letzte = 2, grenze = 400): string {
+  const z = (out || '').split(/\r\n|\r|\n/).map((l) => l.trim())
+    .filter((l) => l && !/^(ERGEBNIS|STATUS|PRUEFER|DIFF_ZEILEN|FEHLERART|GEAENDERT|HINWEIS|ABNAHME|NICHT_GESTARTET|WARNUNG)=/.test(l));
+  if (!z.length) return 'Abnahme fehlgeschlagen';
+  const kopf = z[0];
+  const rest = z.slice(1).filter((l) => l !== kopf).slice(-letzte);
+  return [kopf, ...rest].join(' · ').slice(0, grenze);
+}
+
 export function istAbnahmeOderUmgebung(out: string): boolean {
   const a = artVon(out);
   return a === 'abnahme' || a === 'umgebung';

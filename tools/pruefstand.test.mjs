@@ -355,6 +355,14 @@ try {
   assert.match(hueterQuelle, /front\.saat\(/, 'der Hüter bekommt die Vorlagen');
   assert.match(hueterQuelle, /front\.alsText\(/, 'die Vorlagen stehen in seiner Anfrage');
 
+  // K22: Der Grund eines Fehlschlags kommt im Beleg an. agentctl meldet bei ESKALATION nur die Paketnamen; der Grund
+  // steht im Zustand des Laufs. Wurde er nicht gelesen, bekam der Hüter «agentctl meldet ESKALATION» und schlug
+  // Nächte lang dieselbe Rundungsregel vor. Ebenso wichtig: die letzte Zeile des gescheiterten Prüfbefehls, denn die
+  // erste sagt nur, DASS es scheiterte.
+  assert.match(laufQuelle, /eskalationsGrund\(h, repo,/, 'der Grund der Eskalation wird aus dem Laufzustand gelesen');
+  assert.match(laufQuelle, /letzter_fehler/, 'dort steht er');
+  assert.match(laufQuelle, /grundAusfuehrlich\(ch\.out\)/, 'vom Prüfbefehl bleibt nicht nur die erste Zeile');
+
   console.log('Prüfstand: alle Fälle bestanden');
 } finally {
   fs.rmSync(ordner, { recursive: true, force: true });

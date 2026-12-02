@@ -99,6 +99,14 @@ const ARTEN: { test: RegExp; klasse: string; ursache: string; hebel: string }[] 
     ursache: 'Eine Datei exportiert nicht, was eine andere erwartet, oder der Code ist syntaktisch kaputt.',
     hebel: 'Umsetzer: nach jeder Änderung den eigenen Prüfbefehl laufen lassen; Namen und Ausfuhren an den Aufrufstellen abgleichen.',
   },
+  // Zuletzt: ein Fehlschlag, dessen Einzelheit gar nicht im Beleg steht. Früher landete so etwas in «pruefung», und
+  // der Hüter bekam den Rat, den Prüfbefehl vor der Fertigmeldung laufen zu lassen – jede Nacht derselbe Rat, weil
+  // die Meldung jede Nacht dieselbe war. Besser ist die Wahrheit: hier ist nichts zu lernen, solange der Grund fehlt.
+  {
+    test: /ESKALATION|Stillstand|Budget an Umsetzerlaeufen|meldet STOPP/i, klasse: 'ohne-beleg',
+    ursache: 'Der Lauf ist gescheitert, ohne dass die Einzelheit im Beleg ankam; über die Ursache ist damit nichts gesagt.',
+    hebel: 'keiner am Rezept – erst muss der Grund aus dem Laufzustand im Beleg stehen, sonst rät der Hüter.',
+  },
 ];
 
 const ART = (beleg: string, text: string) => ARTEN.find((a) => a.test.test(beleg) || a.test.test(text));
@@ -139,6 +147,8 @@ export function hinweisFuerHueter(ergebnisse: Spur[], hoechstens = 5): string {
   for (const e of ergebnisse) {
     const b = deute(e);
     if (b.stufe === 'abbruch' || b.stufe === 'unbekannt' || b.klasse === 'keiner') continue;
+    // Ein Beleg ohne Einzelheit ist kein Rat an den Hüter, sondern eine Lücke in der Messung.
+    if (b.klasse === 'ohne-beleg') continue;
     const k = b.stufe + '|' + b.klasse;
     if (gesehen.has(k)) continue;
     gesehen.add(k); out.push('- ' + zeile(b));

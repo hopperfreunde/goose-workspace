@@ -8,14 +8,14 @@ import * as ablauf from '../ablauf.ts';
 import * as usage from '../usage.ts';
 import * as aufgabe from './aufgabe.ts';
 import { zusammen, teil, type Ergebnis, type Variante } from './ergebnis.ts';
-import { artVon, grundVon } from '../laeufer/abnahmefehler.ts';
+import { artVon, grundAusfuehrlich } from '../laeufer/abnahmefehler.ts';
 import type { Haupt } from '../main.ts';
 
 // Was ein Ergebnis ist und wie mehrere Messungen gemittelt werden, steht in server/pruefstand/ergebnis.ts. Hier bleibt
 // der Lauf selbst: Sandkasten, Rollen, Abnahme. Die Typen werden weitergegeben, damit bestehende Aufrufer sie hier
 // finden und nicht wissen müssen, in welcher Datei die Rechnung liegt.
 export type { Variante, AufgabeTeil, Ergebnis } from './ergebnis.ts';
-export { mittel, bestanden, zusammen } from './ergebnis.ts';
+export { mittel, bestanden, keinRueckfall, zusammen } from './ergebnis.ts';
 
 // Pfade in einer Variante sind relativ zum Rezeptsatz. Was aus dem Ordner herausführt oder kein Rezept/Werkzeug ist,
 // bleibt draußen: der Sandkasten soll nur Rezepte vergleichen, nicht das Dateisystem sehen.
@@ -48,6 +48,22 @@ export function warumOhneJson(res?: ablauf.Res): string {
     : res.code !== 0 ? 'Rückgabewert ' + res.code
     : 'Antwort ohne die Pflichtfelder';
   return grund + (letzte ? ' · zuletzt: ' + letzte : '');
+}
+
+// Warum ein Paket eskaliert ist. agentctl meldet bei ESKALATION nur die Paketnamen; der Grund steht im Zustand des
+// Laufs, den agentctl selbst schreibt. Ohne ihn liest der Hüter «agentctl meldet ESKALATION» und hat keinen
+// Anhaltspunkt, wo er ansetzen soll – deshalb schlug er Nächte lang dieselbe Rundungsregel vor. Hier wird der
+// letzte Fehler der betroffenen Pakete eingesammelt, einzeilig und kurz genug für einen Beleg.
+function eskalationsGrund(h: Haupt, repo: string, pakete: string[]): string {
+  try {
+    const st: any = h.readJsonSafe(path.join(repo, 'plan', 'state.json')) || {};
+    const alle = (st.pakete || []) as any[];
+    const betroffen = alle.filter((p) => !pakete.length || pakete.includes(p.id));
+    const zeilen = betroffen
+      .map((p) => p?.id + ': ' + String(p?.letzter_fehler || 'ohne Grund').replace(/\s+/g, ' ').trim())
+      .filter((z) => z && !/:\s*ohne Grund$/.test(z));
+    return zeilen.join(' | ').slice(0, 400);
+  } catch { return ''; }
 }
 
 function punkte(ok: boolean, versuche: number, dauer: number) {
@@ -168,7 +184,7 @@ async function spieleAufgabe(h: Haupt, v: Variante, arbeitsordner: string, rezep
     const fertig = async (pk: string) => {
       let ch = await A(['check', pk]);
       if (/ERGEBNIS=FAIL/.test(ch.out)) {
-        const grund = ('[' + artVon(ch.out) + '] ' + grundVon(ch.out)).slice(0, 200);
+        const grund = ('[' + artVon(ch.out) + '] ' + grundAusfuehrlich(ch.out)).slice(0, 400);
         await A(['fail', pk, '--grund', grund, '--art', artVon(ch.out)]);
         return (roh.beleg = grund);
       }
@@ -211,7 +227,8 @@ async function spieleAufgabe(h: Haupt, v: Variante, arbeitsordner: string, rezep
       }
       if (akt === 'WARTEN') { for (const pk of (nx.in_arbeit || []) as string[]) await fertig(pk); continue; }
       if (akt === 'FERTIG') break;
-      return ende({ fehler: 'agentctl meldet ' + (akt || 'nichts') + (nx?.grund ? ': ' + String(nx.grund).slice(0, 160) : ''), beleg: roh.beleg });
+      const warum = eskalationsGrund(h, repo, (nx?.pakete || []) as string[]) || roh.beleg || '';
+      return ende({ fehler: 'agentctl meldet ' + (akt || 'nichts') + (nx?.grund ? ': ' + String(nx.grund).slice(0, 160) : ''), beleg: warum });
     }
 
     if (halt()) return platz();

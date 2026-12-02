@@ -18,7 +18,7 @@ import * as offen from './offen.ts';
 import * as rueckprobe from './rueckprobe.ts';
 import * as front from './front.ts';
 import { daten } from './pfade.ts';
-import { spiele, mittel, bestanden, type Ergebnis, type Variante } from './lauf.ts';
+import { spiele, mittel, bestanden, keinRueckfall, type Ergebnis, type Variante } from './lauf.ts';
 import * as streuung from './streuung.ts';
 import * as hueter from '../hueter.ts';
 import { runs } from '../laeufer/zustand.ts';
@@ -307,8 +307,14 @@ async function durchlauf(h: Haupt, key: string, automatisch: boolean) {
       const v = varianten.find((x) => x.slug === befund!.slug);
       if (v) { wahl = v; grund = 'Prüfstand: «' + v.name + '» besteht häufiger: ' + befund.grund; }
     }
-    if (!wahl && ist && ist.ok) {
-      const gleich = ergebnisse.filter((r) => r.slug !== 'ist' && r.slug !== 'rueck' && r.ok && r.punkte >= (ist.punkte || 0))
+    if (!wahl && ist) {
+      // Ein Gleichstand ist ein Schritt zur Seite, kein Sieg. Er wird zugelassen, wenn die Fassung keine bisher
+      // bestandene Aufgabe verliert und dabei kürzer oder sparsamer ist: ohne solche Zwischenschritte kommt die Suche
+      // aus einer Ecke nicht heraus. Früher hing das an einem Durchgang, in dem die jetzige Fassung alles bestand –
+      // das gelang in 53 Läufen genau einmal, und jede andere Messung war damit wertlos. Der Schutz gegen Drift ist
+      // nicht der perfekte Durchgang, sondern die Bewährung: was hier übernommen wird, muss sich in den nächsten
+      // echten Läufen behaupten und wird sonst vom Hüter zurückgenommen.
+      const gleich = ergebnisse.filter((r) => r.slug !== 'ist' && r.slug !== 'rueck' && keinRueckfall(ist, r))
         .sort((a, b) => b.punkte - a.punkte)[0];
       if (gleich) {
         const kandidat = varianten.find((x) => x.slug === gleich.slug)!;
@@ -320,7 +326,7 @@ async function durchlauf(h: Haupt, key: string, automatisch: boolean) {
       // Veto gegen teure Fassungen; hier wird er zum Grund für eine Übernahme.
       if (!wahl) {
         const sparend = ergebnisse
-          .filter((r) => r.slug !== 'ist' && r.slug !== 'rueck' && r.ok && bestanden(r) >= bestanden(ist))
+          .filter((r) => r.slug !== 'ist' && r.slug !== 'rueck' && keinRueckfall(ist, r))
           .map((r) => ({ r, s: aufwand.sparsamer(aufwand.aus(ist), aufwand.aus(r)) }))
           .filter((x) => x.s.sparsam)
           .sort((a, b) => (a.s.faktor || 9) - (b.s.faktor || 9))[0];

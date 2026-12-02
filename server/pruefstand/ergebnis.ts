@@ -39,6 +39,18 @@ export function zusammen(teile: Ergebnis[], v: Variante, vorab = false): Ergebni
 // eine zusätzliche Aufgabe besteht, ist besser, auch wenn sie langsamer ist.
 export function bestanden(r: Ergebnis): number { return (r.aufgaben || []).filter((t) => t.ok).length; }
 
+// Kein Rückfall: die Kandidatin besteht in diesem Durchgang keine Aufgabe seltener als die jetzige Fassung. Damit
+// lässt sich ein Gleichstand von einem verdeckten Verlust unterscheiden – zwei Fassungen können dieselbe Anzahl
+// Aufgaben bestehen und trotzdem verschiedene. Eine Aufgabe, die nur auf einer Seite gemessen wurde, zählt nicht als
+// Rückfall; der Vergleich der Anzahl fängt den Fall auf.
+export function keinRueckfall(ist: Ergebnis, kand: Ergebnis): boolean {
+  if (bestanden(kand) < bestanden(ist)) return false;
+  const a = ist.aufgaben || [];
+  const b = kand.aufgaben || [];
+  if (!a.length || !b.length) return true;
+  return a.every((x) => { const y = b.find((t) => t.id === x.id); return !y || !x.ok || !!y.ok; });
+}
+
 // Mehrere Messungen derselben Fassung zu einem Ergebnis zusammenfassen: Punkte und Zeiten als Mittel, «bestanden»
 // nur, wenn jeder Durchgang bestanden wurde. Ein einzelner Glückstreffer wird damit kein Fortschritt. Ein Lauf, der
 // vorab nach der leichtesten Stufe endete, zählt für die nicht gemessenen Aufgaben als nicht bestanden.
