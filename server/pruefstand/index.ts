@@ -397,6 +397,20 @@ async function durchlauf(h: Haupt, key: string, automatisch: boolean) {
         const ersparnis = kuerzer(kandidat);
         if (ersparnis) { wahl = kandidat; grund = 'Prüfstand: «' + kandidat.name + '» ist gleich gut und ' + ersparnis + ' Zeichen kürzer'; }
       }
+      // Zweite Achse: gleiche Trefferlage, aber deutlich weniger Tokens und Zeit. Ohne diesen Schritt bliebe eine
+      // sparsame Fassung ewig liegen, weil die Trefferquote allein gleich aussieht. Der Aufwand war bisher nur ein
+      // Veto gegen teure Fassungen; hier wird er zum Grund für eine Übernahme.
+      if (!wahl) {
+        const sparend = ergebnisse
+          .filter((r) => r.slug !== 'ist' && r.slug !== 'rueck' && r.ok && bestanden(r) >= bestanden(ist))
+          .map((r) => ({ r, s: aufwand.sparsamer(aufwand.aus(ist), aufwand.aus(r)) }))
+          .filter((x) => x.s.sparsam)
+          .sort((a, b) => (a.s.faktor || 9) - (b.s.faktor || 9))[0];
+        if (sparend) {
+          const v = varianten.find((x) => x.slug === sparend.r.slug);
+          if (v) { wahl = v; grund = 'Prüfstand: «' + v.name + '» besteht genauso oft und ' + sparend.s.grund; }
+        }
+      }
     }
     let gewaehlt = 'Jetzige Fassung bleibt';
     // Zuerst die Rückprobe: schlägt der Vorgänger die übernommene Fassung, wird die Übernahme zurückgenommen. Damit

@@ -42,3 +42,20 @@ export function pruefe(ist: Aufwand, kand: Aufwand, grenze = GRENZE): Veto {
 
 // Die Maße eines gemessenen Laufs, damit die Anzeige sie neben den Punkten zeigen kann.
 export function aus(r: Ergebnis): Aufwand { return { tokens: Number(r.tokens) || 0, dauer: Number(r.dauer) || 0 }; }
+
+// Die zweite Richtung derselben Grenze: gleich gut, aber deutlich billiger. Bisher konnte der Aufwand nur ein Veto
+// aussprechen; eine Fassung, die genauso oft besteht und ein Viertel weniger verbraucht, wäre nie übernommen worden,
+// weil die Trefferquote gleich blieb. Dabei ist genau das im Alltag Fortschritt: dieselbe Arbeit für weniger Geld.
+// «Deutlich» heißt mindestens ein Fünftel weniger; ein paar Prozent sind Messtoleranz.
+export const SPARSAM = 0.8;
+
+export function sparsamer(ist: Aufwand, kand: Aufwand, grenze = SPARSAM): { sparsam: boolean; faktor: number | null; grund: string } {
+  const f = faktor(ist, kand);
+  if (f == null) return { sparsam: false, faktor: null, grund: 'kein Aufwandsmaß vorhanden' };
+  if (f > grenze) return { sparsam: false, faktor: f, grund: '' };
+  const zahl = (x: number) => String(Math.round(x * 100) / 100).replace('.', ',');
+  return {
+    sparsam: true, faktor: f,
+    grund: 'verbraucht nur das ' + zahl(f) + '-Fache an Tokens und Zeit je Durchgang (gleiche Trefferlage)',
+  };
+}
