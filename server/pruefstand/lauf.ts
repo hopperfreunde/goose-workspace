@@ -7,15 +7,15 @@ import path from 'node:path';
 import * as ablauf from '../ablauf.ts';
 import * as usage from '../usage.ts';
 import * as aufgabe from './aufgabe.ts';
+import { zusammen, teil, type Ergebnis, type Variante } from './ergebnis.ts';
 import { artVon, grundVon } from '../laeufer/abnahmefehler.ts';
 import type { Haupt } from '../main.ts';
 
-export type Variante = { slug: string; name: string; herkunft: 'jetzt' | 'hueter' | 'ablage' | 'rueckprobe'; key?: string; dateien: Record<string, string> };
-export type AufgabeTeil = { id: string; name: string; ok: boolean; punkte: number; dauer: number; versuche: number; pakete: number; fehler?: string; beleg?: string; treffer?: number };
-// «tokens» ist der Verbrauch während dieses Durchgangs, aus dem LiteLLM-Protokoll gelesen. Er entscheidet nicht über
-// den Sieg – das tut die Trefferquote –, sondern hat ein Veto: eine Fassung, die eine Aufgabe häufiger besteht, aber
-// dafür ein Vielfaches kostet, ist im Alltag kein Fortschritt.
-export type Ergebnis = { variante: string; slug: string; herkunft?: string; ok: boolean; punkte: number; dauer: number; versuche: number; pakete: number; fehler?: string; beleg?: string; abgebrochen?: boolean; aufgaben?: AufgabeTeil[]; durchgaenge?: number; treffer?: number; tokens?: number };
+// Was ein Ergebnis ist und wie mehrere Messungen gemittelt werden, steht in server/pruefstand/ergebnis.ts. Hier bleibt
+// der Lauf selbst: Sandkasten, Rollen, Abnahme. Die Typen werden weitergegeben, damit bestehende Aufrufer sie hier
+// finden und nicht wissen müssen, in welcher Datei die Rechnung liegt.
+export type { Variante, AufgabeTeil, Ergebnis } from './ergebnis.ts';
+export { mittel, bestanden, zusammen } from './ergebnis.ts';
 
 // Pfade in einer Variante sind relativ zum Rezeptsatz. Was aus dem Ordner herausführt oder kein Rezept/Werkzeug ist,
 // bleibt draußen: der Sandkasten soll nur Rezepte vergleichen, nicht das Dateisystem sehen.
@@ -54,9 +54,10 @@ function punkte(ok: boolean, versuche: number, dauer: number) {
   return (ok ? 100 : 0) - Math.min(6, versuche) * 6 - Math.min(20, Math.round(dauer / 60000));
 }
 
-// Ein Messlauf spielt immer alle Aufgaben, von der leichtesten zur schwersten. Bestanden ist nur, wer alle besteht;
-// die Punkte werden summiert, damit ein Vorsprung bei einer Aufgabe nicht einen Fehlschlag bei der anderen verdeckt.
-// Wie viele Aufgaben eine Fassung besteht, ist der eigentliche Fortschritt auf der Leiter – nicht die Summe.
+// Ein Messlauf spielt die Aufgaben von der leichtesten zur schwersten. Fällt die leichteste, endet er vorab. Bestanden
+// ist nur, wer alle besteht; die Punkte werden summiert, damit ein Vorsprung bei einer Aufgabe nicht einen Fehlschlag
+// bei der anderen verdeckt. Wie viele Aufgaben eine Fassung besteht, ist der eigentliche Fortschritt auf der Leiter –
+// nicht die Summe.
 export async function spiele(h: Haupt, v: Variante, arbeitsordner: string, rezeptquelle: string, weiter?: () => boolean): Promise<Ergebnis> {
   const teile: Ergebnis[] = [];
   for (const a of aufgabe.aufgaben()) {
@@ -64,70 +65,15 @@ export async function spiele(h: Haupt, v: Variante, arbeitsordner: string, rezep
     teile.push(r);
     // Wer mittendrin Platz machen muss, bricht den ganzen Lauf ab: halbe Messungen sind nicht vergleichbar.
     if (r.abgebrochen) return { ...r, aufgaben: teile.map(teil) };
+    // Vorab-Abbruch: fällt schon die leichteste Stufe, wird nicht weiter gemessen. Ein Rezept, das die einfachste
+    // Aufgabe nicht besteht, besteht keine höhere; die vier übrigen kosten aber je einen vollen Modellaufruf. In der
+    // Nacht vom 1. auf den 2. Dezember brauchten die meisten Läufe über eine Stunde für ein Ergebnis, das nach der
+    // ersten Stufe schon festlag. Der Lauf gilt dabei als fertig gemessen und nicht als abgebrochen – er zählt null
+    // bestandene Aufgaben, und genau so würde ein vollständiger Lauf mit demselben Fehlschlag auch dastehen.
+    if (teile.length === 1 && !r.ok) return zusammen(teile, v, true);
   }
-  const ok = teile.every((r) => r.ok);
-  const dauer = teile.reduce((s, r) => s + r.dauer, 0);
-  const versuche = teile.reduce((s, r) => s + r.versuche, 0);
-  const schlecht = teile.find((r) => !r.ok);
-  return {
-    // Die Punkte sind die Summe der Aufgaben, nicht eine Neuberechnung über den ganzen Lauf: so bleibt sichtbar, wie
-    // nah eine Fassung an der zweiten Aufgabe war, statt dass jeder Fehlschlag gleich aussieht.
-    variante: v.name, slug: v.slug, herkunft: v.herkunft, ok, punkte: teile.reduce((s, r) => s + r.punkte, 0), dauer, versuche,
-    pakete: teile.reduce((s, r) => s + r.pakete, 0), treffer: teile.filter((t) => t.ok).length,
-    tokens: teile.reduce((s, r) => s + (r.tokens || 0), 0),
-    fehler: schlecht ? '[' + schlecht.variante + '] ' + (schlecht.fehler || 'nicht bestanden') : undefined,
-    beleg: schlecht?.beleg,
-    aufgaben: teile.map(teil),
-  };
+  return zusammen(teile, v);
 }
-
-// Wie viele Aufgaben eine Fassung besteht. Das ist die Größe, an der Fortschritt gemessen wird: eine Fassung, die
-// eine zusätzliche Aufgabe besteht, ist besser, auch wenn sie langsamer ist.
-export function bestanden(r: Ergebnis): number { return (r.aufgaben || []).filter((t) => t.ok).length; }
-
-// Mehrere Messungen derselben Fassung zu einem Ergebnis zusammenfassen: Punkte und Zeiten als Mittel, «bestanden»
-// nur, wenn jeder Durchgang bestanden wurde. Ein einzelner Glückstreffer wird damit kein Fortschritt.
-export function mittel(rs: Ergebnis[]): Ergebnis {
-  if (!rs.length) throw new Error('keine Messung');
-  if (rs.length === 1) return rs[0];
-  const n = rs.length;
-  const m = (f: (r: Ergebnis) => number) => Math.round(rs.reduce((s, r) => s + f(r), 0) / n);
-  const teile: AufgabeTeil[] = (rs[0].aufgaben || []).map((t, i) => {
-    const je = rs.map((r) => r.aufgaben?.[i]).filter(Boolean) as AufgabeTeil[];
-    const schlecht = je.find((x) => !x.ok);
-    return {
-      ...t,
-      ok: je.length === n && je.every((x) => x.ok),
-      punkte: m((r) => r.aufgaben?.[i]?.punkte || 0),
-      dauer: m((r) => r.aufgaben?.[i]?.dauer || 0),
-      versuche: m((r) => r.aufgaben?.[i]?.versuche || 0),
-      pakete: je.length ? Math.max(...je.map((x) => x.pakete)) : t.pakete,
-      treffer: je.filter((x) => x.ok).length,
-      fehler: je.length === n && je.every((x) => x.ok) ? undefined : (schlecht?.fehler || 'in einem Durchgang nicht bestanden'),
-      beleg: je.length === n && je.every((x) => x.ok) ? undefined : schlecht?.beleg,
-    };
-  });
-  const schlecht = teile.find((t) => !t.ok);
-  return {
-    ...rs[0],
-    ok: rs.every((r) => r.ok),
-    punkte: m((r) => r.punkte),
-    dauer: m((r) => r.dauer),
-    versuche: m((r) => r.versuche),
-    pakete: m((r) => r.pakete),
-    tokens: m((r) => r.tokens || 0),
-    fehler: schlecht ? '[' + schlecht.name + '] ' + (schlecht.fehler || 'nicht bestanden') : undefined,
-    beleg: schlecht?.beleg,
-    abgebrochen: undefined,
-    aufgaben: teile,
-    durchgaenge: n,
-    // Wie viele Aufgaben im Mittel je Durchgang bestanden wurden: das Maß, an dem das Urteil hängt, damit es in der
-    // Anzeige neben den Punkten steht.
-    treffer: m((r) => bestanden(r)),
-  };
-}
-
-const teil = (r: Ergebnis): AufgabeTeil => ({ id: r.slug, name: r.variante, ok: r.ok, punkte: r.punkte, dauer: r.dauer, versuche: r.versuche, pakete: r.pakete, fehler: r.fehler, beleg: r.beleg });
 
 // Der Verbrauch während eines Durchgangs, aus dem LiteLLM-Protokoll. Während der Prüfstand läuft, arbeitet niemand
 // sonst (er ist Gast), deshalb gehört das Fenster zu diesem Lauf. Fehlt das Protokoll oder die Angabe am Haupt, bleibt

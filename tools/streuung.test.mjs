@@ -99,4 +99,20 @@ const mehrfach = (slug, liste) => liste.map((b, i) => erg(slug, b, 200 + i));
   assert.ok(u.vorsprung >= 1, 'der Vorsprung erreicht eine ganze Aufgabe');
 }
 
+// K10: Ein vorab abgebrochener Lauf darf die übrigen Aufgaben nicht aus dem Urteil nehmen. Sonst hinge die Bewertung
+// an der Reihenfolge der Messungen: endet der erste Durchgang nach der leichtesten Stufe, verglich das Urteil nur
+// diese eine Stufe, und echter Fortschritt bei den schweren Aufgaben bliebe unsichtbar.
+{
+  const kurz = {
+    variante: 'ist', slug: 'ist', ok: false, punkte: 0, dauer: 100, versuche: 1, pakete: 1, vorab: true,
+    aufgaben: [{ id: 'a0', name: NAMEN[0], ok: false, punkte: 0, dauer: 100, versuche: 1, pakete: 1 }],
+  };
+  const ist = [kurz, ...mehrfach('ist', [[1, 0, 0, 0], [1, 0, 0, 0]].map((b) => b.map(Boolean)))];
+  const kand = mehrfach('k', [[1, 1, 0, 0], [1, 1, 0, 0], [1, 1, 0, 0]].map((b) => b.map(Boolean)));
+  const l = streuung.lage(ist);
+  assert.equal(l.je.length, 4, 'alle Aufgaben bleiben im Vergleich');
+  assert.equal(l.je.find((x) => x.id === 'a1').treffer, 0, 'eine nicht gemessene Aufgabe zählt nicht als bestanden');
+  assert.equal(streuung.urteil(ist, kand).art, 'uebernehmen', 'der Fortschritt bei der zweiten Aufgabe wird gesehen');
+}
+
 console.log('Streuung: alle Pruefungen bestanden');

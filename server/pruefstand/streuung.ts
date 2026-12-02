@@ -17,9 +17,13 @@ const mitte = (xs: number[]) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.
 // genau dort steckt der Zufall, den mehr Durchgänge auflösen.
 export function lage(rs: Ergebnis[]): Lage {
   const n = rs.length;
-  const ids = (rs[0]?.aufgaben || []).map((a) => a.id);
-  const je: AufgabeLage[] = ids.map((id, i) => {
-    const teile = rs.map((r) => r.aufgaben?.[i]).filter(Boolean) as NonNullable<Ergebnis['aufgaben']>;
+  // Die Reihenfolge kommt aus der längsten Messung, ergänzt um alles, was sonst noch gemessen wurde. Würde nur die
+  // erste Messung zählen, nähme ein vorab abgebrochener Lauf die übrigen Aufgaben aus dem Vergleich, und das Urteil
+  // stützte sich allein auf die leichteste Stufe.
+  const lang = rs.reduce((b, r) => ((r.aufgaben || []).length > (b.aufgaben || []).length ? r : b), rs[0]);
+  const ids = [...new Set([...(lang?.aufgaben || []).map((a) => a.id), ...rs.flatMap((r) => (r.aufgaben || []).map((a) => a.id))])];
+  const je: AufgabeLage[] = ids.map((id) => {
+    const teile = rs.map((r) => (r.aufgaben || []).find((a) => a.id === id)).filter(Boolean) as NonNullable<Ergebnis['aufgaben']>;
     return {
       id,
       name: teile[0]?.name || id,

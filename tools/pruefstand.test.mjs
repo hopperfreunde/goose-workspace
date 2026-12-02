@@ -78,6 +78,8 @@ try {
   // Repository, legt Zweige und Arbeitsordner dort an, und der nächste Lauf scheitert an «Branch existiert bereits».
   const laufQuelle = fs.readFileSync(new URL('../server/pruefstand/lauf.ts', import.meta.url), 'utf8');
   assert.match(laufQuelle, /const rezepte = path\.join\(repo, '\.goose-agents'\)/, 'der Rezeptsatz liegt im Sandkasten-Repo');
+  // Die Rechnung über Ergebnisse liegt in einem eigenen Modul; der Lauf bleibt der Lauf.
+  const ergQuelle = fs.readFileSync(new URL('../server/pruefstand/ergebnis.ts', import.meta.url), 'utf8');
 
   // K8: Der Prüfstand darf sich nicht selbst als Arbeit zählen. Steht der eigene Lauf in der Gastprüfung, bricht
   // jeder Lauf direkt nach dem Planen ab und es kommt nie ein Messergebnis zustande.
@@ -158,8 +160,15 @@ try {
   // besteht nur, wenn sie beide besteht.
   assert.match(laufQuelle, /for \(const a of aufgabe\.aufgaben\(\)\)/, 'der Messlauf geht alle Aufgaben durch');
   assert.match(laufQuelle, /path\.join\(arbeitsordner, a\.id\)/, 'jede Aufgabe bekommt einen eigenen Arbeitsordner');
-  assert.match(laufQuelle, /const ok = teile\.every\(\(r\) => r\.ok\)/, 'bestanden heißt: alle Aufgaben bestanden');
-  assert.match(laufQuelle, /punkte: teile\.reduce\(\(s, r\) => s \+ r\.punkte, 0\)/, 'die Punkte sind die Summe der Aufgaben');
+  assert.match(ergQuelle, /const ok = teile\.every\(\(r\) => r\.ok\)/, 'bestanden heißt: alle Aufgaben bestanden');
+  assert.match(ergQuelle, /punkte: teile\.reduce\(\(s, r\) => s \+ r\.punkte, 0\)/, 'die Punkte sind die Summe der Aufgaben');
+
+  // K10b: Fällt schon die leichteste Stufe, endet der Lauf sofort. Die übrigen Stufen kosten je einen vollen
+  // Modellaufruf, und ein Rezept, das die einfachste Aufgabe nicht besteht, besteht keine höhere. Ein echter Abbruch
+  // (wieder Arbeit da) bleibt davon getrennt: der wird nachgemessen, der Vorab-Lauf gilt als fertig gemessen.
+  assert.match(laufQuelle, /if \(teile\.length === 1 && !r\.ok\) return zusammen\(teile, v, true\);/, 'nach der leichtesten Stufe wird abgebrochen');
+  assert.match(laufQuelle, /if \(r\.abgebrochen\) return \{ \.\.\.r, aufgaben: teile\.map\(teil\) \};/, 'ein echter Abbruch bleibt ein Abbruch');
+  assert.match(ergQuelle, /vorab: true/, 'der Vorab-Abbruch ist als solcher gekennzeichnet');
 
   // K11: Im Sandkasten steht eine eigene Git-Identität. Sonst scheitert der Umsetzer beim eigenen Commit, und ein
   // Rezept fällt aus einem Grund durch, der nichts mit ihm zu tun hat.
@@ -260,6 +269,27 @@ try {
   assert.equal(zweiLaeufe.punkte, 270, 'die Punkte sind der Mittelwert');
   assert.equal(zweiLaeufe.ok, false, 'ein bestandener Durchgang genügt nicht');
   assert.equal(bestanden(zweiLaeufe), 1, 'bestanden wird je Aufgabe gezählt, nicht je Durchgang');
+
+  // K15b: Ein Lauf, der nach dem Fehlschlag der leichtesten Stufe vorab endet, wird nicht als vollständiger Lauf
+  // gezählt. Die Aufgabenliste kommt aus der längsten Messung; was der kurze Lauf nicht gemessen hat, ist nicht
+  // bestanden – sonst sähe ein Abbruch nach einem Erfolg aus.
+  const vorabLauf = mittel([
+    { variante: 'x', slug: 'v2', ok: false, punkte: 0, dauer: 100, versuche: 1, pakete: 1, vorab: true,
+      aufgaben: [{ id: 'einfach', name: 'Leicht', ok: false, punkte: 0, dauer: 100, versuche: 1, pakete: 1, fehler: 'Abnahme nicht bestanden' }] },
+    { variante: 'x', slug: 'v2', ok: false, punkte: 210, dauer: 900, versuche: 3, pakete: 2,
+      aufgaben: [{ id: 'einfach', name: 'Leicht', ok: true, punkte: 90, dauer: 400, versuche: 1, pakete: 1 }, { id: 'schwer', name: 'Schwer', ok: true, punkte: 120, dauer: 500, versuche: 2, pakete: 2 }] },
+  ]);
+  assert.equal(vorabLauf.aufgaben.length, 2, 'die längere Messung gibt die Aufgabenliste vor');
+  assert.equal(bestanden(vorabLauf), 0, 'was ein kurzer Lauf nicht gemessen hat, ist nicht bestanden');
+  assert.equal(vorabLauf.ok, false, 'ohne bestandene Aufgabe ist der Lauf nicht bestanden');
+  assert.equal(vorabLauf.vorab, undefined, 'erst wenn jede Messung vorab endete, gilt das Mittel als vorab');
+  const nurVorab = mittel([
+    { variante: 'x', slug: 'v3', ok: false, punkte: 0, dauer: 100, versuche: 1, pakete: 1, vorab: true,
+      aufgaben: [{ id: 'einfach', name: 'Leicht', ok: false, punkte: 0, dauer: 100, versuche: 1, pakete: 1 }] },
+    { variante: 'x', slug: 'v3', ok: false, punkte: 0, dauer: 120, versuche: 1, pakete: 1, vorab: true,
+      aufgaben: [{ id: 'einfach', name: 'Leicht', ok: false, punkte: 0, dauer: 120, versuche: 1, pakete: 1 }] },
+  ]);
+  assert.equal(nurVorab.vorab, true, 'enden alle Messungen vorab, sagt das Mittel es auch');
 
   // K16: Fortschritt heißt eine zusätzliche Aufgabe, nicht ein Punktevorsprung; und nur ein Verdacht wird
   // nachgemessen, damit ein normaler Lauf so kurz bleibt wie bisher.
