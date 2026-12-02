@@ -68,5 +68,16 @@ assert.equal(g9.messungen['ist'].length, 1);
 assert.equal(g9.messungen['planer-json'].length, 1);
 assert.equal(g9.male, 1);
 
+// K10: Die Kennung des angefangenen Laufs wird mitgeschrieben, damit der nächste Leerlauf denselben Lauf fortsetzt
+// und seine schon fertigen Messungen weiter mit den neuen gepaart werden (server/pruefstand/fortsetzung.ts).
+offen.vergiss();
+offen.merke('profile/standard', e1, 1, 'rezept A', undefined, 'L-2026');
+assert.equal(offen.lies('profile/standard').lauf, 'L-2026');
+offen.fortsetzen('profile/standard', e1, { ist: [messung('einfach', true)] }, 'rezept A', 'L-2026');
+assert.equal(offen.lies('profile/standard').lauf, 'L-2026', 'ein unentschiedener Lauf bleibt derselbe Lauf');
+// Ändert sich die Fassung, darf die alte Kennung nicht weiterlaufen.
+offen.merke('profile/standard', e1, 1, 'rezept B', undefined, 'L-neu');
+assert.equal(offen.lies('profile/standard').lauf, 'L-neu');
+
 fs.rmSync(daten, { recursive: true, force: true });
 console.log('offen: alle Prüfungen bestanden');

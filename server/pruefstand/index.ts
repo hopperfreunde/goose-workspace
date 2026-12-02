@@ -15,6 +15,7 @@ import * as ausFall from './ausFall.ts';
 import * as bau from './bau.ts';
 import * as ablage from './ablage.ts';
 import * as offen from './offen.ts';
+import * as fortsetzung from './fortsetzung.ts';
 import * as rueckprobe from './rueckprobe.ts';
 import * as reihe from './reihe.ts';
 import * as front from './front.ts';
@@ -232,16 +233,18 @@ async function durchlauf(h: Haupt, key: string, automatisch: boolean) {
     if (text == null) { setze({ laeuft: false, letzterLauf: new Date().toISOString(), hinweis: 'Die Rezeptdatei ' + key + ' gibt es nicht' }); return; }
     const quelle = werkstatt.rezeptordnerVon();
     const bisher = belege(8);
-    // Ein voriger Lauf brach ab, weil wieder Arbeit kam. Dann wird nicht neu überlegt, sondern derselbe Entwurfssatz
-    // von vorne gemessen: eine angefangene Messung wird nicht verworfen, und der Hüter muss nicht jede Runde neue
-    // Vorschläge machen, von denen keiner je zu Ende geprüft wurde.
+    // Ein voriger Lauf brach ab, weil wieder Arbeit kam. Dann wird nicht neu überlegt, sondern derselbe Lauf
+    // fortgesetzt: Der Entwurfssatz bleibt, und was darin schon durchgemessen ist, wird nicht wiederholt. Sonst
+    // beginsst jeder Anlauf wieder bei der jetzigen Fassung, und der Kandidat kommt im kurzen Leerlauf nie an die
+    // Reihe (43 von 53 Läufen endeten so).
     let gemerkt = offen.lies(key);
     // Ein Entwurf, der sechsmal nur angefangen und nie durchgemessen wurde, blockiert den Hüter nicht länger: Im
-    // Tagesbetrieb bricht fast jeder Lauf ab, und dann käme nie ein neuer Vorschlag an die Reihe. Die Messreihe eines
-    // so oft unterbrochenen Entwurfs ist ohnehin lückenhaft.
-    if (gemerkt && gemerkt.male >= 6) { offen.vergiss(); gemerkt = null; }
-    const notizVorher = gemerkt ? 'Der letzte Lauf brach ab (Anlauf ' + (gemerkt.male + 1) + '); seine Entwürfe werden noch einmal gemessen.' : '';
-    setze({ laeuft: true, seit: new Date().toISOString(), schritt: gemerkt ? 'Misst die gemerkten Entwürfe noch einmal' : 'Der Hüter überlegt Varianten', key, hinweis: notizVorher, entwuerfe: stand().entwuerfe || [] });
+    // Tagesbetrieb bricht fast jeder Lauf ab, und dann käme nie ein neuer Vorschlag an die Reihe. Weggeworfen wird ein Satz aber erst, wenn er nie eine Fassung
+    // vollständig durchgebracht hat – sonst fiele eine Messung, die schon halb fertig ist, nur wegen der Uhr weg.
+    const imMerkerFertig = !!gemerkt && Object.values(gemerkt.messungen || {}).some((rs) => fortsetzung.istFertig(rs, gemerkt!.lauf));
+    if (gemerkt && gemerkt.male >= 6 && !imMerkerFertig) { offen.vergiss(); gemerkt = null; }
+    const notizVorher = gemerkt ? 'Der letzte Lauf brach ab (Anlauf ' + (gemerkt.male + 1) + '); er wird fortgesetzt, schon Gemessenes bleibt.' : '';
+    setze({ laeuft: true, seit: new Date().toISOString(), schritt: gemerkt ? 'Setzt den gemerkten Lauf fort' : 'Der Hüter überlegt Varianten', key, hinweis: notizVorher, entwuerfe: stand().entwuerfe || [] });
     const kand = gemerkt
       ? gemerkt.entwuerfe.map((e) => ({ entwurf: { at: gemerkt.at, name: e.name, grund: e.grund, dateien: Object.keys(e.dateien) }, dateien: e.dateien }))
       : (automatisch || s0.an ? await entwurf.kandidaten(h, { key, text, bisher, ergebnisse: stand().ergebnisse || [] }) : []);
@@ -261,16 +264,23 @@ async function durchlauf(h: Haupt, key: string, automatisch: boolean) {
     if (probe && !rueck) rueckprobe.loesche(); // der Stand hat sich weiterbewegt, die Probe ist erledigt
     if (rueck) varianten.push(rueck);
     const notiz = eigen.abgelehnt.length ? 'Ablage: ' + eigen.abgelehnt.join(' · ') : '';
-    const laufId = new Date().toISOString().replace(/[:.]/g, '-');
+    // Ein angefangener Lauf wird fortgesetzt, nicht neu begonnen: Die Kennung bleibt, damit seine schon vollständigen
+    // Messungen gültig bleiben und mit den neuen gepaart werden (server/pruefstand/fortsetzung.ts).
+    const basisJetzt = offen.basis(text);
+    const laufId = fortsetzung.kennung(gemerkt && gemerkt.basis === basisJetzt ? gemerkt : null, basisJetzt);
     const ergebnisse: Ergebnis[] = [];
     // Alle Messungen je Fassung, damit eine Nachmessung das Ergebnis mitteln kann statt es zu überschreiben. Dazu
     // kommen die Durchgänge aus früheren Leerläufen: derselbe Entwurf tritt wieder an, also zählt seine Reihe weiter.
     // Nur so kommt ein Kandidat bei einer schwankenden Aufgabe über einen Glückstreffer hinaus.
-    const messungen = reihe.ausMerker(varianten, gemerkt && gemerkt.basis === offen.basis(text) ? gemerkt.messungen : undefined);
+    const messungen = reihe.ausMerker(varianten, gemerkt && gemerkt.basis === basisJetzt ? gemerkt.messungen : undefined);
+    // Was in diesem Lauf schon durchgemessen ist, wird nicht noch einmal gespielt. Ein Abbruch kostet dann nur die
+    // Fassung, an der er passiert ist, und nicht den ganzen Lauf.
+    const fertig = fortsetzung.fertige(messungen, laufId);
     // Der Lauf ist Gast: sobald wieder ein Vorhaben oder Chat arbeitet, macht er beim nächsten Schritt Platz. Seine
-    // Entwürfe gehen dabei nicht verloren: sie werden gemerkt und beim nächsten Leerlauf von vorne gemessen.
+    // Entwürfe und die schon fertigen Messungen gehen dabei nicht verloren: sie werden gemerkt, und der nächste
+    // Leerlauf setzt denselben Lauf unter derselben Kennung fort (server/pruefstand/fortsetzung.ts).
     const abbruch = () => {
-      offen.merke(key, kand.map((k) => ({ name: k.entwurf.name, grund: k.entwurf.grund, dateien: k.dateien })), (gemerkt?.male || 0) + 1, text, reihe.reihen(messungen, varianten));
+      offen.merke(key, kand.map((k) => ({ name: k.entwurf.name, grund: k.entwurf.grund, dateien: k.dateien })), (gemerkt?.male || 0) + 1, text, reihe.reihen(messungen, varianten), laufId);
       const ende = automatisch ? 'Abgebrochen, weil wieder Arbeit da ist' : 'Abgebrochen, weil ein Vorhabenlauf dazwischenkam';
       const dazu = kand.length ? ' · Entwürfe für den nächsten Leerlauf gemerkt' : '';
       const s = { ...stand(), laeuft: false, schritt: '', ergebnisse, gewaehlt: ende + dazu, key,
@@ -294,6 +304,9 @@ async function durchlauf(h: Haupt, key: string, automatisch: boolean) {
       return r;
     };
     for (const v of varianten) {
+      // Schon durchgemessen: Die Zeile aus demselben Lauf zählt weiter, statt eine halbe Stunde erneut zu kosten.
+      const alt = (messungen.get(v.slug) || []).find((r) => r.lauf === laufId && !r.teilweise);
+      if (fertig.has(v.slug) && alt) { ergebnisse.push(alt); continue; }
       const r = await messe(v, 1);
       if (!r) { abbruch(); return; }
       ergebnisse.push(r);
@@ -461,7 +474,7 @@ async function durchlauf(h: Haupt, key: string, automatisch: boolean) {
     else {
       const bleibt = kand.filter((k) => reiheBefund.nachmessbar.some((v) => v.name === k.entwurf.name));
       if (bleibt.length) {
-        offen.fortsetzen(key, bleibt.map((k) => ({ name: k.entwurf.name, grund: k.entwurf.grund, dateien: k.dateien })), reihe.reihen(messungen, varianten), text);
+        offen.fortsetzen(key, bleibt.map((k) => ({ name: k.entwurf.name, grund: k.entwurf.grund, dateien: k.dateien })), reihe.reihen(messungen, varianten), text, laufId);
         gewaehlt = reihe.weiterText(reiheBefund.nachmessbar, messungen);
       } else offen.vergiss();
     }

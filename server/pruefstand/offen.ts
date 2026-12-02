@@ -20,7 +20,10 @@ export type GemerkterEntwurf = { name: string; grund: string; dateien: Record<st
 // Die Messreihe eines Entwurfs: je Durchgang ein Ergebnis. «ist» steht für die jetzige Fassung, damit das Urteil
 // eine gleich lange Reihe zum Vergleichen hat; die übrigen Schlüssel sind Entwurfsnamen.
 export type Reihen = Record<string, Ergebnis[]>;
-export type Gemerkt = { key: string; at: string; male: number; entwuerfe: GemerkterEntwurf[]; basis?: string; messungen?: Reihen };
+// «lauf» ist die Kennung des angefangenen Laufs. Sie wird fortgeschrieben, damit ein abgebrochener Lauf im nächsten
+// Leerlauf weiterläuft und seine schon vollständigen Messungen weiter mit den neuen gepaart werden können
+// (server/pruefstand/fortsetzung.ts).
+export type Gemerkt = { key: string; at: string; male: number; entwuerfe: GemerkterEntwurf[]; basis?: string; messungen?: Reihen; lauf?: string };
 
 const datei = () => path.join(daten(), 'offen.json');
 
@@ -43,6 +46,7 @@ export function lies(key: string): Gemerkt | null {
       key: String(j.key), at: String(j.at || ''), male: Number(j.male) || 0,
       entwuerfe: j.entwuerfe, basis: j.basis == null ? undefined : String(j.basis),
       messungen: j.messungen && typeof j.messungen === 'object' ? j.messungen : undefined,
+      lauf: j.lauf == null ? undefined : String(j.lauf),
     };
   } catch { return null; }
 }
@@ -50,21 +54,24 @@ export function lies(key: string): Gemerkt | null {
 // Merkt den Satz für den nächsten Lauf. «male» zählt, wie oft dieser Satz schon angefangen und abgebrochen wurde;
 // das steht im Stand, damit man sieht, ob ein Entwurf immer wieder an derselben Stelle hängen bleibt. Die bisherigen
 // Messreihen bleiben erhalten: ein Abbruch ist kein Grund, das schon Gemessene wegzuwerfen.
-export function merke(key: string, entwuerfe: GemerkterEntwurf[], male = 0, basisText?: string, gemessen?: Reihen) {
+export function merke(key: string, entwuerfe: GemerkterEntwurf[], male = 0, basisText?: string, gemessen?: Reihen, lauf?: string) {
   if (!entwuerfe.length) return vergiss();
   const alt = lies(key);
   const basisWert = basisText == null ? alt?.basis : basis(basisText);
   const passt = !alt || basisWert == null || alt.basis === basisWert;
   const messungen = gemessen ?? (passt ? alt?.messungen : undefined);
-  schreib({ key, at: new Date().toISOString(), male, entwuerfe, basis: basisWert, messungen } satisfies Gemerkt);
+  // Die Kennung bleibt nur erhalten, solange die Messreihen zur selben Fassung gehören. Sonst würde ein neuer Lauf
+  // unter der Kennung eines alten weiterlaufen und Messungen verschiedener Rezeptstände paaren.
+  const kennung = passt ? lauf ?? alt?.lauf : lauf;
+  schreib({ key, at: new Date().toISOString(), male, entwuerfe, basis: basisWert, messungen, lauf: kennung } satisfies Gemerkt);
 }
 
 // Ein vollständiger Lauf, der den Entwurf nicht entscheidet: Er bleibt samt seinen Messreihen liegen, und der nächste
 // Leerlauf misst denselben Text weiter. Das ist der Unterschied zwischen «der Vorschlag hat verloren» und «der
 // Vorschlag ist noch nicht gemessen» – bei einer schwankenden Aufgabe ist das fast immer der zweite Fall.
-export function fortsetzen(key: string, entwuerfe: GemerkterEntwurf[], messungen: Reihen, basisText: string) {
+export function fortsetzen(key: string, entwuerfe: GemerkterEntwurf[], messungen: Reihen, basisText: string, lauf?: string) {
   if (!entwuerfe.length) return vergiss();
-  schreib({ key, at: new Date().toISOString(), male: 0, entwuerfe, basis: basis(basisText), messungen } satisfies Gemerkt);
+  schreib({ key, at: new Date().toISOString(), male: 0, entwuerfe, basis: basis(basisText), messungen, lauf } satisfies Gemerkt);
 }
 
 // Nach einem entschiedenen Lauf – übernommen oder endgültig verworfen – darf der Hüter wieder selbst überlegen.
