@@ -1,1 +1,1 @@
-{"commit":"cf9971ba3f9272c498a97a175d54848deeb78f38","betreff":"Prüfstand nennt den Grund, wenn eine Rolle kein Ergebnis liefert, und fragt den Planer einmal nach","zeit":"2026-12-01T22:34:48+01:00","nummer":33,"eingespielt":"2026-12-01T21:40:21.536Z"}
+{"commit":"aefcd8a2d141e520251b4b8c31e20f1133ce6419","betreff":"Werkstattprüfung lehnt Rezepte ab, deren Anweisung die Platzhalter verliert","zeit":"2026-12-01T22:53:09+01:00","nummer":34,"eingespielt":"2026-12-01T22:23:03.591Z"}

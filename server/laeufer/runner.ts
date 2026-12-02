@@ -26,6 +26,7 @@ import * as ablaufLauf from './ablauflauf.ts';
 import * as torwaechter from './torwaechter.ts';
 import * as leistung from '../leistung.ts';
 import * as hueterlauf from './hueterlauf.ts';
+import { repoBereit } from './repo.ts';
 import type { Haupt } from '../main.ts';
 
 let haupt: Haupt;
@@ -178,7 +179,7 @@ export const runner = {
     if (lg.laufend > 0) setNote(pid, leistung.startet(lg, n.id));
     // Ohne Git-Repository kann kein Lauf starten: Arbeitsordner, Zweige, Prüfung und Merge hängen daran. Statt mit einer
     // Git-Fehlermeldung abzubrechen, richtet die App den Ordner einmal selbst ein und arbeitet danach normal weiter.
-    { const fehler = await this.repoBereit(pid, p); if (fehler) { r.active = false; setNote(pid, fehler); post(pid, '✕ ' + fehler); return; } }
+    { const fehler = await repoBereit(haupt, pid, p); if (fehler) { r.active = false; setNote(pid, fehler); post(pid, '✕ ' + fehler); return; } }
     if (profile.wegVon(profile.effektiv(it)) === 'direkt') return this.startDirect(pid, p, pl, it, n);
     // Je Repository führt plan/state.json genau einen Auftrag. Ein abgeschlossener früherer Auftrag wird archiviert, damit der neue Lauf
     // nicht den alten fortsetzt; ein unfertiger fremder Auftrag hält die Schleife an.
@@ -573,35 +574,5 @@ export const runner = {
         return;
       }
     } finally { c.driving = false; if (r.cur !== c || c.wait) this.pause(c); }
-  },
-  // Ein Lauf braucht ein Git-Repository. Fehlt es, legt die App es hier einmal selbst an: init, eine .gitignore,
-  // plan/ in .git/info/exclude und der aktuelle Stand als erster Commit. Sonst bliebe der Klick auf «Abarbeiten» mit
-  // einer Git-Fehlermeldung stehen, die niemandem sagt, was zu tun ist.
-  async repoBereit(pid: string, p: { folder: string; name: string }): Promise<string> {
-    const folder = p.folder;
-    const hatRepo = fs.existsSync(path.join(folder, '.git'));
-    let hatCommit = false;
-    if (hatRepo) {
-      try { await haupt.git(folder, ['rev-parse', '--verify', '--quiet', 'HEAD']); hatCommit = true; } catch { /* leeres Repository */ }
-      if (hatCommit) return '';
-    }
-    try {
-      if (!hatRepo) await haupt.git(folder, ['init'], 60000);
-      const gi = path.join(folder, '.gitignore');
-      if (!fs.existsSync(gi)) fs.writeFileSync(gi, 'node_modules/\n.env\nThumbs.db\n.DS_Store\n__pycache__/\n*.pyc\n.venv/\n*.log\n');
-      // plan/ gehört der App, nicht dem Projektstand: so blockiert es keine Merges und keine Prüfung.
-      const ex = path.join(folder, '.git', 'info', 'exclude');
-      fs.mkdirSync(path.dirname(ex), { recursive: true });
-      const cur = fs.existsSync(ex) ? fs.readFileSync(ex, 'utf8') : '';
-      const fehlt = ['plan/', 'PLAN.md'].filter((l) => !cur.split(/\r?\n/).includes(l));
-      if (fehlt.length) fs.appendFileSync(ex, (cur && !cur.endsWith('\n') ? '\n' : '') + fehlt.join('\n') + '\n');
-      const ident = ['-c', 'user.name=Goose WebUI', '-c', 'user.email=goose-webui@localhost'];
-      await haupt.git(folder, ['add', '-A'], 120000);
-      await haupt.git(folder, [...ident, 'commit', '--allow-empty', '-m', 'Ausgangsstand (von der Goose Weboberfläche angelegt)'], 120000);
-      post(pid, (hatRepo ? '↻ Der Projektordner hatte ein Git-Repository ohne Commit. ' : '↻ Der Projektordner war noch kein Git-Repository. ') + 'Ich habe eins angelegt und den aktuellen Stand als Ausgangspunkt gesichert (plan/ bleibt außen vor). Der Lauf geht weiter.');
-      return '';
-    } catch (e: any) {
-      return 'Der Projektordner ist kein Git-Repository, und es ließ sich keins anlegen: ' + String(e?.message || e).trim().split(/\r?\n/).pop()!.slice(0, 200) + ' Ein Lauf braucht eins, weil jedes Vorhaben in einem eigenen Arbeitszweig läuft.';
-    }
   },
 };

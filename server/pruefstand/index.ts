@@ -10,8 +10,10 @@ import * as leiter from '../leiter.ts';
 import * as aufgabe from './aufgabe.ts';
 import * as ablage from './ablage.ts';
 import * as offen from './offen.ts';
+import * as rueckprobe from './rueckprobe.ts';
 import { daten } from './pfade.ts';
 import { spiele, mittel, bestanden, type Ergebnis, type Variante } from './lauf.ts';
+import * as streuung from './streuung.ts';
 import * as hueter from '../hueter.ts';
 import { runs } from '../laeufer/zustand.ts';
 import type { Haupt } from '../main.ts';
@@ -250,6 +252,11 @@ async function durchlauf(h: Haupt, key: string, automatisch: boolean) {
       dateien: Object.fromEntries(Object.entries(k.dateien).map(([kk, t]) => [kk + '.yaml', t])),
     }));
     const varianten: Variante[] = [jetzige, ...vomHueter, ...eigen.varianten];
+    // Rückprobe: wenn eine Übernahme im letzten Lauf passiert ist, tritt der Vorgänger an.
+    const probe = rueckprobe.lies();
+    const rueck = probe ? rueckprobe.variant(probe) : null;
+    if (probe && !rueck) rueckprobe.loesche(); // der Stand hat sich weiterbewegt, die Probe ist erledigt
+    if (rueck) varianten.push(rueck);
     const notiz = eigen.abgelehnt.length ? 'Ablage: ' + eigen.abgelehnt.join(' · ') : '';
     const laufId = new Date().toISOString().replace(/[:.]/g, '-');
     const ergebnisse: Ergebnis[] = [];
@@ -268,7 +275,7 @@ async function durchlauf(h: Haupt, key: string, automatisch: boolean) {
     };
     // Eine Messung, die auch als Nachmessung laufen kann. null heißt: unterbrochen, der Lauf endet hier.
     const messe = async (v: Variante, runde: number): Promise<Ergebnis | null> => {
-      setze({ schritt: 'Spielt «' + v.name + '» durch die Architektur' + (runde > 1 ? ' (Nachmessung ' + runde + ' von 3)' : '') });
+      setze({ schritt: 'Spielt «' + v.name + '» durch die Architektur' + (runde > 1 ? ' (Nachmessung ' + runde + ')' : '') });
       const ordner = path.join(daten(), 'laeufe', laufId, v.slug + (runde > 1 ? '-w' + runde : ''));
       const r = await spiele(h, v, ordner, quelle, () => !arbeitFremd(h, automatisch));
       if (r.abgebrochen) return null;
@@ -282,46 +289,74 @@ async function durchlauf(h: Haupt, key: string, automatisch: boolean) {
       if (!r) { abbruch(); return; }
       ergebnisse.push(r);
     }
-    // Verdacht: ein Kandidat steht auf der Leiter höher oder liegt messbar vorn. Nur dann wird nachgemessen, denn
-    // eine einzelne Messung schwankt um etwa einen Versuch und damit um sechs Punkte – daraus darf kein Fortschritt
-    // werden. Im Normalfall (kein Verdacht) bleibt ein Lauf so kurz wie bisher.
+    // Verdacht: ein Kandidat besteht in der ersten Messung mehr Aufgaben als die jetzige Fassung. Nur dann wird
+    // nachgemessen. Ein Punktevorsprung allein ist kein Verdacht: die Punkte schwanken mit jedem Versuch, und genau
+    // daraus sind in einer Nacht fünf Siege geworden, die keiner war.
     const stellung = (a: Ergebnis, b: Ergebnis) => bestanden(b) - bestanden(a) || b.punkte - a.punkte;
     const istErst = ergebnisse.find((r) => r.slug === 'ist');
     const kandidatErst = ergebnisse.filter((r) => r.slug !== 'ist').sort((a, b) => stellung(a, b))[0];
-    const gleichWeit = !!istErst && !!kandidatErst && bestanden(kandidatErst) === bestanden(istErst);
-    const verdacht = !!istErst && !!kandidatErst
-      && (bestanden(kandidatErst) > bestanden(istErst)
-        || (gleichWeit && kandidatErst.ok && istErst.ok && kandidatErst.punkte >= istErst.punkte + 6));
-    if (verdacht) {
-      // Drei Messungen je Fassung, dieselben Bedingungen, und danach der Mittelwert. Ein Glückstreffer fällt so auf.
-      const betroffen = [jetzige, varianten.find((v) => v.slug === kandidatErst.slug)!].filter(Boolean);
-      for (const v of betroffen) {
-        for (const runde of [2, 3]) {
-          const r = await messe(v, runde);
-          if (!r) { abbruch(); return; }
-        }
-        const zusammen = mittel(messungen.get(v.slug) || []);
-        const i = ergebnisse.findIndex((x) => x.slug === v.slug);
+    const verdacht = !!istErst && !!kandidatErst && bestanden(kandidatErst) > bestanden(istErst);
+    // Das Urteil entsteht aus den Einzelmessungen (server/pruefstand/streuung.ts), nicht aus dem Mittelwert: erst
+    // zählt, wie oft eine Aufgabe in mehreren Durchgängen bestand, und ein Rückfall wiegt schwerer als ein Vorsprung.
+    // Reicht der Vorsprung nach drei Durchgängen nicht, kommen zwei weitere dazu – nur dann, nicht bei jedem Lauf.
+    let befund: { slug: string; art: string; grund: string; vorsprung: number } | null = null;
+    if (verdacht && kandidatErst) {
+      const gegen = varianten.find((x) => x.slug === kandidatErst.slug)!;
+      const runde = async (n: number) => {
+        for (const x of [jetzige, gegen]) { const r = await messe(x, n); if (!r) return false; }
+        return true;
+      };
+      const fasse = (x: Variante) => {
+        const zusammen = mittel(messungen.get(x.slug) || []);
+        const i = ergebnisse.findIndex((y) => y.slug === x.slug);
         if (i >= 0) ergebnisse[i] = zusammen;
+      };
+      for (const n of [2, 3]) if (!(await runde(n))) { abbruch(); return; }
+      let u = streuung.urteil(messungen.get('ist') || [], messungen.get(gegen.slug) || []);
+      if (u.art === 'nachmessen') {
+        for (const n of [4, 5]) if (!(await runde(n))) { abbruch(); return; }
+        u = streuung.urteil(messungen.get('ist') || [], messungen.get(gegen.slug) || []);
+      }
+      fasse(jetzige); fasse(gegen);
+      befund = { slug: gegen.slug, art: u.art, grund: u.grund, vorsprung: u.vorsprung };
+    }
+    // Auswahl: übernommen wird nur, was das Urteil als häufiger bestanden ausweist. Ein Gleichstand zählt
+    // zusätzlich, wenn die Fassung dabei deutlich kürzer wird: kürzere Anweisungen sind der eine Fortschritt, den
+    // diese Messung nicht sehen kann, und ohne solche Zwischenschritte kann sich nichts aufbauen.
+    const ist = ergebnisse.find((r) => r.slug === 'ist');
+    let wahl: Variante | null = null;
+    let grund: string | null = null;
+    if (befund && befund.art === 'uebernehmen') {
+      const v = varianten.find((x) => x.slug === befund!.slug);
+      if (v) { wahl = v; grund = 'Prüfstand: «' + v.name + '» besteht häufiger: ' + befund.grund; }
+    }
+    if (!wahl && ist && ist.ok) {
+      const gleich = ergebnisse.filter((r) => r.slug !== 'ist' && r.slug !== 'rueck' && r.ok && r.punkte >= (ist.punkte || 0))
+        .sort((a, b) => b.punkte - a.punkte)[0];
+      if (gleich) {
+        const kandidat = varianten.find((x) => x.slug === gleich.slug)!;
+        const ersparnis = kuerzer(kandidat);
+        if (ersparnis) { wahl = kandidat; grund = 'Prüfstand: «' + kandidat.name + '» ist gleich gut und ' + ersparnis + ' Zeichen kürzer'; }
       }
     }
-    // Auswahl: eine zusätzlich bestandene Aufgabe schlägt alles, bei gleicher Zahl entscheidet der Vorsprung. Ein
-    // Gleichstand zählt nur, wenn die Fassung dabei deutlich kürzer wird: kürzere Anweisungen sind der eine
-    // Fortschritt, den diese Messung nicht sehen kann, und ohne solche Zwischenschritte kann sich nichts aufbauen.
-    const ist = ergebnisse.find((r) => r.slug === 'ist');
-    const beste = ergebnisse.filter((r) => r.slug !== 'ist').sort((a, b) => stellung(a, b))[0];
     let gewaehlt = 'Jetzige Fassung bleibt';
-    let grund: string | null = null;
-    if (beste && ist && bestanden(beste) > bestanden(ist)) {
-      grund = 'Prüfstand: «' + beste.variante + '» besteht ' + bestanden(beste) + ' statt ' + bestanden(ist) + ' Aufgaben';
-    } else if (beste && ist && beste.ok && ist.ok && beste.punkte >= ist.punkte + 6) {
-      grund = 'Prüfstand: «' + beste.variante + '» ist gleich weit, aber mit ' + (beste.punkte - ist.punkte) + ' Punkten Vorsprung';
-    } else if (beste && ist && beste.ok && ist.ok && beste.punkte >= ist.punkte) {
-      const ersparnis = kuerzer(varianten.find((x) => x.slug === beste.slug)!);
-      if (ersparnis) grund = 'Prüfstand: «' + beste.variante + '» ist gleich gut und ' + ersparnis + ' Zeichen kürzer';
+    // Zuerst die Rückprobe: schlägt der Vorgänger die übernommene Fassung, wird die Übernahme zurückgenommen. Damit
+    // wird ein Glückstreffer spätestens einen Leerlauf später sichtbar, statt sich als Fortschritt festzusetzen.
+    if (rueck && befund && befund.slug === rueck.slug) {
+      if (befund.art === 'uebernehmen') {
+        const u = rueckprobe.zuruecknehmen(probe!, befund.grund);
+        gewaehlt = 'Rückprobe: «' + probe!.name + '» zurückgenommen (jetzt Fassung ' + (u?.nach ?? '?') + '), weil der Vorgänger ' + befund.grund;
+      } else {
+        gewaehlt = 'Rückprobe bestanden: «' + probe!.name + '» hält sich gegen ihren Vorgänger' + (befund.grund ? ' — ' + befund.grund : '');
+      }
+      rueckprobe.loesche();
+      befund = null; // in diesem Lauf ist die Probe entschieden, ein weiterer Sieg zählt nicht
+    } else if (probe && !rueck) {
+      rueckprobe.loesche(); // der Stand hat sich weiterbewegt, die Probe ist erledigt
     }
-    if (beste && grund) {
-      const v = varianten.find((x) => x.slug === beste.slug)!;
+    if (befund && !wahl) gewaehlt += ' — ' + befund.grund;
+    if (wahl && grund) {
+      const v = wahl;
       // Ein gewonnener Satz wird Datei für Datei zur Fassung, gleich ob er vom Hüter oder aus der Ablage kommt: der
       // Hüter ändert oft ein anderes Rezept als das gemessene, und eine Prüfregel ohne den passenden Schritt beim
       // Umsetzer bleibt wirkungslos. Nur eine Datei zu übernehmen hiesse, den halben Vorschlag zu nehmen.
@@ -334,12 +369,15 @@ async function durchlauf(h: Haupt, key: string, automatisch: boolean) {
       for (const f of u.fassungen) {
         werkstatt.beurteilen(f.key, f.nach, { urteil: 'pruefstand' });
         if (f.von == null) continue; // ohne Vorgängerfassung gibt es nichts zu vergleichen
-        hueter.merkeFassung({ folders: projekte, key: f.key, von: f.von, nach: f.nach, rolle: hueter.rolleVon(f.key) || 'umsetzer', grund: 'Prüfstand: ' + beste.variante });
+        hueter.merkeFassung({ folders: projekte, key: f.key, von: f.von, nach: f.nach, rolle: hueter.rolleVon(f.key) || 'umsetzer', grund: 'Prüfstand: ' + v.name });
       }
       const art = v.herkunft === 'ablage' ? 'Satz' : 'Entwurf';
       gewaehlt = u.uebernommen.length
         ? art + ' «' + v.name + '» übernommen: ' + u.uebernommen.join(', ') + (u.abgelehnt.length ? ' · nicht übernommen: ' + u.abgelehnt.join(', ') : '')
         : art + ' «' + v.name + '» verworfen: ' + (u.abgelehnt.join(', ') || 'keine übernehmbare Änderung');
+      // Die nächste Rückprobe: die frische Fassung muss sich im nächsten Leerlauf gegen ihren Vorgänger behaupten.
+      const frisch = u.fassungen.find((f) => f.von != null);
+      if (frisch) rueckprobe.merke({ at: new Date().toISOString(), key: frisch.key, name: v.name, von: frisch.von, nach: frisch.nach });
     }
     // Der Satz ist durchgemessen und entschieden, gleich wie das Urteil ausfällt. Ab jetzt darf der Hüter wieder
     // selbst überlegen, statt dass derselbe Entwurf noch einmal an die Reihe kommt.

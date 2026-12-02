@@ -1,0 +1,102 @@
+// Urteil über einen Prüfstandslauf: nicht die Punkte entscheiden, sondern wie oft eine Aufgabe in mehreren
+// Durchgängen bestand. Aufruf: node tools/streuung.test.mjs
+// Die Fälle sind aus der Nacht vom 1. auf den 2. Dezember nachgebaut, in der fünf Übernahmen aus reinem Rauschen
+// entstanden sind: dieselbe Fassung schwankte zwischen 33 und 346 Punkten.
+import assert from 'node:assert/strict';
+import * as streuung from '../server/pruefstand/streuung.ts';
+
+const NAMEN = ['Leicht: Rabatt', 'Schwer: Warenkorb', 'Prüfer: Fehler', 'Sehr schwer: Parkhaus'];
+
+// Eine Messung: «besteht» sagt je Aufgabe, ob sie in diesem Durchgang bestand.
+const erg = (slug, besteht, punkte = 0) => ({
+  variante: slug, slug, ok: besteht.every(Boolean), punkte, dauer: 1000, versuche: 1, pakete: 1,
+  aufgaben: besteht.map((ok, i) => ({ id: 'a' + i, name: NAMEN[i], ok, punkte: ok ? 100 : -20, dauer: 1000, versuche: 1, pakete: 1 })),
+});
+const mehrfach = (slug, liste) => liste.map((b, i) => erg(slug, b, 200 + i));
+
+// K1: Ein Punktevorsprung von einem Punkt bei gleicher Trefferlage ist kein Fortschritt. Genau so sind in der Nacht
+// 239 gegen 240 Punkte zu einer Übernahme geworden.
+{
+  const ist = mehrfach('ist', [[1, 0, 1, 0], [1, 0, 1, 0], [1, 0, 1, 0]].map((b) => b.map(Boolean)));
+  const kand = mehrfach('k', [[1, 0, 1, 0], [1, 0, 1, 0], [1, 0, 1, 0]].map((b) => b.map(Boolean)));
+  const u = streuung.urteil(ist, kand);
+  assert.equal(u.art, 'bleibt', 'gleiche Trefferlage ist kein Sieg');
+  assert.equal(streuung.lage(ist).treffer, 2, 'zwei von vier Aufgaben je Durchgang');
+}
+
+// K2: Eine Aufgabe, die vorher nie bestand, besteht nun immer – das ist echter Fortschritt und wird übernommen.
+{
+  const ist = mehrfach('ist', [[1, 0, 0, 0], [1, 0, 0, 0], [1, 0, 0, 0]].map((b) => b.map(Boolean)));
+  const kand = mehrfach('k', [[1, 0, 1, 0], [1, 0, 1, 0], [1, 0, 1, 0]].map((b) => b.map(Boolean)));
+  const u = streuung.urteil(ist, kand);
+  assert.equal(u.art, 'uebernehmen', 'eine zusätzlich bestandene Aufgabe zählt');
+  assert.match(u.grund, /Prüfer/, 'der Grund nennt die Aufgabe');
+  assert.equal(u.vorsprung, 1, 'eine Aufgabe je Durchgang Vorsprung');
+}
+
+// K3: Ein Rückfall wiegt schwerer als jeder Vorsprung: wer eine sichere Aufgabe verliert, ist keine Verbesserung,
+// auch wenn er eine andere gewinnt.
+{
+  const ist = mehrfach('ist', [[1, 1, 0, 0], [1, 1, 0, 0], [1, 1, 0, 0]].map((b) => b.map(Boolean)));
+  const kand = mehrfach('k', [[1, 0, 1, 1], [1, 0, 1, 1], [1, 0, 1, 1]].map((b) => b.map(Boolean)));
+  const u = streuung.urteil(ist, kand);
+  assert.equal(u.art, 'bleibt', 'ein Rückfall verhindert die Übernahme');
+  assert.match(u.grund, /fällt zurück/, 'der Grund nennt den Rückfall');
+}
+
+// K4: Ein einzelner besserer Durchgang bei gleich bleibendem Rest ist zu dünn – es wird nachgemessen, nicht
+// übernommen.
+{
+  const ist = mehrfach('ist', [[1, 0, 0, 0], [1, 0, 0, 0], [1, 0, 0, 0]].map((b) => b.map(Boolean)));
+  const kand = mehrfach('k', [[1, 1, 0, 0], [1, 0, 0, 0], [1, 0, 0, 0]].map((b) => b.map(Boolean)));
+  const u = streuung.urteil(ist, kand);
+  assert.equal(u.art, 'nachmessen', 'ein Glückstreffer wird nachgemessen');
+}
+
+// K5: Nach der letzten Runde wird entschieden – bleibt der Vorsprung unter einer ganzen Aufgabe, bleibt es beim
+// Alten. Ein einzelner Glückstreffer über fünf Durchgänge ist kein Fortschritt, auch wenn er der letzte mögliche
+// Messpunkt war.
+{
+  const ist = mehrfach('ist', [[1, 0, 0, 0], [1, 0, 0, 0], [1, 0, 0, 0], [1, 0, 0, 0], [1, 0, 0, 0]].map((b) => b.map(Boolean)));
+  const kand = mehrfach('k', [[1, 1, 0, 0], [1, 0, 0, 0], [1, 0, 0, 0], [1, 0, 0, 0], [1, 0, 0, 0]].map((b) => b.map(Boolean)));
+  const u = streuung.urteil(ist, kand);
+  assert.equal(u.art, 'bleibt', 'nach der letzten Runde wird mit demselben Maß entschieden');
+  assert.match(u.grund, /zu dünn/, 'der Grund sagt, dass der Vorsprung nicht reicht');
+}
+
+// K6: Eine einzelne Messung genügt nie für ein Urteil.
+{
+  const u = streuung.urteil(mehrfach('ist', [[true, false, false, false]]), mehrfach('k', [[true, true, false, false]]));
+  assert.equal(u.art, 'nachmessen', 'eine Messung allein sagt nichts');
+}
+
+// K7: Der Rückfall bei einer schwankenden Aufgabe: bestand die Ist-Fassung sie zweimal von drei, der Kandidat nie,
+// bleibt alles beim Alten.
+{
+  const ist = mehrfach('ist', [[1, 1, 0, 0], [1, 0, 0, 0], [1, 1, 0, 0]].map((b) => b.map(Boolean)));
+  const kand = mehrfach('k', [[1, 0, 1, 0], [1, 0, 1, 0], [1, 0, 1, 0]].map((b) => b.map(Boolean)));
+  const u = streuung.urteil(ist, kand);
+  assert.equal(u.art, 'bleibt', 'zwei verlorene Treffer bei «Schwer» wiegen den Gewinn bei «Prüfer» nicht auf');
+}
+
+// K8: Die Kennzahlen, an denen das Urteil hängt, sind auch die, die die Anzeige zeigt.
+{
+  const l = streuung.lage(mehrfach('ist', [[1, 0, 1, 0], [1, 1, 1, 0], [1, 0, 0, 0]].map((b) => b.map(Boolean))));
+  assert.equal(l.n, 3, 'drei Durchgänge');
+  assert.equal(l.treffer, 2, 'sechs Treffer auf drei Durchgänge, also zwei je Durchgang');
+  assert.equal(l.je.find((x) => x.id === 'a1').treffer, 1, 'Schwer bestand einmal von drei');
+  assert.equal(l.instabil, 2, 'zwei Aufgaben schwanken');
+  assert.match(streuung.beschreibung(l), /von 4 Aufgaben in 3 Durchgängen/);
+}
+
+// K9: Ein klarer Vorsprung über mehrere Runden wird übernommen, auch wenn er nicht in jedem Durchgang auftritt –
+// die Trefferquote zählt, nicht ein einzelner Lauf.
+{
+  const ist = mehrfach('ist', [[1, 0, 0, 0], [1, 0, 0, 0], [1, 0, 0, 0]].map((b) => b.map(Boolean)));
+  const kand = mehrfach('k', [[1, 1, 0, 0], [1, 1, 0, 0], [1, 1, 0, 0]].map((b) => b.map(Boolean)));
+  const u = streuung.urteil(ist, kand);
+  assert.equal(u.art, 'uebernehmen', 'zwei sichere Treffer mehr sind ein Fortschritt');
+  assert.ok(u.vorsprung >= 1, 'der Vorsprung erreicht eine ganze Aufgabe');
+}
+
+console.log('Streuung: alle Pruefungen bestanden');

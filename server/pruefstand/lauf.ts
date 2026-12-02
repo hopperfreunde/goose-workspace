@@ -9,9 +9,9 @@ import * as aufgabe from './aufgabe.ts';
 import { artVon, grundVon } from '../laeufer/abnahmefehler.ts';
 import type { Haupt } from '../main.ts';
 
-export type Variante = { slug: string; name: string; herkunft: 'jetzt' | 'hueter' | 'ablage'; key?: string; dateien: Record<string, string> };
-export type AufgabeTeil = { id: string; name: string; ok: boolean; punkte: number; dauer: number; versuche: number; pakete: number; fehler?: string; beleg?: string };
-export type Ergebnis = { variante: string; slug: string; herkunft?: string; ok: boolean; punkte: number; dauer: number; versuche: number; pakete: number; fehler?: string; beleg?: string; abgebrochen?: boolean; aufgaben?: AufgabeTeil[]; durchgaenge?: number };
+export type Variante = { slug: string; name: string; herkunft: 'jetzt' | 'hueter' | 'ablage' | 'rueckprobe'; key?: string; dateien: Record<string, string> };
+export type AufgabeTeil = { id: string; name: string; ok: boolean; punkte: number; dauer: number; versuche: number; pakete: number; fehler?: string; beleg?: string; treffer?: number };
+export type Ergebnis = { variante: string; slug: string; herkunft?: string; ok: boolean; punkte: number; dauer: number; versuche: number; pakete: number; fehler?: string; beleg?: string; abgebrochen?: boolean; aufgaben?: AufgabeTeil[]; durchgaenge?: number; treffer?: number };
 
 // Pfade in einer Variante sind relativ zum Rezeptsatz. Was aus dem Ordner herausführt oder kein Rezept/Werkzeug ist,
 // bleibt draußen: der Sandkasten soll nur Rezepte vergleichen, nicht das Dateisystem sehen.
@@ -69,7 +69,7 @@ export async function spiele(h: Haupt, v: Variante, arbeitsordner: string, rezep
     // Die Punkte sind die Summe der Aufgaben, nicht eine Neuberechnung über den ganzen Lauf: so bleibt sichtbar, wie
     // nah eine Fassung an der zweiten Aufgabe war, statt dass jeder Fehlschlag gleich aussieht.
     variante: v.name, slug: v.slug, herkunft: v.herkunft, ok, punkte: teile.reduce((s, r) => s + r.punkte, 0), dauer, versuche,
-    pakete: teile.reduce((s, r) => s + r.pakete, 0),
+    pakete: teile.reduce((s, r) => s + r.pakete, 0), treffer: teile.filter((t) => t.ok).length,
     fehler: schlecht ? '[' + schlecht.variante + '] ' + (schlecht.fehler || 'nicht bestanden') : undefined,
     beleg: schlecht?.beleg,
     aufgaben: teile.map(teil),
@@ -97,6 +97,7 @@ export function mittel(rs: Ergebnis[]): Ergebnis {
       dauer: m((r) => r.aufgaben?.[i]?.dauer || 0),
       versuche: m((r) => r.aufgaben?.[i]?.versuche || 0),
       pakete: je.length ? Math.max(...je.map((x) => x.pakete)) : t.pakete,
+      treffer: je.filter((x) => x.ok).length,
       fehler: je.length === n && je.every((x) => x.ok) ? undefined : (schlecht?.fehler || 'in einem Durchgang nicht bestanden'),
       beleg: je.length === n && je.every((x) => x.ok) ? undefined : schlecht?.beleg,
     };
@@ -114,6 +115,9 @@ export function mittel(rs: Ergebnis[]): Ergebnis {
     abgebrochen: undefined,
     aufgaben: teile,
     durchgaenge: n,
+    // Wie viele Aufgaben im Mittel je Durchgang bestanden wurden: das Maß, an dem das Urteil hängt, damit es in der
+    // Anzeige neben den Punkten steht.
+    treffer: m((r) => bestanden(r)),
   };
 }
 

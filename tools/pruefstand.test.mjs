@@ -246,10 +246,16 @@ try {
   // K16: Fortschritt heißt eine zusätzliche Aufgabe, nicht ein Punktevorsprung; und nur ein Verdacht wird
   // nachgemessen, damit ein normaler Lauf so kurz bleibt wie bisher.
   assert.match(standQuelle, /const stellung = \(a: Ergebnis, b: Ergebnis\) => bestanden\(b\) - bestanden\(a\)/, 'erst zählt die Zahl der bestandenen Aufgaben');
-  assert.match(standQuelle, /bestanden\(beste\) > bestanden\(ist\)/, 'eine zusätzliche Aufgabe gewinnt');
+  assert.match(standQuelle, /bestanden\(kandidatErst\) > bestanden\(istErst\)/, 'eine zusätzliche Aufgabe weckt den Verdacht');
   assert.match(standQuelle, /const verdacht =/, 'nur bei Verdacht wird nachgemessen');
-  assert.match(standQuelle, /for \(const runde of \[2, 3\]\)/, 'der Verdacht wird dreifach gemessen');
-  assert.match(standQuelle, /mittel\(messungen\.get\(v\.slug\)/, 'aus den Messungen wird der Mittelwert');
+  assert.match(standQuelle, /for \(const n of \[2, 3\]\)/, 'der Verdacht wird dreifach gemessen');
+  assert.match(standQuelle, /mittel\(messungen\.get\(x\.slug\)/, 'aus den Messungen wird der Mittelwert');
+  // Das Urteil stützt sich auf Trefferquoten, nicht auf Punkte: sonst entscheidet der Zufall.
+  assert.match(standQuelle, /streuung\.urteil\(messungen\.get\('ist'\)/, 'das Urteil kommt aus der Streuung');
+  // Eine übernommene Fassung tritt im nächsten Leerlauf gegen ihren Vorgänger an.
+  assert.match(standQuelle, /rueckprobe\.lies\(\)/, 'vor dem Lauf wird eine offene Rückprobe gelesen');
+  assert.match(standQuelle, /rueckprobe\.merke\(/, 'eine Übernahme meldet sich zur Rückprobe an');
+  assert.match(standQuelle, /rueckprobe\.zuruecknehmen\(probe!/, 'scheitert die Rückprobe, wird die Fassung zurückgenommen');
 
   // K17: Ein Gleichstand wird nur übernommen, wenn die Fassung dabei deutlich kürzer wird. Ohne solche
   // Zwischenschritte kann sich nie etwas aufbauen; ohne die Zehntelgrenze würde sich die Fassung beliebig verdriften.
