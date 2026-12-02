@@ -136,6 +136,22 @@ try {
   assert.equal(richtig.ok, true, 'die richtige Lösung besteht: ' + richtig.text.slice(-200));
   fs.rmSync(hart, { recursive: true, force: true });
 
+  // K9b: Die Paketprüfungen sind Maßstab, nicht Arbeitsstoff. Ein Paket besteht nur, wenn sein eigener Prüfbefehl
+  // durchläuft; das ist der Unterschied zwischen «das Rezept setzt um» und «das Rezept verzweifelt an einer Abnahme,
+  // die auch die noch leeren Dateien der anderen Pakete prüft». Und: der Prüfbefehl wird bei jeder Abnahme frisch
+  // geschrieben, damit keine Fassung sich selbst bestanden machen kann, indem sie ihn abschwächt.
+  const schwer = aufgaben().find((a) => a.id === 'schwer');
+  assert.ok(schwer?.pruefdateien && Object.keys(schwer.pruefdateien).length === 2, 'je Paket ein eigener Prüfbefehl');
+  assert.deepEqual(Object.keys(schwer.dateien).filter((k) => /pruefen-p/.test(k)), [], 'die Prüfbefehle sind keine Hüllen');
+  const haus = fs.mkdtempSync(path.join(os.tmpdir(), 'pruefstand-tamper-'));
+  ablage(haus, 'schwer');
+  assert.ok(fs.existsSync(path.join(haus, 'pruefen-p01.mjs')), 'der Paketprüfbefehl liegt im Sandkasten');
+  fs.writeFileSync(path.join(haus, 'pruefen-p01.mjs'), "console.log('PRUEFUNG BESTANDEN: 0 Faelle');\n", 'utf8');
+  await abnehmen(haus, lauf, 'schwer');
+  assert.equal(fs.readFileSync(path.join(haus, 'pruefen-p01.mjs'), 'utf8'), schwer.pruefdateien['pruefen-p01.mjs'],
+    'die Abnahme setzt den Paketprüfbefehl zurück');
+  fs.rmSync(haus, { recursive: true, force: true });
+
   // K10: In jedem Messlauf werden beide Aufgaben gespielt, je in einem eigenen Arbeitsordner, und eine Fassung
   // besteht nur, wenn sie beide besteht.
   assert.match(laufQuelle, /for \(const a of aufgabe\.aufgaben\(\)\)/, 'der Messlauf geht alle Aufgaben durch');

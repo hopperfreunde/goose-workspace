@@ -17,6 +17,7 @@ export type Aufgabe = {
   herkunft: string;        // welcher reale Fehlschlag hinter der Aufgabe steht
   text: string;            // die Aufgabe als Markdown, so bekommt sie der Planer
   dateien: Record<string, string>; // relative Pfade der Hüllen
+  pruefdateien?: Record<string, string>; // Prüfbefehle je Paket, bei jeder Abnahme frisch geschrieben
   pruefen: string;         // die unveränderliche Prüfdatei
 };
 
@@ -45,7 +46,10 @@ export function ablage(ziel: string, id = 'einfach') {
   const a = aufgabe(id) || LISTE[0];
   fs.mkdirSync(ziel, { recursive: true });
   fs.writeFileSync(path.join(ziel, 'AUFGABE.md'), a.text, 'utf8');
-  for (const [rel, text] of Object.entries(a.dateien)) {
+  // Die Paketprüfungen sind kein Stoff, an dem gearbeitet wird, sondern der Maßstab: sie stehen bei der Ablage und
+  // bei jeder Abnahme frisch aus diesem Modul im Ordner. Sonst könnte eine Fassung sich selbst bestanden machen,
+  // indem sie den Prüfbefehl ihres Pakets abschwächt.
+  for (const [rel, text] of Object.entries({ ...a.dateien, ...(a.pruefdateien || {}) })) {
     const datei = path.join(ziel, rel);
     fs.mkdirSync(path.dirname(datei), { recursive: true });
     fs.writeFileSync(datei, text, 'utf8');
@@ -58,7 +62,10 @@ export function ablage(ziel: string, id = 'einfach') {
 // die Ausgabe und die belastbarste Fehlerzeile für den Belegkasten.
 export async function abnehmen(ordner: string, lauf: (cmd: string, args: string[], cwd: string) => Promise<{ code: number; out: string; err: string }>, id = 'einfach') {
   const a = aufgabe(id) || LISTE[0];
-  try { fs.writeFileSync(path.join(ordner, 'pruefen.mjs'), a.pruefen, 'utf8'); } catch { /* Ordner fehlt */ }
+  try {
+    fs.writeFileSync(path.join(ordner, 'pruefen.mjs'), a.pruefen, 'utf8');
+    for (const [rel, text] of Object.entries(a.pruefdateien || {})) fs.writeFileSync(path.join(ordner, rel), text, 'utf8');
+  } catch { /* Ordner fehlt */ }
   const x = await lauf('node', ['pruefen.mjs'], ordner);
   const text = (x.out || '') + (x.err || '');
   const ok = x.code === 0 && /PRUEFUNG BESTANDEN/.test(text);

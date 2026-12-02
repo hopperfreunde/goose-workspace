@@ -175,7 +175,13 @@ async function spieleAufgabe(h: Haupt, v: Variante, arbeitsordner: string, rezep
 
     const i = await A(['init', '--auftrag', 'pruefstand']);
     if (i.code !== 0) return ende({ fehler: 'agentctl init: ' + (i.err || i.out).trim().split(/\r?\n/).slice(-1)[0] });
-    const auftrag = 'Vorhaben pruefstand, der vollständige Auftrag steht in der Datei plan/lauf/pruefstand.md. Halte die Abnahmekriterien klein und prüfbar; der Prüfbefehl ist node pruefen.mjs.';
+    // Der Prüfbefehl eines Pakets steht in AUFGABE.md bei genau diesem Paket. Wer hier «node pruefen.mjs» sagt, sagt
+    // für mehrpaketige Aufgaben etwas Falsches: die Gesamtprüfung scheitert zwangsläufig an den noch leeren Hüllen der
+    // anderen Pakete, das erste Paket wird eskaliert, und die Aufgabe misst nicht mehr das Umsetzen.
+    const auftrag = 'Vorhaben pruefstand, der vollständige Auftrag steht in der Datei plan/lauf/pruefstand.md und die '
+      + 'Paketprüfbefehle stehen in AUFGABE.md. Halte die Abnahmekriterien klein und prüfbar; jedes Paket bekommt genau '
+      + 'den Prüfbefehl, der bei ihm steht. Die Gesamtprüfung node pruefen.mjs gilt für das ganze Vorhaben, nicht für ein '
+      + 'einzelnes Paket.';
     const planVorspann = 'Der Arbeitsordner ist ein kleines, leeres Node-Projekt mit einer festen Aufgabe. Lies plan/lauf/pruefstand.md und die vorhandenen Dateien, plane nur so viel wie nötig, in der Regel ein bis zwei Pakete.';
     const planLauf = await R('planer', { repo, auftrag, revision_hinweis: 'keiner' }, 15, planVorspann);
     // Wie im echten Ablauf: eine Antwort ohne Plan ist kein Urteil über das Rezept, sondern ein Aussetzer. Der Ablauf
@@ -228,7 +234,9 @@ async function spieleAufgabe(h: Haupt, v: Variante, arbeitsordner: string, rezep
           if (!sx?.worktree) { roh.beleg = 'Paket ' + pk + ' liess sich nicht starten: ' + String(sx?.grund || 'unbekannt').slice(0, 200); continue; }
           roh.versuche += Math.max(1, Number(sx.versuch) || 1);
           const umLauf = await R('umsetzer', { repo, paket_id: pk, worktree: String(sx.worktree) }, 20,
-            'Arbeite nur im genannten Arbeitsordner. Der Prüfbefehl des Pakets ist node pruefen.mjs, die Abnahmekriterien stehen im Plan.');
+            'Arbeite nur im genannten Arbeitsordner. Welcher Prüfbefehl zur Abnahme dieses Pakets gehört, steht in '
+            + 'AUFGABE.md bei diesem Paket; nimm genau diesen und nicht die Gesamtprüfung des Vorhabens. Die '
+            + 'Abnahmekriterien stehen im Plan.');
           const um = umLauf.json;
           if (!um) roh.beleg = 'Der Umsetzer lieferte kein auswertbares Ergebnis (' + warumOhneJson(umLauf.res) + ')';
           if (um?.status === 'BLOCKIERT') { await A(['fail', pk, '--grund', 'blockiert: ' + String(um.hinweis || '').slice(0, 180)]); continue; }

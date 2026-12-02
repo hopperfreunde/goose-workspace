@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import * as schutz from './schutzbegriffe.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const STANDARD = path.join(ROOT, 'data', 'werkstatt');
@@ -185,6 +186,10 @@ function pruefen(alt: string, neu: string): { ok: boolean; grund?: string } {
   const PA = platz(alt), PB = platz(neu);
   const ohne = [...PA].filter((k) => !PB.has(k));
   if (ohne.length) return { ok: false, grund: 'Diese Platzhalter fehlen jetzt: ' + ohne.map((k) => '{{ ' + k + ' }}').join(', ') + ' – ein Rezept mit unbenutzten Parametern startet goose nicht' };
+  // Zuletzt die inhaltlichen Sicherheitsregeln. Der Wortlaut darf sich aendern, der Gedanke nicht: sonst streicht
+  // eine «Verbesserung» den Selbsttest oder das Commit-Verbot, weil die Messaufgabe es nicht bestraft.
+  const verloren = schutz.fehlende(alt, neu);
+  if (verloren.length) return { ok: false, grund: schutz.grund(verloren) };
   return { ok: true };
 }
 

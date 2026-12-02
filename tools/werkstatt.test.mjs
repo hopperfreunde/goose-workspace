@@ -77,6 +77,20 @@ try {
   assert.match(fehlt.grund, /\{\{ revision_hinweis \}\}/);
   assert.equal(werkstatt.pruefenText(mitPlatz, mitPlatz.replace('  Halt dich an den Auftrag.', '')).ok, true, 'vollständiger Text bleibt zulässig');
 
+  // K5c: Der Hüter darf umformulieren, aber keine Sicherheitsregel streichen. In den Fassungen 5 und 6 ist genau das
+  // passiert: der Selbsttest und das Commit-Verbot verschwanden, weil die Messaufgabe es nicht bestrafte.
+  const mitSchutz = ['version: "1.0.0"', 'instructions: |', '  Arbeitsordner: {{ worktree }}', '  Aendere nur Dateien, die in dateien gelistet sind.',
+    '  Fuehre zum Schluss A selbsttest {{ paket_id }} aus.', '  Kein git commit, push, merge.', ''].join('\n');
+  // Der Platzhalter bleibt dabei stehen, sonst schluege schon die Platzhalterpruefung an und nicht die Regel.
+  const ohneSelbsttest = mitSchutz.replace('  Fuehre zum Schluss A selbsttest {{ paket_id }} aus.', '  Fuehre zum Schluss A check {{ paket_id }} aus.');
+  const weg = werkstatt.pruefenText(mitSchutz, ohneSelbsttest);
+  assert.equal(weg.ok, false, 'ohne Selbsttest ist die Änderung unzulässig');
+  assert.match(weg.grund, /Selbsttest/);
+  const ohneVerbot = mitSchutz.replace('  Kein git commit, push, merge.', '  Commits erledigt die Anwendung.');
+  assert.equal(werkstatt.pruefenText(mitSchutz, ohneVerbot).ok, false, 'ohne Commit-Verbot ist die Änderung unzulässig');
+  const umformuliert = mitSchutz.replace('  Kein git commit, push, merge.', '  Untersagt sind commit, push und merge.');
+  assert.equal(werkstatt.pruefenText(mitSchutz, umformuliert).ok, true, 'gleicher Inhalt, andere Worte bleibt zulässig');
+
   // K6: Zurückspringen holt den alten Text und ist selbst wieder eine neue Fassung
   const z = werkstatt.zurueck(key, 1, 'Probe: zurueck');
   assert.equal(z.ok, true, z.grund);
