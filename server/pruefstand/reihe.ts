@@ -1,0 +1,79 @@
+// Das Urteil über eine Messreihe: Ein Entwurf wird nicht in einem Lauf beurteilt, sondern über mehrere Leerläufe
+// hinweg. Der Grund steht im Protokoll der Nacht vom 1. auf den 2. Dezember: dieselbe Fassung schwankte zwischen 33
+// und 346 Punkten, und der Hüter schlug in jedem Lauf einen neu formulierten Entwurf derselben Idee vor. Jeder begann
+// bei null Messungen, also konnte keiner je belegt werden – 24 Läufe mit Kandidaten, kein einziger Nachweis.
+//
+// Hier steht nur die Auswahl: wer wird übernommen, wer wird weiter gemessen, wer ist endgültig verworfen. Gemessen
+// wird woanders (server/pruefstand/lauf.ts), geurteilt wird mit demselben Maßstab wie im Einzellauf
+// (server/pruefstand/streuung.ts).
+import * as streuung from './streuung.ts';
+import type { Ergebnis, Variante } from './lauf.ts';
+
+export type Reihen = Record<string, Ergebnis[]>;
+export type Befund = {
+  // Der Entwurf, der die jetzige Fassung über die ganze Reihe häufiger besteht – oder null.
+  wahl: Variante | null;
+  grund: string | null;
+  durchgaenge: number;
+  // Entwürfe, über die noch nicht entschieden ist: zu wenige Durchgänge oder ein zu dünner Vorsprung. Sie bleiben
+  // gemerkt und treten im nächsten Leerlauf wieder an.
+  nachmessbar: Variante[];
+};
+
+// Wie viele Durchgänge ein Entwurf höchstens braucht, bevor er verworfen wird. Fünf ist die Grenze, bei der das Urteil
+// selbst nicht mehr nachmessen will; mehr Läufe kosten nur Zeit, ohne die Lage zu klären.
+export const HOECHSTENS = 5;
+
+// Die Messreihen als Objekt, wie sie der Merker ablegt. Schlüssel ist «ist» oder der Entwurfsname; die Nummer der
+// Variante taugt nicht, weil sie sich mit der Reihenfolge der Vorschläge verschiebt.
+export function reihen(messungen: Map<string, Ergebnis[]>, varianten: Variante[]): Reihen {
+  const o: Reihen = {};
+  for (const [slug, rs] of messungen) {
+    if (!rs.length) continue;
+    const name = slug === 'ist' ? 'ist' : varianten.find((x) => x.slug === slug)?.name;
+    if (name) o[name] = rs;
+  }
+  return o;
+}
+
+// Die Varianten, die schon Durchgänge aus früheren Leerläufen mitbringen, samt diesen Durchgängen. Nur so tritt ein
+// Entwurf beim zweiten Mal nicht wieder bei null an.
+export function ausMerker(varianten: Variante[], gemerkt: Reihen | undefined): Map<string, Ergebnis[]> {
+  const m = new Map<string, Ergebnis[]>();
+  if (!gemerkt) return m;
+  for (const v of varianten) {
+    const alt = gemerkt[v.slug === 'ist' ? 'ist' : v.name];
+    if (alt?.length) m.set(v.slug, [...alt]);
+  }
+  return m;
+}
+
+// Das Urteil über alle Kandidaten, die schon eine Reihe haben. Ein einzelner Durchgang sagt nichts und wird
+// weitergeführt; ein deutlicher Vorsprung über mehrere Durchgänge wird übernommen; ein Rückfall verwirft.
+export function beurteile(messungen: Map<string, Ergebnis[]>, varianten: Variante[]): Befund {
+  const ist = messungen.get('ist') || [];
+  const nachmessbar: Variante[] = [];
+  let beste: { v: Variante; u: streuung.Entscheidung; n: number } | null = null;
+  for (const v of varianten) {
+    if (v.herkunft !== 'hueter') continue;
+    const rs = messungen.get(v.slug) || [];
+    if (!rs.length) continue;
+    if (rs.length < 2) { nachmessbar.push(v); continue; }
+    const u = streuung.urteil(ist, rs);
+    if (u.art === 'nachmessen') nachmessbar.push(v);
+    else if (u.art === 'uebernehmen' && (!beste || u.vorsprung > beste.u.vorsprung)) beste = { v, u, n: rs.length };
+  }
+  if (!beste) return { wahl: null, grund: null, durchgaenge: 0, nachmessbar };
+  return {
+    wahl: beste.v, durchgaenge: beste.n, nachmessbar: [],
+    grund: 'Prüfstand über ' + beste.n + ' Läufe: «' + beste.v.name + '» ' + beste.u.grund,
+  };
+}
+
+// Kurztext für den Stand: ««planer-json» nach 2 von 5 Durchgängen». Damit sieht man in der Anzeige, dass ein Entwurf
+// nicht verworfen, sondern noch in der Messung ist.
+export function weiterText(nachmessbar: Variante[], messungen: Map<string, Ergebnis[]>): string {
+  if (!nachmessbar.length) return '';
+  const n = Math.max(...nachmessbar.map((v) => (messungen.get(v.slug) || []).length));
+  return 'Wird weiter gemessen: «' + nachmessbar[0].name + '» nach ' + n + ' von ' + HOECHSTENS + ' Durchgängen';
+}

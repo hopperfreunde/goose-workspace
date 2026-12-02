@@ -16,6 +16,7 @@ import * as bau from './bau.ts';
 import * as ablage from './ablage.ts';
 import * as offen from './offen.ts';
 import * as rueckprobe from './rueckprobe.ts';
+import * as reihe from './reihe.ts';
 import * as front from './front.ts';
 import { daten } from './pfade.ts';
 import { spiele, mittel, bestanden, keinRueckfall, type Ergebnis, type Variante } from './lauf.ts';
@@ -258,12 +259,14 @@ async function durchlauf(h: Haupt, key: string, automatisch: boolean) {
     const notiz = eigen.abgelehnt.length ? 'Ablage: ' + eigen.abgelehnt.join(' · ') : '';
     const laufId = new Date().toISOString().replace(/[:.]/g, '-');
     const ergebnisse: Ergebnis[] = [];
-    // Alle Messungen je Fassung, damit eine Nachmessung das Ergebnis mitteln kann statt es zu überschreiben.
-    const messungen = new Map<string, Ergebnis[]>();
+    // Alle Messungen je Fassung, damit eine Nachmessung das Ergebnis mitteln kann statt es zu überschreiben. Dazu
+    // kommen die Durchgänge aus früheren Leerläufen: derselbe Entwurf tritt wieder an, also zählt seine Reihe weiter.
+    // Nur so kommt ein Kandidat bei einer schwankenden Aufgabe über einen Glückstreffer hinaus.
+    const messungen = reihe.ausMerker(varianten, gemerkt && gemerkt.basis === offen.basis(text) ? gemerkt.messungen : undefined);
     // Der Lauf ist Gast: sobald wieder ein Vorhaben oder Chat arbeitet, macht er beim nächsten Schritt Platz. Seine
     // Entwürfe gehen dabei nicht verloren: sie werden gemerkt und beim nächsten Leerlauf von vorne gemessen.
     const abbruch = () => {
-      offen.merke(key, kand.map((k) => ({ name: k.entwurf.name, grund: k.entwurf.grund, dateien: k.dateien })), (gemerkt?.male || 0) + 1);
+      offen.merke(key, kand.map((k) => ({ name: k.entwurf.name, grund: k.entwurf.grund, dateien: k.dateien })), (gemerkt?.male || 0) + 1, text, reihe.reihen(messungen, varianten));
       const ende = automatisch ? 'Abgebrochen, weil wieder Arbeit da ist' : 'Abgebrochen, weil ein Vorhabenlauf dazwischenkam';
       const dazu = kand.length ? ' · Entwürfe für den nächsten Leerlauf gemerkt' : '';
       const s = { ...stand(), laeuft: false, schritt: '', ergebnisse, gewaehlt: ende + dazu, key,
@@ -352,6 +355,14 @@ async function durchlauf(h: Haupt, key: string, automatisch: boolean) {
       const v = varianten.find((x) => x.slug === befund!.slug);
       if (v) { wahl = v; grund = 'Prüfstand: «' + v.name + '» besteht häufiger: ' + befund.grund; }
     }
+    // Noch nicht entschieden heisst nicht verloren. Ein Entwurf, der über mehrere Leerläufe gemessen wird, wird über
+    // diese ganze Reihe beurteilt: dasselbe Rezept, dieselbe Aufgabe, mehr Durchgänge – derselbe Maßstab wie im
+    // Einzellauf (server/pruefstand/streuung.ts), nur mit einer Messreihe, die ein einzelner Lauf nicht hergibt. Ohne
+    // das begann in jedem Lauf ein neuer Text bei null Messungen, und ein Unterschied war nie zu belegen.
+    const reiheBefund = wahl
+      ? { wahl: null as Variante | null, grund: null as string | null, durchgaenge: 0, nachmessbar: [] as Variante[] }
+      : reihe.beurteile(messungen, varianten);
+    if (!wahl && reiheBefund.wahl) { wahl = reiheBefund.wahl; grund = reiheBefund.grund; }
     if (!wahl && ist) {
       // Ein Gleichstand ist ein Schritt zur Seite, kein Sieg. Er wird zugelassen, wenn die Fassung keine bisher
       // bestandene Aufgabe verliert und dabei kürzer oder sparsamer ist: ohne solche Zwischenschritte kommt die Suche
@@ -437,9 +448,17 @@ async function durchlauf(h: Haupt, key: string, automatisch: boolean) {
       const frisch = u.fassungen.find((f) => f.von != null);
       if (frisch) rueckprobe.merke({ at: new Date().toISOString(), key: frisch.key, name: v.name, von: frisch.von, nach: frisch.nach });
     }
-    // Der Satz ist durchgemessen und entschieden, gleich wie das Urteil ausfällt. Ab jetzt darf der Hüter wieder
-    // selbst überlegen, statt dass derselbe Entwurf noch einmal an die Reihe kommt.
-    offen.vergiss();
+    // Entscheiden heisst: übernommen oder endgültig verworfen. Ein Entwurf, der noch nicht zu beurteilen war, bleibt
+    // dagegen samt seiner Messreihe liegen und wird im nächsten Leerlauf weiter gemessen – ein einzelner Lauf ist bei
+    // einer schwankenden Aufgabe kein Urteil. Erst danach darf der Hüter wieder selbst überlegen.
+    if (wahl || !reiheBefund.nachmessbar.length) offen.vergiss();
+    else {
+      const bleibt = kand.filter((k) => reiheBefund.nachmessbar.some((v) => v.name === k.entwurf.name));
+      if (bleibt.length) {
+        offen.fortsetzen(key, bleibt.map((k) => ({ name: k.entwurf.name, grund: k.entwurf.grund, dateien: k.dateien })), reihe.reihen(messungen, varianten), text);
+        gewaehlt = reihe.weiterText(reiheBefund.nachmessbar, messungen);
+      } else offen.vergiss();
+    }
     const s = { ...stand(), laeuft: false, schritt: '', letzterLauf: new Date().toISOString(), ergebnisse, gewaehlt, key, belege: belege(12), hinweis: notiz };
     schreib(standDatei(), s);
     anhaengen(laeufeDatei(), { at: new Date().toISOString(), key, quelle: meta.basis, automatisch, ergebnisse, gewaehlt });
