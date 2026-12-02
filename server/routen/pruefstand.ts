@@ -13,11 +13,12 @@ export async function routenPruefstand(haupt: Haupt, req: http.IncomingMessage, 
 
   if (!was && m === 'GET') {
     const s = pruefstand.stand();
+    const ziel = pruefstand.zielRezept(haupt);
     return haupt.json(res, 200, {
       stand: s,
       belege: pruefstand.belege(12),
       leerlauf: pruefstand.leerlauf(haupt),
-      ziel: pruefstand.zielRezept(haupt),
+      ziel,
       dateien: werkstatt.dateien().map((d) => ({ key: d.key, name: d.name })),
       varianten: pruefstand.varianten(),
       // Was der Hüter selbst entworfen hat, mit Ursache und beteiligten Dateien. Auch die Verlierer bleiben sichtbar.
@@ -29,6 +30,8 @@ export async function routenPruefstand(haupt: Haupt, req: http.IncomingMessage, 
       // Eine gewonnene Fassung steht unter Bewährung, bis echte Läufe sie bestätigen.
       bewaehrung: pruefstand.bewaehrung(),
       ablage: pruefstand.ablagePfad(),
+      // Das Archiv der Gleichstände: Fassungen mit gleicher Trefferlage, die günstiger sind. Vorlagen für den Hüter.
+      front: pruefstand.frontStand(s.key || ziel),
     });
   }
 

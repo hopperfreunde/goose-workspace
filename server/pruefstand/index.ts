@@ -16,6 +16,7 @@ import * as bau from './bau.ts';
 import * as ablage from './ablage.ts';
 import * as offen from './offen.ts';
 import * as rueckprobe from './rueckprobe.ts';
+import * as front from './front.ts';
 import { daten } from './pfade.ts';
 import { spiele, mittel, bestanden, type Ergebnis, type Variante } from './lauf.ts';
 import * as streuung from './streuung.ts';
@@ -124,6 +125,10 @@ export function entwurfWeg(slug: string): { ok: boolean; text: string } { return
 // echter Arbeit hält. Die Anzeige nennt beides nebeneinander, damit ein Prüfstandssieg nicht mit Fortschritt
 // verwechselt wird.
 export function bewaehrung() { return hueter.bewaehrung(); }
+
+// Was im Archiv der Gleichstände liegt (Pareto-Front): Fassungen mit mindestens so vielen Treffern, die aber
+// günstiger sind als eine andere. Sie sind die Vorlagen für den nächsten Entwurf und stehen in der Anzeige.
+export function frontStand(key?: string) { return front.stand(key || stand().key || ''); }
 
 // Die zuletzt vom Hüter entworfenen Varianten (mit ihrem vollen Text), damit der Lauf sie spielen kann und die
 // Anzeige zeigt, was er sich ausgedacht hat – auch die Verlierer.
@@ -324,6 +329,22 @@ async function durchlauf(h: Haupt, key: string, automatisch: boolean) {
           if (v) { wahl = v; grund = 'Prüfstand: «' + v.name + '» besteht genauso oft und ' + sparend.s.grund; }
         }
       }
+    }
+    // Das Archiv der Gleichstände: jede gemessene Fassung, die so oft besteht wie die jetzige, wird angeboten. Was
+    // danach in keiner Richtung schlechter ist als eine andere, bleibt als Vorlage liegen (server/pruefstand/front.ts)
+    // – sonst ginge der sparsamste Zwischenschritt verloren, nur weil er nicht der Sieger war. Die übernommene Fassung
+    // kommt nicht hinein: sie ist ab jetzt der Maßstab, und ihr Nachfolger muss sich an ihr messen.
+    const istJetzt = ergebnisse.find((r) => r.slug === 'ist');
+    const schwelle = istJetzt ? Math.round(Number(istJetzt.treffer ?? bestanden(istJetzt))) : 0;
+    for (const v of varianten) {
+      if (v.slug === 'ist' || v.slug === 'rueck' || v.slug === wahl?.slug) continue;
+      const r = ergebnisse.find((x) => x.slug === v.slug);
+      if (!r || r.abgebrochen) continue;
+      front.merke({
+        key, name: v.name, herkunft: v.herkunft,
+        masse: { treffer: Math.round(Number(r.treffer ?? bestanden(r))), tokens: Number(r.tokens) || 0, dauer: Number(r.dauer) || 0 },
+        dateien: v.dateien,
+      }, { mindestens: schwelle });
     }
     let gewaehlt = 'Jetzige Fassung bleibt';
     // Zuerst die Rückprobe: schlägt der Vorgänger die übernommene Fassung, wird die Übernahme zurückgenommen. Damit

@@ -13,7 +13,9 @@ type Entwurf = { at: string; name: string; grund: string; dateien: string[]; art
 type Aufgabe = { id: string; name: string; kurz: string; herkunft?: string; klasse?: string; quelle?: string; beweis?: boolean };
 // Eine im Prüfstand gewonnene Fassung gilt erst als Fortschritt, wenn echte Läufe sie bestätigen.
 type Offen = { key: string; von?: number; nach: number; rolle?: string; at?: string; quoteVorher?: number; versucheVorher?: number };
-type Daten = { stand: Stand; belege: Beleg[]; leerlauf: { ruhe: boolean; stilleSek: number }; ziel: string; dateien: { key: string; name: string }[]; varianten: Ablage[]; entwuerfe?: Entwurf[]; ablehnungen?: { name: string; grund: string }[]; aufgaben?: Aufgabe[]; bewaehrung?: { jetzt: Offen | null; wartend: Offen[] }; ablage: string };
+// Ein Eintrag im Archiv der Gleichstände: besteht so oft wie die jetzige Fassung, ist aber günstiger.
+type FrontEintrag = { name: string; herkunft: string; at: string; masse: { treffer: number; tokens: number; dauer: number } };
+type Daten = { stand: Stand; belege: Beleg[]; leerlauf: { ruhe: boolean; stilleSek: number }; ziel: string; dateien: { key: string; name: string }[]; varianten: Ablage[]; entwuerfe?: Entwurf[]; ablehnungen?: { name: string; grund: string }[]; aufgaben?: Aufgabe[]; bewaehrung?: { jetzt: Offen | null; wartend: Offen[] }; ablage: string; front?: { key: string; eintraege: FrontEintrag[]; pfad: string } };
 
 const sub = 'font-size:11.5px;color:var(--mu);line-height:1.45;';
 const btn = 'padding:5px 9px;border:1px solid var(--bd);border-radius:7px;background:transparent;color:var(--tx);cursor:pointer;font-size:11.5px;white-space:nowrap;';
@@ -88,6 +90,17 @@ export function Pruefstand({ notify }: { notify: (t: string) => void }) {
         {bw.jetzt.rolle ? ' (Rolle ' + bw.jetzt.rolle + ')' : ''} — der Prüfstand hat sie gewonnen, entschieden wird an echten Läufen. Fällt die Erfolgsquote der Rolle um mehr als 15 Punkte, springt der Hüter von selbst zurück
         {bw.jetzt.quoteVorher != null ? '; vorher ' + Math.round(Number(bw.jetzt.quoteVorher) * 100) + ' Prozent' : ''}.
         {(bw.wartend || []).length > 0 ? ' Dazu warten ' + (bw.wartend || []).length + ' weitere Fassungen.' : ''}
+      </div>}
+      {(d.front?.eintraege || []).length > 0 && <div style={css('display:flex;flex-direction:column;gap:2px')}>
+        <span style={css(sub + 'color:var(--tx)')}>Archiv der Gleichstände: {d.front!.eintraege.length} Fassung(en) mit gleicher Trefferlage, aber günstiger</span>
+        {d.front!.eintraege.slice(0, 4).map((e, i) => (
+          <div key={i} style={css('display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:baseline;font-size:11.5px;color:var(--mu)')}>
+            <span style={css('white-space:nowrap;font-variant-numeric:tabular-nums')} title="Treffer zuerst, dann der Aufwand: eine Fassung ohne Rückfall in der Trefferzahl, die weniger Zeit oder Tokens braucht.">{e.masse.treffer} Aufgaben · {dauer(e.masse.dauer)}{e.masse.tokens > 0 ? ' · ' + Math.round(e.masse.tokens / 1000) + 'k Tokens' : ''}</span>
+            <span style={css('min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap')} title={e.name}>{e.name}</span>
+            <span style={css('white-space:nowrap')}>{e.herkunft === 'hueter' ? 'Hüter' : e.herkunft === 'ablage' ? 'Ablage' : e.herkunft}</span>
+          </div>
+        ))}
+        <span style={css(sub)}>Diese Fassungen haben nicht gewonnen, sind aber auch nicht schlechter. Der Hüter nimmt ihre geänderten Stellen als Vorlage für den nächsten Entwurf, statt wieder bei null anzufangen.</span>
       </div>}
       {s.hinweis && <div style={css(sub + 'color:var(--warn)')}>{s.hinweis}</div>}
       <label style={css('display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--mu)')}>

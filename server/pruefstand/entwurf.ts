@@ -14,6 +14,7 @@ import * as diagnose from './diagnose.ts';
 import * as versuche from './versuche.ts';
 import * as baustein from './baustein.ts';
 import * as korb from './korb.ts';
+import * as front from './front.ts';
 import * as aufgabe from './aufgabe.ts';
 import * as hueter from '../hueter.ts';
 import type { Ergebnis } from './lauf.ts';
@@ -42,6 +43,9 @@ export async function kandidaten(h: Haupt, o: { key: string; text: string; bishe
   // Die letzten Ergebnisse werden gedeutet: Stufe, Fehlerklasse, Ursache und der Ort, an dem ein Rezept ansetzen kann.
   // Das ist der Unterschied zwischen «der Beleg klingt nach Antwortform» und «die Abnahme scheitert an der Rundung».
   const deutung = diagnose.hinweisFuerHueter(o.ergebnisse || []);
+  // Das Archiv der Gleichstände: Fassungen, die genauso oft bestehen und dabei günstiger sind. Der Hüter soll nicht
+  // jedes Mal bei null anfangen, sondern sehen, an welcher Stelle eine frühere Variante schon gespart hat.
+  const saat = front.saat(key, (k) => { const t = werkstatt.lies(k); return t == null ? undefined : (werkstatt.anweisung(t) || ''); });
   const cx = await h.plannerContext();
   const rollen = cx.roles.map((r) => r.name);
   const rolle = ['rolle-hueter', 'rolle-pruefer', 'rolle-planer'].find((n) => rollen.includes(n)) || rollen[0];
@@ -71,6 +75,9 @@ export async function kandidaten(h: Haupt, o: { key: string; text: string; bishe
     + 'Anweisungstext erhalten bleiben, sonst startet goose das Rezept überhaupt nicht. '
     + 'Jeder Fehlschlag ist eingeteilt: welche Stufe ihn verursacht hat und zu welcher Fehlerklasse er gehört. Ziele auf '
     + 'die Fehlerklasse und nicht auf den einzelnen Testfall; eine Änderung, die nur den Beispielwert trifft, ist wertlos. '
+    + 'Im Nutzertext steht auch, was im Archiv liegt: Fassungen, die genauso oft bestehen und teils weniger Zeit oder '
+    + 'Tokens brauchen. Du darfst eine geänderte Stelle von dort übernehmen (als Bausteinwechsel zitiert) oder sie '
+    + 'weiter verbessern; ein Rückschritt in der Zahl der bestandenen Aufgaben ist aber kein Fortschritt. '
     + 'Was in dieser Richtung schon gemessen wurde und gescheitert ist, steht im Nutzertext: formuliere nicht denselben '
     + 'Gedanken neu, sondern probiere eine andere Stelle oder eine andere Ursache. '
     + 'Für eine gezielte Korrektur genügt ein Bausteinwechsel: Statt die ganze Anweisung neu zu schreiben, zitierst du '
@@ -94,6 +101,8 @@ export async function kandidaten(h: Haupt, o: { key: string; text: string; bishe
     + 'Deutung der letzten Fehlschläge (Stufe · Klasse — Ursache · Hebel):\n' + (deutung || 'noch keine Messung, die sich deuten lässt')
     + '\n\nRohe Belege der letzten Läufe:\n' + (bisher.length ? bisher.map((b) => '- [' + b.variante + '] ' + (b.beleg || b.fehler || 'ohne Angabe')).join('\n') : 'noch keine')
     + '\n\nIn dieser Richtung wurde schon gemessen (neueste zuerst):\n' + (versuche.hinweis(key) || 'noch nichts')
+    + '\n\nIm Archiv (besteht genauso oft wie die jetzige Fassung, teils günstiger – Vorlagen zum Weiterbauen):\n'
+    + (front.alsText(saat) || 'noch nichts')
     + '\n\nBilanz je Fehlerklasse (Versuche / davon bestanden):\n'
     + (versuche.bilanz().map((b) => '- ' + b.klasse + ': ' + b.versuche + ' / ' + b.erfolge).join('\n') || 'noch keine')
     // Was echte Läufe an Fehlern melden, aber noch keine Stufe auf der Leiter hat: der Hüter soll es kennen, damit er

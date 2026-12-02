@@ -346,6 +346,15 @@ try {
   assert.match(hueterQuelle, /ablehnungen\(\)/, 'die Ablehnungsgründe sind abrufbar');
   assert.match(standQuelle, /pruefstand\.ablehnungen|ablehnungen: entwurf\.ablehnungen\(\)/, 'der Stand nimmt die Ablehnungen mit');
 
+  // K21: Gute Gleichstände werden nicht weggeworfen. Jede gemessene Fassung mit gleicher Trefferlage wird dem Archiv
+  // angeboten (Pareto-Front), und der Hüter liest es als Vorlage für den nächsten Entwurf. Ohne diesen Weg ginge der
+  // sparsamste Zwischenschritt verloren, nur weil er nicht der Sieger war.
+  assert.match(standQuelle, /front\.merke\(/, 'gemessene Fassungen kommen ins Archiv');
+  assert.match(standQuelle, /const schwelle = istJetzt/, 'die Schwelle ist die Trefferlage der jetzigen Fassung');
+  assert.match(standQuelle, /frontStand/, 'das Archiv ist abrufbar');
+  assert.match(hueterQuelle, /front\.saat\(/, 'der Hüter bekommt die Vorlagen');
+  assert.match(hueterQuelle, /front\.alsText\(/, 'die Vorlagen stehen in seiner Anfrage');
+
   console.log('Prüfstand: alle Fälle bestanden');
 } finally {
   fs.rmSync(ordner, { recursive: true, force: true });
