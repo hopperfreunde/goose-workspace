@@ -102,6 +102,7 @@ export const SCHWER: Aufgabe = {
   id: 'schwer',
   name: 'Schwer: Warenkorb mit Staffelrabatt',
   kurz: 'Zwei Pakete, Fehlerfälle, Rundung erst am Ende',
+  klasse: 'rundung',
   herkunft: 'Warenkorb- und Rechnungslogik, wie sie in jedem Shop vorkommt: Staffelpreise, Gutscheine, Rundung. Der klassische Fehler ist das Runden an jeder Stelle statt erst am Ende.',
   text: TEXT,
   dateien: { 'src/preis.mjs': HUELLE_PREIS, 'src/warenkorb.mjs': HUELLE_WARENKORB },

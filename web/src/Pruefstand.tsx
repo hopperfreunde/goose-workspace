@@ -10,7 +10,7 @@ type Ablage = { slug: string; name: string; beschreibung?: string; dateien: stri
 type Beleg = { at: string; variante: string; ok: boolean; beleg?: string; fehler?: string };
 type Stand = { an: boolean; laeuft: boolean; seit?: string; schritt?: string; letzterLauf?: string; key?: string; ergebnisse: Ergebnis[]; gewaehlt?: string; hinweis?: string; belege: Beleg[] };
 type Entwurf = { at: string; name: string; grund: string; dateien: string[] };
-type Aufgabe = { id: string; name: string; kurz: string; herkunft?: string };
+type Aufgabe = { id: string; name: string; kurz: string; herkunft?: string; klasse?: string; quelle?: string; beweis?: boolean };
 // Eine im Prüfstand gewonnene Fassung gilt erst als Fortschritt, wenn echte Läufe sie bestätigen.
 type Offen = { key: string; von?: number; nach: number; rolle?: string; at?: string; quoteVorher?: number; versucheVorher?: number };
 type Daten = { stand: Stand; belege: Beleg[]; leerlauf: { ruhe: boolean; stilleSek: number }; ziel: string; dateien: { key: string; name: string }[]; varianten: Ablage[]; entwuerfe?: Entwurf[]; aufgaben?: Aufgabe[]; bewaehrung?: { jetzt: Offen | null; wartend: Offen[] }; ablage: string };
@@ -79,7 +79,8 @@ export function Pruefstand({ notify }: { notify: (t: string) => void }) {
       </div>}
       {(d.aufgaben || []).filter((a) => a.herkunft).map((a) => (
         <div key={a.id} style={css(sub + 'padding-left:8px;border-left:2px solid var(--bd)')}>
-          <b>{a.name.split(':')[0]}</b>: {a.herkunft}
+          <b>{a.name.split(':')[0]}</b>{a.klasse ? ' [' + a.klasse + ']' : ''}: {a.herkunft}
+          {a.beweis === false ? <span style={css('color:var(--warn)')}> · unbewiesen (Hüllen und Lösung nicht gegengeprüft)</span> : ''}
         </div>
       ))}
       {bw.jetzt && <div style={css(sub + 'color:var(--tx)')}>

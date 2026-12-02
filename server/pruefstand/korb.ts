@@ -6,9 +6,13 @@
 //    Leiter, ohne dass ein unfertiger Entwurf die ganze Messung verdirbt.
 // 2. Aufgaben als Daten. Was als JSON im Ordner liegt, gilt ohne Codeänderung – dieselben Bedingungen wie für die
 //    eingebauten Stufen: eine Herkunft aus echter Arbeit, eine unveränderliche Prüfdatei, ein Name.
+// 3. Der Hüter baut selbst (server/pruefstand/bau.ts). Eine gebaute Stufe trägt eine Musterlösung und einen Stempel
+//    über Hüllen, Prüfdatei und Lösung: der Stempel beweist, dass die Gegenprobe bestanden wurde (Hüllen scheitern,
+//    Lösung besteht). Wird die Datei danach geändert, passt er nicht mehr und die Stufe gilt als unbewiesen.
 // Reine Dateiarbeit; ein kaputter Eintrag fällt weg und hält nie einen Lauf an.
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { daten } from './pfade.ts';
 import type { Aufgabe } from './aufgabe.ts';
 
@@ -16,7 +20,7 @@ const ORDNER = () => path.join(daten(), 'aufgaben');
 const VORSCHLAEGE = () => path.join(daten(), 'vorschlaege.jsonl');
 
 export type Vorschlag = { at: string; projekt?: string; paket?: string; kategorie?: string; begruendung?: string; vorschlagstext?: string; klasse?: string };
-export type Entwurf = { slug: string; name: string; herkunft: string; grund?: string; datei: string };
+export type Entwurf = { slug: string; name: string; herkunft: string; klasse?: string; grund?: string; datei: string };
 export type Korb = { aufgaben: Aufgabe[]; entwuerfe: Entwurf[]; abgelehnt: { datei: string; grund: string }[] };
 
 const sauberSlug = (s: string) => /^[a-z0-9][a-z0-9_-]{0,40}$/.test(s);
@@ -27,16 +31,28 @@ function text(v: unknown, min = 1, max = 20000): string {
   return t.length >= min && t.length <= max ? t : '';
 }
 
+// Der Prüfstempel einer Aufgabendatei. Er deckt genau das ab, was die Messung ausmacht: Hüllen, Paketprüfungen,
+// Prüfdatei und Lösung. Wird eine dieser Stellen nachträglich geändert, passt der Stempel nicht mehr und die Stufe gilt
+// als unbewiesen – ein Beweis, den man nach dem Beweis ändern kann, ist keiner.
+export function stempel(a: { dateien: Record<string, string>; pruefdateien?: Record<string, string>; pruefen: string; loesung?: Record<string, string> }): string {
+  const kanonisch = (o?: Record<string, string>) => Object.keys(o || {}).sort().map((k) => k + '\u0000' + (o as any)[k]).join('\u0001');
+  const roh = kanonisch(a.dateien) + '\u0002' + kanonisch(a.pruefdateien) + '\u0002' + String(a.pruefen) + '\u0002' + kanonisch(a.loesung);
+  return crypto.createHash('sha1').update(roh, 'utf8').digest('hex');
+}
+
 // Eine Aufgabe aus JSON. Geprüft wird, was für eine faire Messung nötig ist: ein stabiler Name, eine Herkunft aus
 // echter Arbeit, Hüllen, eine Prüfdatei, die ein Ergebnis meldet. Was fehlt, wird abgelehnt und genannt.
-function ausJson(roh: any): { aufgabe?: Aufgabe; entwurf?: Omit<Entwurf, 'datei'>; grund?: string } {
+// Der Stempel sagt, ob die Stufe den Beweis aus machbar.ts bestanden hat; ohne ihn läuft sie mit, gilt aber als
+// unbewiesen und wird so angezeigt.
+export function ausJson(roh: any): { aufgabe?: Aufgabe; entwurf?: Omit<Entwurf, 'datei'>; grund?: string } {
   if (!roh || typeof roh !== 'object') return { grund: 'kein Objekt' };
   const id = String(roh.id || roh.slug || '').trim();
   if (!sauberSlug(id)) return { grund: 'ungültige Kennung' };
   const name = text(roh.name, 3, 120); if (!name) return { grund: 'Name fehlt' };
   const kurz = text(roh.kurz, 3, 200); if (!kurz) return { grund: 'Kurzbeschreibung fehlt' };
   const herkunft = text(roh.herkunft, 40); if (!herkunft) return { grund: 'Herkunft fehlt oder ist zu knapp (mindestens 40 Zeichen)' };
-  if (roh.entwurf === true) return { entwurf: { slug: id, name, herkunft, grund: text(roh.grund, 1, 300) || undefined } };
+  const klasseRoh = text(roh.klasse, 2, 60) || undefined;
+  if (roh.entwurf === true) return { entwurf: { slug: id, name, herkunft, ...(klasseRoh ? { klasse: klasseRoh } : {}), grund: text(roh.grund, 1, 300) || undefined } };
   const aufgabentext = text(roh.text, 60); if (!aufgabentext) return { grund: 'Aufgabentext fehlt' };
   const dateien: Record<string, string> = {};
   for (const [k, v] of Object.entries(roh.dateien || {})) {
@@ -46,10 +62,20 @@ function ausJson(roh: any): { aufgabe?: Aufgabe; entwurf?: Omit<Entwurf, 'datei'
   }
   if (!Object.keys(dateien).length) return { grund: 'keine Hüllen' };
   const pruefdateien: Record<string, string> = {};
-  for (const [k, v] of Object.entries(roh.pruefdateien || {})) pruefdateien[String(k)] = String(v ?? '');
+  for (const [k, v] of Object.entries(roh.pruefdateien || {})) {
+    const rel = String(k);
+    if (!rel || rel.startsWith('/') || rel.includes('..') || rel.includes('\\') || !/^[A-Za-z0-9_.\-\/]+$/.test(rel)) return { grund: 'unzulässiger Dateipfad: ' + rel };
+    pruefdateien[rel] = String(v ?? '');
+  }
   const pruefen = text(roh.pruefen);
   if (!pruefen || !/PRUEFUNG BESTANDEN/.test(pruefen)) return { grund: 'die Prüfdatei meldet kein Ergebnis' };
-  return { aufgabe: { id, name, kurz, herkunft, text: aufgabentext, dateien, ...(Object.keys(pruefdateien).length ? { pruefdateien } : {}), pruefen } };
+  // Die Lösung ist nur der Beweis der Lösbarkeit; sie kommt nicht in den Sandkasten. Ihr Vorhandensein entscheidet
+  // mit, ob die Stufe als bewiesen gilt.
+  const loesung: Record<string, string> = {};
+  for (const [k, v] of Object.entries(roh.loesung || {})) loesung[String(k)] = String(v ?? '');
+  const beweis = !!roh?.nachweis && String(roh.nachweis.stempel || '') === stempel({ dateien, pruefdateien, pruefen, loesung });
+  const klasse = klasseRoh;
+  return { aufgabe: { id, name, kurz, herkunft, ...(klasse ? { klasse } : {}), text: aufgabentext, dateien, ...(Object.keys(pruefdateien).length ? { pruefdateien } : {}), pruefen, beweis } };
 }
 
 // Alle Aufgaben aus dem Ordner. Entwürfe werden getrennt geführt: sie sind noch nicht Teil der Leiter.
@@ -104,7 +130,7 @@ export function entwurfAnlegen(slug: string, v: Vorschlag): { ok: boolean; text:
     + ' — daraus wird eine feste Aufgabe, damit dieselbe Fehlerklasse messbar wird.').slice(0, 1200);
   const entwurf = {
     id, entwurf: true, name: 'Entwurf: ' + id, kurz: 'Noch zu beschreiben',
-    herkunft,
+    herkunft, ...(v.klasse ? { klasse: v.klasse } : {}),
     grund: 'Aus dem Vorschlagskorb vom ' + String(v.at || '').slice(0, 10),
     text: '# Aufgabe: ' + id + '\n\nNoch zu beschreiben. Der Auftrag muss so genau sein, dass zwei Rezeptfassungen unter gleichen Bedingungen antreten können.\n',
     dateien: { ['src/' + id + '.mjs']: '// Hülle: noch zu füllen\nexport function beispiel() {\n  throw new Error(\'noch nicht umgesetzt\');\n}\n' },

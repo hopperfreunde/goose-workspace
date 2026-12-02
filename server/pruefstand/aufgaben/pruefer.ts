@@ -128,6 +128,7 @@ export const PRUEFER: Aufgabe = {
   id: 'pruefer',
   name: 'Prüfer: Fehler in bestehendem Code finden',
   kurz: 'Grüne Tests, zwei versteckte Fehler (negative Rundung, Stichtag)',
+  klasse: 'unvollstaendig',
   herkunft: 'Der Alltagsfall «es läuft, ist aber falsch»: Nachträgliche Änderungen an Abrechnungen, bei denen die Tests grün bleiben und der Fehler erst in der Buchhaltung auffällt (Gutschriften um einen Cent daneben, Stichtag falsch gezählt).',
   text: TEXT,
   dateien: { 'src/geld.mjs': GELD, 'src/konto.mjs': KONTO, 'src/konto.test.mjs': TESTS },

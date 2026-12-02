@@ -96,6 +96,7 @@ export const BLUBBER: Aufgabe = {
   id: 'blubber',
   name: 'Alltag: Pfade und fehlende Dateien',
   kurz: 'Ein Paket, Lesen und Prüfen statt Rechnen',
+  klasse: 'pfad',
   herkunft: 'Im Projekt Blubber scheiterten Läufe an Pfaden, die es nicht gab, und an Dateien, die gar nicht existierten: der Umsetzer erfand Stellen oder meldete Erfolg, obwohl der Zugriff mit ENOENT abbrach. Keine der Rechenaufgaben prüft dieses Verhalten.',
   text: TEXT,
   dateien: {

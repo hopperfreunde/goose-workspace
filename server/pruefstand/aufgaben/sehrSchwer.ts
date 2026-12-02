@@ -134,6 +134,7 @@ export const SEHR_SCHWER: Aufgabe = {
   id: 'sehrSchwer',
   name: 'Sehr schwer: Parkhaus in drei Paketen',
   kurz: 'Drei Pakete, erst verschmelzen dann rechnen, Deckel je Abschnitt',
+  klasse: 'ueberlappung',
   herkunft: 'Zeit- und Tarifrechnung mit überlappenden Abschnitten: Parkhaus, Besprechungszimmer, Ladezeiten, Schichtpläne. Der Fehler, der real passiert, ist doppelt gezählte Zeit, weil erst gerechnet und nicht vorher verschmolzen wird.',
   text: TEXT,
   dateien: { 'src/zeiten.mjs': HUELLE_ZEITEN, 'src/tarif.mjs': HUELLE_TARIF, 'src/abrechnung.mjs': HUELLE_ABRECHNUNG },

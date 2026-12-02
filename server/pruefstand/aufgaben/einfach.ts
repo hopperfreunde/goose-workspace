@@ -45,6 +45,7 @@ export const EINFACH: Aufgabe = {
   id: 'einfach',
   name: 'Leicht: Rabatt berechnen',
   kurz: 'Ein Paket, eine Datei, klare Rechnung',
+  klasse: 'rundung',
   herkunft: 'Rechnungen mit Prozenten und Rabatten in Bestellungen und Preislisten; dort brechen Umsetzer auch heute noch gern bei der Rundung am Ende ab.',
   text: TEXT,
   dateien: { 'src/rabatt.mjs': HUELLE },

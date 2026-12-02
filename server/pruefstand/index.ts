@@ -13,6 +13,7 @@ import * as versuche from './versuche.ts';
 import * as aufwand from './aufwand.ts';
 import * as korb from './korb.ts';
 import * as ausFall from './ausFall.ts';
+import * as bau from './bau.ts';
 import * as ablage from './ablage.ts';
 import * as offen from './offen.ts';
 import * as rueckprobe from './rueckprobe.ts';
@@ -34,6 +35,7 @@ export type Entwurf = { at: string; name: string; grund: string; dateien: string
 export type Stand = { an: boolean; laeuft: boolean; seit?: string; schritt?: string; letzterLauf?: string; key?: string; ergebnisse: Ergebnis[]; gewaehlt?: string; hinweis?: string; belege: Beleg[]; entwuerfe?: Entwurf[] };
 const leer = (): Stand => ({ an: true, laeuft: false, ergebnisse: [], belege: [] });
 let laeuftJetzt = false;
+let bautJetzt = false;
 
 function lies(f: string): any { try { return JSON.parse(fs.readFileSync(f, 'utf8').replace(/^\uFEFF/, '')); } catch { return null; } }
 function schreib(f: string, o: any) { try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(o, null, 2) + '\n', 'utf8'); } catch { /* Einstellung bleibt */ } }
@@ -178,7 +180,10 @@ async function kandidaten(h: Haupt, key: string, text: string, bisher: Beleg[]):
 // Maßstab) oder als JSON im Korb liegt (gewachsen, ohne Codeänderung).
 export function aufgabenListe() {
   const fest = new Set(aufgabe.feste().map((a) => a.id));
-  return aufgabe.aufgaben().map((a) => ({ id: a.id, name: a.name, kurz: a.kurz, herkunft: a.herkunft, quelle: fest.has(a.id) ? 'fest' : 'datei' }));
+  return aufgabe.aufgaben().map((a) => ({
+    id: a.id, name: a.name, kurz: a.kurz, herkunft: a.herkunft, klasse: a.klasse || '',
+    quelle: fest.has(a.id) ? 'fest' : 'datei', beweis: fest.has(a.id) ? true : !!a.beweis,
+  }));
 }
 
 // ---------- Aufgabenkorb: die Leiter wächst aus echter Arbeit ----------
@@ -190,8 +195,16 @@ export function korbStand() {
   return {
     aufgaben: aufgabenListe(), entwuerfe: k.entwuerfe, abgelehnt: k.abgelehnt,
     vorschlaege: korb.vorschlaege(20), ordner: korb.pfad(),
+    // Was noch keine Stufe hat und was der letzte Bauversuch ergeben hat: der Mensch soll sehen, woran die Leiter
+    // gerade wächst und warum eine Aufgabe nicht durch die Gegenprobe kam.
+    offen: bau.offene().map((o) => ({ klasse: o.klasse, anzahl: o.anzahl })),
+    versuche: bau.versuche(6),
   };
 }
+
+// Eine neue Stufe bauen – von Hand (Werkstatt) oder im Leerlauf. Der Vorgang endet immer mit einer Antwort; ein
+// Fehlschlag wird vermerkt, damit derselbe Versuch nicht im nächsten Leerlauf wiederholt wird.
+export function neueAufgabe(h: Haupt, o?: { klasse?: string }) { return bau.baue(h, o); }
 
 export function entwurfAusVorschlag(at: string): { ok: boolean; text: string; datei?: string } {
   const v = korb.vorschlaege(200).find((x) => String(x.at || '') === String(at || ''));
@@ -502,7 +515,7 @@ export function varianteEntfernen(slug: string): { ok: boolean; text: string } {
 }
 
 export function takt(h: Haupt) {
-  const pruefe = () => {
+  const pruefe = async () => {
     try {
       if (!ruhe(h)) { stillSeit = Date.now(); return; }
       if (Date.now() - stillSeit < STILLE_MINUTEN * 60000) return;
@@ -512,12 +525,21 @@ export function takt(h: Haupt) {
       if (!s.an || laeuftJetzt) return;
       const letzter = s.letzterLauf ? Date.parse(s.letzterLauf) : 0;
       if (Date.now() - letzter < ABSTAND_MINUTEN * 60000) return;
+      // Zuerst wächst die Leiter: für einen echten Fehlschlag, den noch keine Stufe misst, baut der Hüter eine Aufgabe
+      // und die Gegenprobe prüft sie. Das kostet einen Modellaufruf, deshalb nur im Leerlauf und höchstens eine Stufe
+      // je Durchgang. Erst danach wird gemessen, damit der Lauf schon auf der gewachsenen Leiter spielt.
+      if (!bautJetzt && bau.offene().length && ruhe(h)) {
+        bautJetzt = true;
+        try { const b = await bau.baue(h); console.log('Prüfstand: ' + b.text); }
+        catch (e: any) { console.log('Prüfstand: Aufgabe nicht gebaut (' + String(e?.message || e).slice(0, 120) + ')'); }
+        finally { bautJetzt = false; }
+      }
       const r = starten(h, { automatisch: true });
       if (r.ok) { stillSeit = Date.now(); console.log('Prüfstand: gemessen im Leerlauf (' + r.text + ')'); return; }
       // Ein verweigerter Start wird vermerkt, sonst versucht es der Takt alle zwei Minuten wieder.
       schreib(standDatei(), { ...stand(), letzterLauf: new Date().toISOString(), hinweis: r.text });
     } catch { /* Prüfstand ist Beiwerk */ }
   };
-  const t = setInterval(pruefe, 2 * 60 * 1000); (t as any).unref?.();
-  setTimeout(pruefe, 3 * 60 * 1000).unref?.();
+  const t = setInterval(() => { void pruefe(); }, 2 * 60 * 1000); (t as any).unref?.();
+  setTimeout(() => { void pruefe(); }, 3 * 60 * 1000).unref?.();
 }

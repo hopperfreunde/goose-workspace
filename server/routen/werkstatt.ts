@@ -89,6 +89,13 @@ export async function routenWerkstatt(haupt: Haupt, req: http.IncomingMessage, r
     if (!r.ok) throw haupt.httpError(400, r.text);
     return haupt.json(res, 200, { ...r, korb: pruefstand.korbStand() });
   }
+  // Eine fertige Stufe bauen: der Hüter schreibt Aufgabe, Hüllen, Prüfdatei und Musterlösung, die Gegenprobe prüft
+  // sie (Hüllen scheitern, Lösung besteht, zweimal gleich). Erst dann steht die Aufgabe als JSON im Korb.
+  if (was === 'korb' && parts[3] === 'bauen' && !parts[4]) {
+    const r = await pruefstand.neueAufgabe(haupt, b.klasse ? { klasse: String(b.klasse) } : undefined);
+    if (!r.ok) throw haupt.httpError(400, r.text);
+    return haupt.json(res, 200, { ...r, korb: pruefstand.korbStand() });
+  }
   if (was === 'korb' && parts[3] === 'entwurf-entfernen' && !parts[4]) {
     const r = pruefstand.entwurfWeg(String(b.slug || ''));
     if (!r.ok) throw haupt.httpError(400, r.text);

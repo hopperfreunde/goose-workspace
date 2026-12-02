@@ -17,10 +17,12 @@ export type Aufgabe = {
   name: string;            // Anzeigename
   kurz: string;            // was die Aufgabe misst, eine Zeile
   herkunft: string;        // welcher reale Fehlschlag hinter der Aufgabe steht
+  klasse?: string;         // Fehlerklasse (server/pruefstand/diagnose.ts): was diese Stufe messbar macht
   text: string;            // die Aufgabe als Markdown, so bekommt sie der Planer
   dateien: Record<string, string>; // relative Pfade der Hüllen
   pruefdateien?: Record<string, string>; // Prüfbefehle je Paket, bei jeder Abnahme frisch geschrieben
   pruefen: string;         // die unveränderliche Prüfdatei
+  beweis?: boolean;        // ob der Prüfstempel zur Datei passt: Hüllen scheitern, Lösung besteht (server/pruefstand/machbar.ts)
 };
 
 // Alle Aufgaben laufen in jedem Messlauf; «bestanden» heißt, dass eine Fassung alle besteht. Die Punkte werden
