@@ -8,6 +8,11 @@ import path from 'node:path';
 import * as werkstatt from '../werkstatt.ts';
 import * as leiter from '../leiter.ts';
 import * as aufgabe from './aufgabe.ts';
+import * as diagnose from './diagnose.ts';
+import * as versuche from './versuche.ts';
+import * as aufwand from './aufwand.ts';
+import * as korb from './korb.ts';
+import * as ausFall from './ausFall.ts';
 import * as ablage from './ablage.ts';
 import * as offen from './offen.ts';
 import * as rueckprobe from './rueckprobe.ts';
@@ -82,6 +87,9 @@ export function zielRezept(h: Haupt): string {
 // nicht durchlässt, fällt still weg, und ein Rezept ohne Ausgangsstand wird nicht angefasst.
 async function kandidaten(h: Haupt, key: string, text: string, bisher: Beleg[]): Promise<{ entwurf: Entwurf; dateien: Record<string, string> }[]> {
   const alt = werkstatt.anweisung(text); if (!alt || alt.length < 160) return [];
+  // Die letzten Ergebnisse werden gedeutet: Stufe, Fehlerklasse, Ursache und der Ort, an dem ein Rezept ansetzen kann.
+  // Das ist der Unterschied zwischen «der Beleg klingt nach Antwortform» und «die Abnahme scheitert an der Rundung».
+  const deutung = diagnose.hinweisFuerHueter(stand().ergebnisse || []);
   const cx = await h.plannerContext();
   const rollen = cx.roles.map((r) => r.name);
   const rolle = ['rolle-hueter', 'rolle-pruefer', 'rolle-planer'].find((n) => rollen.includes(n)) || rollen[0];
@@ -109,6 +117,10 @@ async function kandidaten(h: Haupt, key: string, text: string, bisher: Beleg[]):
     + 'Wortlaut der Ausgabe; «antwortet nur mit JSON» ist keine Ursache, wenn das Rezept den Antwortblock schon hat. '
     + 'Platzhalter wie {{ auftrag }}, {{ repo }} oder {{ revision_hinweis }} gehören zum Rezept: sie müssen im neuen '
     + 'Anweisungstext erhalten bleiben, sonst startet goose das Rezept überhaupt nicht. '
+    + 'Jeder Fehlschlag ist eingeteilt: welche Stufe ihn verursacht hat und zu welcher Fehlerklasse er gehört. Ziele auf '
+    + 'die Fehlerklasse und nicht auf den einzelnen Testfall; eine Änderung, die nur den Beispielwert trifft, ist wertlos. '
+    + 'Was in dieser Richtung schon gemessen wurde und gescheitert ist, steht im Nutzertext: formuliere nicht denselben '
+    + 'Gedanken neu, sondern probiere eine andere Stelle oder eine andere Ursache. '
     + 'Antworte ausschließlich mit JSON: {"varianten":[{"name":"kurz","hypothese":"Ursache in einem Satz",'
     + '"dateien":[{"key":"subrecipes/umsetzer","anweisung":"vollständiger neuer Anweisungstext"}]}]}. '
     + 'Ohne überzeugende Ursache antworte mit {"varianten":[]}.';
@@ -120,7 +132,15 @@ async function kandidaten(h: Haupt, key: string, text: string, bisher: Beleg[]):
   const user = 'Aufgaben des Prüfstands:\n' + aufgabentexte
     + '\n\nSo läuft der Lauf: Der Planer zerlegt die Aufgabe, der Umsetzer setzt Pakete um, der Prüfer urteilt, danach wird zusammengeführt. '
     + 'Geprüft wird am Ende mit node pruefen.mjs; nur dieses Ergebnis zählt.\n\n'
-    + 'Fehlschläge der letzten Läufe:\n' + (bisher.length ? bisher.map((b) => '- [' + b.variante + '] ' + (b.beleg || b.fehler || 'ohne Angabe')).join('\n') : 'noch keine')
+    + 'Deutung der letzten Fehlschläge (Stufe · Klasse — Ursache · Hebel):\n' + (deutung || 'noch keine Messung, die sich deuten lässt')
+    + '\n\nRohe Belege der letzten Läufe:\n' + (bisher.length ? bisher.map((b) => '- [' + b.variante + '] ' + (b.beleg || b.fehler || 'ohne Angabe')).join('\n') : 'noch keine')
+    + '\n\nIn dieser Richtung wurde schon gemessen (neueste zuerst):\n' + (versuche.hinweis(key) || 'noch nichts')
+    + '\n\nBilanz je Fehlerklasse (Versuche / davon bestanden):\n'
+    + (versuche.bilanz().map((b) => '- ' + b.klasse + ': ' + b.versuche + ' / ' + b.erfolge).join('\n') || 'noch keine')
+    // Was echte Läufe an Fehlern melden, aber noch keine Stufe auf der Leiter hat: der Hüter soll es kennen, damit er
+    // nicht nur auf das zielt, was gerade gemessen wird, sondern auch auf das, was in der Arbeit wirklich passiert.
+    + '\n\nAus echter Arbeit vorgemerkt (noch keine Stufe auf der Leiter):\n'
+    + (korb.vorschlaege(8).filter((v) => v.klasse).map((v) => '- ' + v.klasse + (v.projekt ? ' · ' + v.projekt : '') + ': ' + (v.begruendung || '')).join('\n') || 'noch nichts')
     + '\n\nJetzige Rezepte (Schlüssel · Rolle):\n' + bausteine.map((x) => '- ' + x.key + ' · ' + (x.rolle || 'ohne Rolle')).join('\n')
     + '\n\nAnweisungen:\n' + bausteine.map((x) => '### ' + x.key + '\n' + x.anweisung.slice(0, 1800)).join('\n\n');
   let roh = '';
@@ -145,6 +165,8 @@ async function kandidaten(h: Haupt, key: string, text: string, bisher: Beleg[]):
       dateien[k] = neu;
     }
     if (!Object.keys(dateien).length) continue;
+    // Ein wortgleicher Fehlversuch wird nicht noch einmal gemessen: ein Lauf kostet Stunden, ein Textvergleich nichts.
+    if (versuche.schonVersucht(dateien)) continue;
     if (!out.some((x) => JSON.stringify(x.dateien) === JSON.stringify(dateien))) {
       out.push({ entwurf: { at: new Date().toISOString(), name, grund, dateien: Object.keys(dateien) }, dateien });
     }
@@ -152,8 +174,32 @@ async function kandidaten(h: Haupt, key: string, text: string, bisher: Beleg[]):
   return out;
 }
 
-// Welche Aufgaben in jedem Lauf gespielt werden, für die Anzeige.
-export function aufgabenListe() { return aufgabe.aufgaben().map((a) => ({ id: a.id, name: a.name, kurz: a.kurz, herkunft: a.herkunft })); }
+// Welche Aufgaben in jedem Lauf gespielt werden, für die Anzeige. «quelle» sagt, ob die Stufe im Code steht (fester
+// Maßstab) oder als JSON im Korb liegt (gewachsen, ohne Codeänderung).
+export function aufgabenListe() {
+  const fest = new Set(aufgabe.feste().map((a) => a.id));
+  return aufgabe.aufgaben().map((a) => ({ id: a.id, name: a.name, kurz: a.kurz, herkunft: a.herkunft, quelle: fest.has(a.id) ? 'fest' : 'datei' }));
+}
+
+// ---------- Aufgabenkorb: die Leiter wächst aus echter Arbeit ----------
+// Vorschläge sammeln sich von selbst, sobald ein Vorhaben an einer Eskalation scheitert (server/pruefstand/ausFall.ts).
+// Aus einem Vorschlag entsteht auf Knopfdruck ein Entwurf; gespielt wird er erst, wenn ein Mensch Aufgabe, Hüllen und
+// Prüfdatei geschrieben und «entwurf» entfernt hat. Ein kaputter Eintrag hält nie einen Lauf an, er wird genannt.
+export function korbStand() {
+  const k = korb.laden();
+  return {
+    aufgaben: aufgabenListe(), entwuerfe: k.entwuerfe, abgelehnt: k.abgelehnt,
+    vorschlaege: korb.vorschlaege(20), ordner: korb.pfad(),
+  };
+}
+
+export function entwurfAusVorschlag(at: string): { ok: boolean; text: string; datei?: string } {
+  const v = korb.vorschlaege(200).find((x) => String(x.at || '') === String(at || ''));
+  if (!v) return { ok: false, text: 'Diesen Vorschlag gibt es nicht mehr.' };
+  return korb.entwurfAnlegen(ausFall.slugFuer(v), v);
+}
+
+export function entwurfWeg(slug: string): { ok: boolean; text: string } { return korb.entwurfEntfernen(slug); }
 
 // Was gerade unter Bewährung steht: eine im Prüfstand gewonnene Fassung gilt erst als Fortschritt, wenn sie sich in
 // echter Arbeit hält. Die Anzeige nennt beides nebeneinander, damit ein Prüfstandssieg nicht mit Fortschritt

@@ -5,6 +5,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { css } from './css';
 import { api } from './api';
 import { Pruefstand } from './Pruefstand';
+import { Aufgabenkorb } from './Aufgabenkorb';
 import { HueterKarte } from './HueterKarte';
 
 type Datei = { key: string; name: string; groesse: number; fassungen: number };
@@ -97,6 +98,8 @@ export function Werkstatt({ notify }: { notify: (t: string) => void }) {
       <HueterKarte />
 
       <Pruefstand notify={notify} />
+
+      <Aufgabenkorb notify={notify} />
 
       <div style={css('display:grid;grid-template-columns:230px minmax(0,1fr);gap:10px;align-items:start')}>
         <div style={css('display:flex;flex-direction:column;gap:2px;border:1px solid var(--bd);border-radius:10px;padding:6px;max-height:70vh;overflow:auto')}>

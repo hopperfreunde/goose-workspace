@@ -15,6 +15,7 @@ import * as projektstand from '../projektstand.ts';
 import * as pruefbefehl from './pruefbefehl.ts';
 import * as erinnern from './erinnern.ts';
 import * as hueter from '../hueter.ts';
+import * as ausFall from '../pruefstand/ausFall.ts';
 import { verify, berichtPosten } from './pruefen.ts';
 import { post, type Pruefung } from './verlauf.ts';
 import { setNote, waechter, STILLE_KILL, fragenErklaeren, type RunCur, type RunState } from './zustand.ts';
@@ -200,7 +201,12 @@ export async function drive(env: Umgebung) {
       if (akt === 'WARTEN') { for (const pk of nx.in_arbeit || []) { await step4(pk, null); if (gone()) return; } continue; }
       if (akt === 'ESKALATION') {
         const parts: string[] = [];
-        for (const pk of nx.pakete || []) { const e = await R('eskalation', { repo, paket_id: pk }, 10); if (gone()) return; parts.push(`**${pk}** (${e?.kategorie || '?'}): ${e?.begruendung || ''}\nVorschlag: ${e?.vorschlag || ''}\nFrage: ${e?.frage_an_nutzer || ''}`); }
+        for (const pk of nx.pakete || []) {
+          const e = await R('eskalation', { repo, paket_id: pk }, 10); if (gone()) return;
+          parts.push(`**${pk}** (${e?.kategorie || '?'}): ${e?.begruendung || ''}\nVorschlag: ${e?.vorschlag || ''}\nFrage: ${e?.frage_an_nutzer || ''}`);
+          // Die Eskalation ist ein echter Fall: was messbar ist, kommt in den Aufgabenkorb des Prüfstands.
+          ausFall.ausEskalation({ projekt: p.name, paket: pk, kategorie: e?.kategorie, begruendung: e?.begruendung, vorschlagstext: e?.vorschlag });
+        }
         if (env.ohneFragen()) {
           // Ohne Rückfragen entscheidet der Planer die Eskalation selbst; höchstens zweimal, danach wird angehalten.
           (c as any).selbstEskalation = Number((c as any).selbstEskalation || 0) + 1;

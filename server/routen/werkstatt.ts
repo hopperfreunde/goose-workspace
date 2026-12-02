@@ -3,6 +3,7 @@
 // Wichtig für die Anzeige: jede Fassung bekommt ihre Zeilenbilanz gegenüber der vorigen, damit man sieht, was sich
 // geändert hat. Der Hüter trägt nach der Messung Quote und Urteil nach; bis dahin steht die Fassung offen.
 import * as werkstatt from '../werkstatt.ts';
+import * as pruefstand from '../pruefstand/index.ts';
 import * as hueterRoute from './hueter.ts';
 import type { Haupt } from '../main.ts';
 import http from 'node:http';
@@ -44,6 +45,10 @@ export async function routenWerkstatt(haupt: Haupt, req: http.IncomingMessage, r
     return haupt.json(res, 200, hueterRoute.uebersicht(folders));
   }
 
+  // Der Aufgabenkorb: die Leiter (feste Stufen und gewachsene aus JSON), die Vorschläge aus echten Fehlschlägen und
+  // die Entwürfe, die noch niemand fertig geschrieben hat. Reine Dateiarbeit; ein kaputter Eintrag wird genannt.
+  if (was === 'korb' && m === 'GET') return haupt.json(res, 200, pruefstand.korbStand());
+
   // Eine Datei: Inhalt, Fassungen und Wirkung.
   if (was === 'datei' && m === 'GET') {
     const key = String(url.searchParams.get('key') || '');
@@ -75,6 +80,19 @@ export async function routenWerkstatt(haupt: Haupt, req: http.IncomingMessage, r
     const r = werkstatt.zurueck(String(b.key || ''), Number(b.n), String(b.grund || '').slice(0, 300));
     if (!r.ok) throw haupt.httpError(400, r.grund || 'Zurückspringen nicht möglich');
     return haupt.json(res, 200, { ...r, fassungen: fassungenMitWirkung(String(b.key || '')) });
+  }
+
+  // Aus einem echten Fehlschlag einen Aufgabenenwurf machen. Der Entwurf ist absichtlich unfertig und wird noch nicht
+  // gespielt: Aufgabe, Hüllen und Prüfdatei schreibt ein Mensch, danach fällt «entwurf» in der Datei weg.
+  if (was === 'korb' && parts[3] === 'entwurf' && !parts[4]) {
+    const r = pruefstand.entwurfAusVorschlag(String(b.at || ''));
+    if (!r.ok) throw haupt.httpError(400, r.text);
+    return haupt.json(res, 200, { ...r, korb: pruefstand.korbStand() });
+  }
+  if (was === 'korb' && parts[3] === 'entwurf-entfernen' && !parts[4]) {
+    const r = pruefstand.entwurfWeg(String(b.slug || ''));
+    if (!r.ok) throw haupt.httpError(400, r.text);
+    return haupt.json(res, 200, { ...r, korb: pruefstand.korbStand() });
   }
 
   // Schalter: darf der Hüter die Anweisungen der Rezepte selbst fortschreiben?

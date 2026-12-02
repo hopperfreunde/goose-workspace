@@ -5,13 +5,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as ablauf from '../ablauf.ts';
+import * as usage from '../usage.ts';
 import * as aufgabe from './aufgabe.ts';
 import { artVon, grundVon } from '../laeufer/abnahmefehler.ts';
 import type { Haupt } from '../main.ts';
 
 export type Variante = { slug: string; name: string; herkunft: 'jetzt' | 'hueter' | 'ablage' | 'rueckprobe'; key?: string; dateien: Record<string, string> };
 export type AufgabeTeil = { id: string; name: string; ok: boolean; punkte: number; dauer: number; versuche: number; pakete: number; fehler?: string; beleg?: string; treffer?: number };
-export type Ergebnis = { variante: string; slug: string; herkunft?: string; ok: boolean; punkte: number; dauer: number; versuche: number; pakete: number; fehler?: string; beleg?: string; abgebrochen?: boolean; aufgaben?: AufgabeTeil[]; durchgaenge?: number; treffer?: number };
+// «tokens» ist der Verbrauch während dieses Durchgangs, aus dem LiteLLM-Protokoll gelesen. Er entscheidet nicht über
+// den Sieg – das tut die Trefferquote –, sondern hat ein Veto: eine Fassung, die eine Aufgabe häufiger besteht, aber
+// dafür ein Vielfaches kostet, ist im Alltag kein Fortschritt.
+export type Ergebnis = { variante: string; slug: string; herkunft?: string; ok: boolean; punkte: number; dauer: number; versuche: number; pakete: number; fehler?: string; beleg?: string; abgebrochen?: boolean; aufgaben?: AufgabeTeil[]; durchgaenge?: number; treffer?: number; tokens?: number };
 
 // Pfade in einer Variante sind relativ zum Rezeptsatz. Was aus dem Ordner herausführt oder kein Rezept/Werkzeug ist,
 // bleibt draußen: der Sandkasten soll nur Rezepte vergleichen, nicht das Dateisystem sehen.
@@ -70,6 +74,7 @@ export async function spiele(h: Haupt, v: Variante, arbeitsordner: string, rezep
     // nah eine Fassung an der zweiten Aufgabe war, statt dass jeder Fehlschlag gleich aussieht.
     variante: v.name, slug: v.slug, herkunft: v.herkunft, ok, punkte: teile.reduce((s, r) => s + r.punkte, 0), dauer, versuche,
     pakete: teile.reduce((s, r) => s + r.pakete, 0), treffer: teile.filter((t) => t.ok).length,
+    tokens: teile.reduce((s, r) => s + (r.tokens || 0), 0),
     fehler: schlecht ? '[' + schlecht.variante + '] ' + (schlecht.fehler || 'nicht bestanden') : undefined,
     beleg: schlecht?.beleg,
     aufgaben: teile.map(teil),
@@ -110,6 +115,7 @@ export function mittel(rs: Ergebnis[]): Ergebnis {
     dauer: m((r) => r.dauer),
     versuche: m((r) => r.versuche),
     pakete: m((r) => r.pakete),
+    tokens: m((r) => r.tokens || 0),
     fehler: schlecht ? '[' + schlecht.name + '] ' + (schlecht.fehler || 'nicht bestanden') : undefined,
     beleg: schlecht?.beleg,
     abgebrochen: undefined,
@@ -123,12 +129,25 @@ export function mittel(rs: Ergebnis[]): Ergebnis {
 
 const teil = (r: Ergebnis): AufgabeTeil => ({ id: r.slug, name: r.variante, ok: r.ok, punkte: r.punkte, dauer: r.dauer, versuche: r.versuche, pakete: r.pakete, fehler: r.fehler, beleg: r.beleg });
 
+// Der Verbrauch während eines Durchgangs, aus dem LiteLLM-Protokoll. Während der Prüfstand läuft, arbeitet niemand
+// sonst (er ist Gast), deshalb gehört das Fenster zu diesem Lauf. Fehlt das Protokoll oder die Angabe am Haupt, bleibt
+// der Wert 0 und das Aufwandsurteil stützt sich allein auf die Dauer.
+function tokensSeit(h: Haupt, seit: number): number {
+  try {
+    const dir = typeof (h as any).llDir === 'function' ? (h as any).llDir() : '';
+    if (!dir) return 0;
+    return Math.round(usage.sumWindow(dir, seit, Date.now()).tok);
+  } catch { return 0; }
+}
+
 // Eine Aufgabe für eine Rezeptfassung im Sandkasten durchspielen.
 async function spieleAufgabe(h: Haupt, v: Variante, arbeitsordner: string, rezeptquelle: string, weiter: (() => boolean) | undefined, a: aufgabe.Aufgabe): Promise<Ergebnis> {
   const t0 = Date.now();
   const roh: Ergebnis = { variante: a.name, slug: a.id, herkunft: v.herkunft, ok: false, punkte: 0, dauer: 0, versuche: 0, pakete: 0 };
   const ende = (x: Partial<Ergebnis>): Ergebnis => {
-    const r = { ...roh, ...x }; r.dauer = Date.now() - t0; r.punkte = punkte(r.ok, r.versuche, r.dauer); return r;
+    const r = { ...roh, ...x }; r.dauer = Date.now() - t0; r.punkte = punkte(r.ok, r.versuche, r.dauer);
+    r.tokens = tokensSeit(h, t0);
+    return r;
   };
   // Der Prüfstand ist Gast: kommt wieder Arbeit, endet der Lauf beim nächsten Schritt, nicht mittendrin.
   const halt = () => !!(weiter && !weiter());

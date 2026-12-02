@@ -90,7 +90,7 @@ try {
 
   // K9: Die schwere Aufgabe misst wirklich. Die leere Hülle fällt durch, eine richtige Lösung besteht, und eine
   // naheliegende Lösung, die je Position rundet, fällt genau an der Rundungsfalle durch.
-  assert.deepEqual(aufgaben().map((a) => a.id), ['einfach', 'schwer', 'pruefer', 'sehrSchwer'], 'die Leiter hat vier Stufen');
+  assert.deepEqual(aufgaben().map((a) => a.id), ['einfach', 'blubber', 'schwer', 'pruefer', 'sehrSchwer'], 'die Leiter hat fünf Stufen, der Alltag steht an zweiter Stelle');
   assert.equal(aufgaben().every((a) => a.pruefen.includes('PRUEFUNG BESTANDEN')), true, 'jede Aufgabe hat eine Prüfdatei');
   // Die Herkunftsregel: keine Stufe ohne den realen Fehlschlag, den sie vertritt. Sonst würde die Leiter zur
   // Sammlung von Knobelaufgaben, und die Evolution richtete sich an Rätseln aus statt an deiner Arbeit.

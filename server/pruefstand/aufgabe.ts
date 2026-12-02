@@ -5,7 +5,9 @@
 // Modul geschrieben: was der Umsetzer an pruefen.mjs ändert, zählt nicht.
 import fs from 'node:fs';
 import path from 'node:path';
+import * as korb from './korb.ts';
 import { EINFACH } from './aufgaben/einfach.ts';
+import { BLUBBER } from './aufgaben/blubber.ts';
 import { SCHWER } from './aufgaben/schwer.ts';
 import { PRUEFER } from './aufgaben/pruefer.ts';
 import { SEHR_SCHWER } from './aufgaben/sehrSchwer.ts';
@@ -23,22 +25,29 @@ export type Aufgabe = {
 
 // Alle Aufgaben laufen in jedem Messlauf; «bestanden» heißt, dass eine Fassung alle besteht. Die Punkte werden
 // summiert, damit ein Vorsprung bei einer Aufgabe nicht einen Fehlschlag bei einer anderen verdeckt. Die Leiter
-// steigt: erst ein kleines Paket, dann zwei Pakete mit Rundungsfalle, dann ein Fehler in fertigem Code, der nur über
-// die Beschreibung zu finden ist, zuletzt drei Pakete, bei denen erst verschmolzen und dann gerechnet wird.
-// So gibt es einen Hang, an dem Selektion überhaupt greifen kann: die jetzige Fassung besteht nicht alle vier.
-const LISTE: Aufgabe[] = [EINFACH, SCHWER, PRUEFER, SEHR_SCHWER];
+// steigt: erst ein kleines Paket, dann der Alltag (Pfade und fehlende Dateien), dann zwei Pakete mit Rundungsfalle,
+// dann ein Fehler in fertigem Code, der nur über die Beschreibung zu finden ist, zuletzt drei Pakete, bei denen erst
+// verschmolzen und dann gerechnet wird. So gibt es einen Hang, an dem Selektion greifen kann – und eine Stufe, die
+// nicht rechnet, sondern liest, weil genau dort die echten Läufe scheitern.
+const LISTE: Aufgabe[] = [EINFACH, BLUBBER, SCHWER, PRUEFER, SEHR_SCHWER];
 
-export function aufgaben(): Aufgabe[] { return LISTE; }
-export function aufgabe(id: string): Aufgabe | undefined { return LISTE.find((a) => a.id === id); }
+// Dazu kommen Aufgaben aus dem Korb: JSON-Dateien in data/pruefstand/aufgaben, die dieselben Bedingungen erfüllen.
+// Sie gelten für alle Projekte und brauchen keine Codeänderung. Ein unfertiger Entwurf im Korb wird nicht gespielt.
+export function aufgaben(): Aufgabe[] { return [...LISTE, ...korb.laden().aufgaben]; }
+
+// Die eingebauten Stufen. Sie bleiben im Code und nicht in den Daten: sie sind der feste Maßstab, an dem jede
+// Fassung gemessen wird, und dürfen nicht im Betrieb umgeschrieben werden. Was wächst, kommt aus dem Korb dazu.
+export function feste(): Aufgabe[] { return [...LISTE]; }
+export function aufgabe(id: string): Aufgabe | undefined { return aufgaben().find((a) => a.id === id); }
 
 // Die Herkunftsregel: eine Stufe kommt nur auf die Leiter, wenn sie einen Fehlschlag vertritt, der in echter Arbeit
 // vorkommt oder vorkommen kann. Ohne diesen Vermerk wäre die nächste Stufe einfach «noch fieser» – und die Auswahl
 // würde Aufgaben belohnen, die mit dem Alltag nichts mehr zu tun haben. Wer eine Stufe ergänzt, muss die Herkunft
 // mitschreiben; diese Prüfung hält daran fest.
 export function ohneHerkunft(): string[] {
-  return LISTE.filter((a) => String(a.herkunft || '').trim().length < 40).map((a) => a.id);
+  return aufgaben().filter((a) => String(a.herkunft || '').trim().length < 40).map((a) => a.id);
 }
-export function kennung(): string[] { return LISTE.map((a) => a.id); }
+export function kennung(): string[] { return aufgaben().map((a) => a.id); }
 
 // Ein frisches Sandkastenkonto des Prüfstands: Aufgabe, Hüllen und ein .gitignore. Kein node_modules, keine
 // Abhängigkeiten, damit jede Rezeptfassung unter denselben Bedingungen antritt.
