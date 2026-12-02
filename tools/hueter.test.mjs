@@ -134,5 +134,22 @@ assert.match(q, /was === 'hueter' && m === 'GET'/, 'die Anzeige des Hüters hat 
   fs.rmSync(daten, { recursive: true, force: true });
 }
 
+// K9: Eine Bewährung nach zwei Läufen ist keine Messung. Vorher sprang eine Fassung schon nach zwei Versuchen
+// zurück, sobald einer scheiterte – bei vorher 75 Prozent sah das wie ein Rückfall um 25 Punkte aus, obwohl es ein
+// einziger unglücklicher Lauf war. Jetzt sind mindestens drei Versuche nötig, und der Abstand muss größer sein als
+// das, was der Zufall bei dieser Zahl von Versuchen erklärt.
+{
+  assert.equal(hueter.MINDESTVERSUCHE, 3, 'drei Versuche sind das Minimum');
+  const s3 = hueter.rueckfallSchwelle(0.75, 3);
+  assert.ok(s3 > 0.3, 'bei drei Versuchen ist ein einzelner Fehlschlag kein Rückfall: ' + s3);
+  assert.ok(s3 < 0.5, 'aber drei Fehlschläge genügen: ' + s3);
+  const s4 = hueter.rueckfallSchwelle(0.75, 4);
+  assert.ok(s4 < s3, 'mit mehr Versuchen wird die Schwelle kleiner');
+  const s12 = hueter.rueckfallSchwelle(0.75, 12);
+  assert.ok(s12 >= 0.15 && s12 <= 0.2, 'bei zwölf Versuchen gilt wieder der alte Wert von 15 Punkten: ' + s12);
+  assert.equal(hueter.rueckfallSchwelle(0.75, 50), 0.15, 'viele Versuche: die Untergrenze von 15 Punkten bleibt');
+  assert.equal(hueter.rueckfallSchwelle(1, 5), 0.15, 'eine lückenlose Quote fällt nie unter die Untergrenze');
+}
+
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log('hueter.test: alle Fälle bestanden');

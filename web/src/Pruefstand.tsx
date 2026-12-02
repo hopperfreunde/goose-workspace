@@ -87,7 +87,7 @@ export function Pruefstand({ notify }: { notify: (t: string) => void }) {
       ))}
       {bw.jetzt && <div style={css(sub + 'color:var(--tx)')}>
         Unter Bewährung: <span style={css(mono)}>{bw.jetzt.key}</span> Fassung {bw.jetzt.von} → {bw.jetzt.nach}
-        {bw.jetzt.rolle ? ' (Rolle ' + bw.jetzt.rolle + ')' : ''} — der Prüfstand hat sie gewonnen, entschieden wird an echten Läufen. Fällt die Erfolgsquote der Rolle um mehr als 15 Punkte, springt der Hüter von selbst zurück
+        {bw.jetzt.rolle ? ' (Rolle ' + bw.jetzt.rolle + ')' : ''} — der Prüfstand hat sie gewonnen, entschieden wird an echten Läufen. Fällt die Erfolgsquote der Rolle messbar – nach mindestens drei Versuchen und mehr, als der Zufall erklärt –, springt der Hüter von selbst zurück
         {bw.jetzt.quoteVorher != null ? '; vorher ' + Math.round(Number(bw.jetzt.quoteVorher) * 100) + ' Prozent' : ''}.
         {(bw.wartend || []).length > 0 ? ' Dazu warten ' + (bw.wartend || []).length + ' weitere Fassungen.' : ''}
       </div>}

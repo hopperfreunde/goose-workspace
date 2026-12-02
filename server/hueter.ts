@@ -133,6 +133,18 @@ export function vorschlaege(): string {
 
 const quote = (es: leiter.Eintrag[]) => (es.length ? Math.round((es.filter((e) => e.erfolg).length / es.length) * 100) / 100 : 0);
 
+// Ab wann eine Änderung als verschlechtert gilt: nicht bei jeder Schwankung. Zwei Versuche nach der Änderung sind
+// keine Messung – ein einzelner Fehlschlag bei vorher 75 Prozent sieht dann wie ein Rückfall um 25 Punkte aus, und
+// die Fassung wäre nach einem einzigen unglücklichen Lauf wieder weg. Deshalb mindestens drei Versuche, und der
+// Abstand muss größer sein als das, was der Zufall bei dieser Zahl von Versuchen erklärt (anderthalbfacher
+// Standardfehler). Bei 75 Prozent vorher sind das bei drei Versuchen 38 Punkte: erst wenn alle drei scheitern,
+// springt die Fassung zurück. Bei zwölf Versuchen genügt wieder der alte Wert von 15 Punkten.
+export const MINDESTVERSUCHE = 3;
+export function rueckfallSchwelle(qv: number, n: number): number {
+  const se = n > 0 ? Math.sqrt(Math.max(qv * (1 - qv), 0.0004) / n) : 1;
+  return Math.max(0.15, Math.round(1.5 * se * 100) / 100);
+}
+
 // Alle gemessenen Versuche über alle Projekte. Der Hüter arbeitet an einer Architektur, die überall läuft; also
 // zählt auch die Quote überall.
 function alleEintraege(folders: string[]): leiter.Eintrag[] {
@@ -209,8 +221,8 @@ async function bewerten(h: Haken, st: Stand) {
   const nach = es.filter((e) => String(e.at) >= o.at); const vor = es.filter((e) => String(e.at) < o.at).slice(-12);
   const qn = quote(nach); const qv = vor.length ? quote(vor) : o.quoteVorher;
   // Ohne Messdaten wird nichts behauptet: die Änderung bleibt stehen, die Bewertung wartet auf den nächsten Lauf.
-  if (nach.length < 2) { st.seitAenderung = st.zaehler - 1; return; }
-  const schlechter = qv > 0 && qn < qv - 0.15;
+  if (nach.length < MINDESTVERSUCHE) { st.seitAenderung = st.zaehler - 1; return; }
+  const schlechter = qv > 0 && qn < qv - rueckfallSchwelle(qv, nach.length);
   if (schlechter) {
     const r = stellen(o.schluessel, o.alt, 'Rücknahme durch den Hüter, Erfolg von ' + qv + ' auf ' + qn + ' gefallen');
     zeile({ at: new Date().toISOString(), art: 'zurueckgenommen', schluessel: o.schluessel, alt: o.neu, neu: o.alt, grund: r.text, quoteVorher: qv, quoteNachher: qn, versuche: nach.length });
@@ -222,14 +234,15 @@ async function bewerten(h: Haken, st: Stand) {
   st.offen = null; st.seitAenderung = st.zaehler;
 }
 
-// Wirkung einer Rezeptänderung: gleiche Regel wie bei den Zahlen. Fällt die Quote der Rolle um mehr als 15 Punkte,
-// springt die Datei auf die vorige Fassung zurück (als neue Fassung, der Weg bleibt lesbar). Sonst bleibt sie stehen.
+// Wirkung einer Rezeptänderung: gleiche Regel wie bei den Zahlen. Fällt die Quote der Rolle messbar – mehr, als der
+// Zufall bei dieser Zahl von Versuchen erklärt –, springt die Datei auf die vorige Fassung zurück (als neue Fassung,
+// der Weg bleibt lesbar). Sonst bleibt sie stehen.
 async function bewerteRezept(h: Haken, st: Stand) {
   const o = st.offenRezept!; const es = alleEintraege(h.folders);
   const m = o.rolle;
   const nach = es.filter((e) => String(e.rolle || '').replace(/^rolle-/, '') === m && String(e.at) >= o.at);
   const vor = es.filter((e) => String(e.rolle || '').replace(/^rolle-/, '') === m && String(e.at) < o.at).slice(-12);
-  if (nach.length < 2) { st.seitAenderung = st.zaehler - 1; return; }
+  if (nach.length < MINDESTVERSUCHE) { st.seitAenderung = st.zaehler - 1; return; }
   const qn = quote(nach); const qv = vor.length ? quote(vor) : o.quoteVorher;
   const prozent = (x: number) => Math.round(x * 100);
   const schlechter = qv > 0 && qn < qv - 0.15;
