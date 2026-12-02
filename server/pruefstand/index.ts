@@ -235,7 +235,11 @@ async function durchlauf(h: Haupt, key: string, automatisch: boolean) {
     // Ein voriger Lauf brach ab, weil wieder Arbeit kam. Dann wird nicht neu überlegt, sondern derselbe Entwurfssatz
     // von vorne gemessen: eine angefangene Messung wird nicht verworfen, und der Hüter muss nicht jede Runde neue
     // Vorschläge machen, von denen keiner je zu Ende geprüft wurde.
-    const gemerkt = offen.lies(key);
+    let gemerkt = offen.lies(key);
+    // Ein Entwurf, der sechsmal nur angefangen und nie durchgemessen wurde, blockiert den Hüter nicht länger: Im
+    // Tagesbetrieb bricht fast jeder Lauf ab, und dann käme nie ein neuer Vorschlag an die Reihe. Die Messreihe eines
+    // so oft unterbrochenen Entwurfs ist ohnehin lückenhaft.
+    if (gemerkt && gemerkt.male >= 6) { offen.vergiss(); gemerkt = null; }
     const notizVorher = gemerkt ? 'Der letzte Lauf brach ab (Anlauf ' + (gemerkt.male + 1) + '); seine Entwürfe werden noch einmal gemessen.' : '';
     setze({ laeuft: true, seit: new Date().toISOString(), schritt: gemerkt ? 'Misst die gemerkten Entwürfe noch einmal' : 'Der Hüter überlegt Varianten', key, hinweis: notizVorher, entwuerfe: stand().entwuerfe || [] });
     const kand = gemerkt

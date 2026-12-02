@@ -324,9 +324,15 @@ try {
   // K18: Ein Lauf, den ein neues Vorhaben unterbricht, verwirft seinen Entwurf nicht. Der Satz wird gemerkt und beim
   // nächsten Leerlauf von vorne gemessen; erst ein vollständiger Lauf entscheidet über ihn. Ein Abbruch entscheidet
   // also nichts, er wiederholt nur – sonst wäre eine fertige Messung mit dem Leerlauf weg.
-  assert.match(standQuelle, /const gemerkt = offen\.lies\(key\)/, 'vor neuen Entwürfen wird ein gemerkter Satz gelesen');
+  assert.match(standQuelle, /let gemerkt = offen\.lies\(key\)/, 'vor neuen Entwürfen wird ein gemerkter Satz gelesen');
+  assert.match(standQuelle, /gemerkt\.male >= 6/, 'ein immer wieder abgebrochener Entwurf blockiert den Hüter nicht');
   assert.match(standQuelle, /offen\.merke\(key, kand\.map/, 'der Abbruch merkt seine Entwürfe');
-  assert.match(standQuelle, /offen\.vergiss\(\)/, 'ein durchgemessener Lauf vergisst den Satz');
+  // K18b: Ein vollständiger Lauf, der nichts entscheidet, verwirft den Entwurf nicht. Er bleibt samt Messreihe liegen
+  // und tritt im nächsten Leerlauf wieder an – sonst begann jeder Vorschlag wieder bei null Messungen, und ein
+  // Unterschied war bei einer schwankenden Aufgabe nie zu belegen.
+  assert.match(standQuelle, /reihe\.beurteile\(messungen, varianten\)/, 'das Urteil kommt aus der Messreihe');
+  assert.match(standQuelle, /offen\.fortsetzen\(key/, 'ein unentschiedener Entwurf wird weitergeführt');
+  assert.match(standQuelle, /reihe\.reihen\(messungen, varianten\)/, 'die Messreihe geht mit in den Merker');
   offen.merke('subrecipes/planer', [{ name: 'Probe', grund: 'weil', dateien: { 'subrecipes/planer': 'a: 1\n' } }], 2);
   const gemerkt = offen.lies('subrecipes/planer');
   assert.equal(gemerkt.male, 2, 'die Zahl der Anläufe bleibt erhalten');
