@@ -19,22 +19,23 @@ const basis = { slug: 'ist', name: 'Jetzige Fassung', herkunft: 'jetzt', dateien
   assert.equal(u.nachmessbar.length, 1, 'nach einem Durchgang ist nichts entschieden');
 }
 
-// K2: Klarer Vorsprung über fünf Durchgänge wird übernommen (5 von 5 gegen 2 von 5 auf derselben Stufe)
+// K2: Klarer Vorsprung über fünf Durchgänge wird übernommen (fünf gewonnene Vergleiche, keine Niederlage)
 {
-  const ist = [true, true, false, false, false].map((ok) => mess('schwer', ok));
+  const ist = [true, false, false, false, false].map((ok) => mess('schwer', ok));
   const kand = [true, true, true, true, true].map((ok) => mess('schwer', ok));
   const u = reihe.beurteile(new Map([['ist', ist], ['planer-json', kand]]), [basis, v('planer-json')]);
   assert.equal(u.wahl?.name, 'planer-json');
   assert.match(String(u.grund), /über 5 Läufe/, 'die Zahl der Durchgänge steht im Grund');
 }
 
-// K3: Ein dünner Vorsprung (4 von 5 gegen 2 von 5) überzeugt nach fünf Durchgängen nicht mehr
+// K3: Ein dünner Vorsprung (drei gewonnene Vergleiche, zwei verlorene) überzeugt nach acht Durchgängen nicht.
+// Nach der letzten Runde wird entschieden, nicht endlos weiter gemessen.
 {
-  const ist = [true, true, false, false, false].map((ok) => mess('schwer', ok));
-  const kand = [true, true, true, true, false].map((ok) => mess('schwer', ok));
+  const ist = [true, true, false, false, false, true, false, false].map((ok) => mess('schwer', ok));
+  const kand = [true, true, true, true, false, false, false, false].map((ok) => mess('schwer', ok));
   const u = reihe.beurteile(new Map([['ist', ist], ['planer-json', kand]]), [basis, v('planer-json')]);
-  assert.equal(u.wahl, null, '0,4 Vorsprung ist zu wenig');
-  assert.equal(u.nachmessbar.length, 0, 'nach fünf Durchgängen wird nicht endlos weiter gemessen');
+  assert.equal(u.wahl, null, 'ein Gleichstand mit Aussetzern ist kein Vorsprung');
+  assert.equal(u.nachmessbar.length, 0, 'nach der letzten Runde wird nicht endlos weiter gemessen');
 }
 
 // K4: Ein Rückfall verwirft sofort – auch wenn der Entwurf anderswo glänzt
@@ -70,7 +71,7 @@ const basis = { slug: 'ist', name: 'Jetzige Fassung', herkunft: 'jetzt', dateien
   const m = new Map([['planer-json', [mess('schwer', true), mess('schwer', false)]]]);
   const t = reihe.weiterText([v('planer-json')], m);
   assert.match(t, /planer-json/);
-  assert.match(t, /2 von 5/);
+  assert.match(t, /2 von 8/);
   assert.equal(reihe.weiterText([], m), '');
 }
 

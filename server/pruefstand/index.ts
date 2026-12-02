@@ -284,6 +284,8 @@ async function durchlauf(h: Haupt, key: string, automatisch: boolean) {
       const ordner = path.join(daten(), 'laeufe', laufId, v.slug + (runde > 1 ? '-w' + runde : ''));
       const r = await spiele(h, v, ordner, quelle, () => !arbeitFremd(h, automatisch), nur);
       if (r.abgebrochen) return null;
+      // Die Laufkennung macht die Messung mit jeder anderen desselben Laufs vergleichbar (server/pruefstand/streuung.ts).
+      r.lauf = laufId;
       const bisherHier = messungen.get(v.slug) || [];
       bisherHier.push(r); messungen.set(v.slug, bisherHier);
       // Nur vollständige Messungen kommen in die Belegliste: ein Teillauf würde dort einen Fehlschlag zeigen, den die

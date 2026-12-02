@@ -25,9 +25,11 @@ const mehrfach = (slug, liste) => liste.map((b, i) => erg(slug, b, 200 + i));
 }
 
 // K2: Eine Aufgabe, die vorher nie bestand, besteht nun immer – das ist echter Fortschritt und wird übernommen.
+// Vier Durchgänge, weil vier gewonnene Vergleiche nötig sind: bei nur drei Siegen erklärt die Münze den Vorsprung
+// in jedem achten Fall selbst.
 {
-  const ist = mehrfach('ist', [[1, 0, 0, 0], [1, 0, 0, 0], [1, 0, 0, 0]].map((b) => b.map(Boolean)));
-  const kand = mehrfach('k', [[1, 0, 1, 0], [1, 0, 1, 0], [1, 0, 1, 0]].map((b) => b.map(Boolean)));
+  const ist = mehrfach('ist', [[1, 0, 0, 0], [1, 0, 0, 0], [1, 0, 0, 0], [1, 0, 0, 0]].map((b) => b.map(Boolean)));
+  const kand = mehrfach('k', [[1, 0, 1, 0], [1, 0, 1, 0], [1, 0, 1, 0], [1, 0, 1, 0]].map((b) => b.map(Boolean)));
   const u = streuung.urteil(ist, kand);
   assert.equal(u.art, 'uebernehmen', 'eine zusätzlich bestandene Aufgabe zählt');
   assert.match(u.grund, /Prüfer/, 'der Grund nennt die Aufgabe');
@@ -85,16 +87,19 @@ const mehrfach = (slug, liste) => liste.map((b, i) => erg(slug, b, 200 + i));
 {
   const ist = mehrfach('ist', [[1, 0, 0, 0], [1, 0, 0, 0], [1, 0, 0, 0]].map((b) => b.map(Boolean)));
   const voll = mehrfach('k', [[1, 0, 0, 0], [1, 0, 0, 0], [1, 0, 0, 0]].map((b) => b.map(Boolean)));
-  // Drei Nachmessungen, die nur die zweite Stufe spielen – und sie dreimal bestehen.
-  const teile = [0, 1, 2].map(() => ({
+  // Vier Nachmessungen, die nur die zweite Stufe spielen. Beide Fassungen werden in denselben Läufen nur auf dieser
+  // Stufe gemessen – nur so ist der Vergleich gepaart und damit belastbar.
+  const teile = (ok) => [0, 1, 2, 3].map(() => ({
     variante: 'k', slug: 'k', ok: false, punkte: 0, dauer: 1000, versuche: 1, pakete: 1, teilweise: true,
-    aufgaben: [{ id: 'a1', name: NAMEN[1], ok: true, punkte: 100, dauer: 1000, versuche: 1, pakete: 1 }],
+    aufgaben: [{ id: 'a1', name: NAMEN[1], ok, punkte: 100, dauer: 1000, versuche: 1, pakete: 1 }],
   }));
-  const u = streuung.urteil(ist, [...voll, ...teile]);
-  assert.equal(streuung.lage([...voll, ...teile]).je.find((x) => x.id === 'a1').n, 6, 'die nachgemessene Stufe hat sechs Messungen');
-  assert.equal(streuung.lage([...voll, ...teile]).je.find((x) => x.id === 'a0').n, 3, 'die nicht gespielte Stufe behält ihre drei');
-  assert.equal(u.art, 'uebernehmen', 'drei zusätzliche Treffer auf einer Stufe sind ein Vorsprung');
-  assert.equal(u.vorsprung, 0.5, 'die Quote zählt: drei von sechs gegen null von drei');
+  const istReihe = [...ist, ...teile(false)];
+  const kandReihe = [...voll, ...teile(true)];
+  const u = streuung.urteil(istReihe, kandReihe);
+  assert.equal(streuung.lage(istReihe).je.find((x) => x.id === 'a1').n, 7, 'die nachgemessene Stufe hat sieben Messungen');
+  assert.equal(streuung.lage(istReihe).je.find((x) => x.id === 'a0').n, 3, 'die nicht gespielte Stufe behält ihre drei');
+  assert.equal(u.art, 'uebernehmen', 'vier gewonnene Nachmessungen auf einer Stufe sind ein Vorsprung');
+  assert.equal(u.vorsprung, 0.57, 'die Quote zählt: vier von sieben gegen null von sieben');
 }
 
 // K8: Die Kennzahlen, an denen das Urteil hängt, sind auch die, die die Anzeige zeigt.
@@ -110,10 +115,10 @@ const mehrfach = (slug, liste) => liste.map((b, i) => erg(slug, b, 200 + i));
 // K9: Ein klarer Vorsprung über mehrere Runden wird übernommen, auch wenn er nicht in jedem Durchgang auftritt –
 // die Trefferquote zählt, nicht ein einzelner Lauf.
 {
-  const ist = mehrfach('ist', [[1, 0, 0, 0], [1, 0, 0, 0], [1, 0, 0, 0]].map((b) => b.map(Boolean)));
-  const kand = mehrfach('k', [[1, 1, 0, 0], [1, 1, 0, 0], [1, 1, 0, 0]].map((b) => b.map(Boolean)));
+  const ist = mehrfach('ist', [[1, 0, 0, 0], [1, 0, 0, 0], [1, 0, 0, 0], [1, 0, 0, 0]].map((b) => b.map(Boolean)));
+  const kand = mehrfach('k', [[1, 1, 0, 0], [1, 1, 0, 0], [1, 1, 0, 0], [1, 1, 0, 0]].map((b) => b.map(Boolean)));
   const u = streuung.urteil(ist, kand);
-  assert.equal(u.art, 'uebernehmen', 'zwei sichere Treffer mehr sind ein Fortschritt');
+  assert.equal(u.art, 'uebernehmen', 'vier gewonnene Vergleiche bei gleicher Lage im Übrigen sind ein Fortschritt');
   assert.ok(u.vorsprung >= 1, 'der Vorsprung erreicht eine ganze Aufgabe');
 }
 
@@ -125,12 +130,46 @@ const mehrfach = (slug, liste) => liste.map((b, i) => erg(slug, b, 200 + i));
     variante: 'ist', slug: 'ist', ok: false, punkte: 0, dauer: 100, versuche: 1, pakete: 1, vorab: true,
     aufgaben: [{ id: 'a0', name: NAMEN[0], ok: false, punkte: 0, dauer: 100, versuche: 1, pakete: 1 }],
   };
-  const ist = [kurz, ...mehrfach('ist', [[1, 0, 0, 0], [1, 0, 0, 0]].map((b) => b.map(Boolean)))];
-  const kand = mehrfach('k', [[1, 1, 0, 0], [1, 1, 0, 0], [1, 1, 0, 0]].map((b) => b.map(Boolean)));
+  const ist = [kurz, ...mehrfach('ist', [[1, 0, 0, 0], [1, 0, 0, 0], [1, 0, 0, 0], [1, 0, 0, 0]].map((b) => b.map(Boolean)))];
+  const kand = mehrfach('k', [[1, 1, 0, 0], [1, 1, 0, 0], [1, 1, 0, 0], [1, 1, 0, 0]].map((b) => b.map(Boolean)));
   const l = streuung.lage(ist);
   assert.equal(l.je.length, 4, 'alle Aufgaben bleiben im Vergleich');
   assert.equal(l.je.find((x) => x.id === 'a1').treffer, 0, 'eine nicht gemessene Aufgabe zählt nicht als bestanden');
   assert.equal(streuung.urteil(ist, kand).art, 'uebernehmen', 'der Fortschritt bei der zweiten Aufgabe wird gesehen');
+}
+
+// K11: Der Fall, der die Nächte gekostet hat: drei Glückstreffer auf einer Münzwurf-Aufgabe und im Übrigen
+// Gleichstand. Nach der alten Quotenrechnung war das ein Vorsprung von 62 Punkten; hier wird weiter gemessen, und
+// nach der letzten Runde bleibt es beim Alten.
+{
+  const ist = mehrfach('ist', [[1, 0, 0, 0], [1, 0, 0, 0], [1, 0, 0, 0]].map((b) => b.map(Boolean)));
+  const kand = mehrfach('k', [[1, 1, 0, 0], [1, 1, 0, 0], [1, 1, 0, 0]].map((b) => b.map(Boolean)));
+  const u = streuung.urteil(ist, kand, 3);
+  assert.equal(u.art, 'bleibt', 'drei Siege allein sind kein Beleg');
+  assert.match(u.grund, /zu dünn/, 'der Grund sagt, dass die Beweislage nicht reicht');
+  assert.ok(u.vorsprung >= 0.9, 'die Quote selbst sieht groß aus – genau das war die Falle');
+}
+
+// K12: Gepaart wird nach Lauf. Alte Messungen aus anderen Läufen dürfen einen Vergleich nicht verwässern: dort
+// herrschten andere Bedingungen. Nur die vier gemeinsamen Läufe zählen.
+{
+  const alt = [0, 1, 2, 3, 4].map((i) => ({ ...erg('ist', [true, true, true, true], 300), lauf: 'alt' + i }));
+  const ist = [...alt, ...[0, 1, 2, 3].map((i) => ({ ...erg('ist', [true, false, false, false], 90), lauf: 'r' + i }))];
+  const kand = [0, 1, 2, 3].map((i) => ({ ...erg('k', [true, true, false, false], 180), lauf: 'r' + i }));
+  const ps = streuung.paare(ist, kand);
+  assert.equal(ps.length, 16, 'vier gemeinsame Läufe mit vier Aufgaben, die alten Läufe zählen nicht');
+  const u = streuung.urteil(ist, kand);
+  assert.equal(u.art, 'uebernehmen', 'vier gewonnene Vergleiche in den gemeinsamen Läufen tragen das Urteil');
+  assert.ok(!/alt/.test(JSON.stringify(ps)), 'keine Vergleichszeile stammt aus einem fremden Lauf');
+}
+
+// K13: Die Wahrscheinlichkeitsrechnung selbst: vier Siege ohne Niederlage liegen unter dem Maßstab, vier von fünf
+// nicht mehr.
+{
+  assert.equal(Math.round(streuung.zufallsWahrscheinlichkeit(4, 0) * 1000) / 1000, 0.063, 'vier aus vier');
+  assert.equal(streuung.zufallsWahrscheinlichkeit(3, 0), 0.125, 'drei aus drei reicht nicht');
+  assert.ok(streuung.zufallsWahrscheinlichkeit(4, 1) > 0.1, 'vier aus fünf reicht nicht');
+  assert.ok(streuung.zufallsWahrscheinlichkeit(5, 0) < 0.1, 'fünf aus fünf reicht');
 }
 
 console.log('Streuung: alle Pruefungen bestanden');

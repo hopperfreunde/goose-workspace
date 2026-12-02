@@ -2,11 +2,13 @@
 // besteht. Der Grund steht in der Nacht vom 1. auf den 2. Dezember: dieselbe Fassung hat in zwölf Läufen zwischen 33
 // und 346 Punkten geschwankt, denn eine Aufgabe gelingt oder eskaliert, und dazwischen gibt es wenig. Ein Vorsprung
 // von sechs Punkten war damit reines Rauschen, wurde aber als Sieg übernommen – fünfmal in einer Nacht.
-// Deshalb: Ein Sieg zählt nur, wenn der Kandidat eine Aufgabe häufiger besteht und bei keiner zurückfällt.
 //
-// Verglichen werden Quoten, nicht Trefferzahlen. Das ist der Unterschied, der Nachmessungen auf einzelnen Stufen
-// erlaubt: eine Nachmessung spielt nur «Schwer», die übrigen Stufen wurden in diesem Durchgang nicht gemessen. Eine
-// Trefferzahl wäre dann nicht mehr mit der anderen Fassung vergleichbar (3 von 3 gegen 2 von 8), eine Quote schon.
+// Die zweite Lehre kam aus den Messdaten selbst: «Schwer» besteht die jetzige Fassung in 38 Prozent der Läufe,
+// «Prüfer» in 58, «Sehr schwer» in 50. Bei solchen Grundquoten ist ein Vergleich von Quoten über verschiedene
+// Zeiträume wertlos – drei zufällige Treffer auf einer Münzwurf-Aufgabe sehen wie ein Vorsprung von 62 Punkten aus.
+// Deshalb wird jetzt gepaart: nur Durchgänge, in denen beide Fassungen dieselben Stufen gespielt haben, werden
+// verglichen, und der Vorsprung muss gegen den Zufall bestehen (exakter Vorzeichentest). Ein Vergleich, den der
+// Kandidat verliert, zählt gegen ihn – damit ist auch die Reihenfolge der Messungen egal.
 import type { Ergebnis } from './lauf.ts';
 
 // «n» je Aufgabe: in wie vielen Messungen diese Stufe überhaupt gespielt wurde. Das weicht von der Zahl der
@@ -14,6 +16,11 @@ import type { Ergebnis } from './lauf.ts';
 export type AufgabeLage = { id: string; name: string; treffer: number; n: number; quote: number; punkte: number };
 export type Lage = { n: number; treffer: number; punkte: number; je: AufgabeLage[]; instabil: number };
 export type Entscheidung = { art: 'uebernehmen' | 'bleibt' | 'nachmessen'; grund: string; vorsprung: number };
+
+// Ein Vergleich: dieselbe Aufgabe in demselben Durchgang, einmal von der jetzigen Fassung, einmal vom Kandidaten.
+export type Vergleich = { id: string; name: string; ist: boolean; kand: boolean };
+// Wie eine Aufgabe im gepaarten Vergleich steht.
+type Bilanz = { name: string; vergleiche: number; istBestanden: number; kandBestanden: number; gewinne: number; verluste: number };
 
 const mitte = (xs: number[]) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0);
 const quote = (t: number, n: number) => (n ? t / n : 0);
@@ -42,7 +49,7 @@ export function lage(rs: Ergebnis[]): Lage {
   });
   // Bestandene Aufgaben je Durchgang: die Summe der Treffer geteilt durch die Zahl der Durchgänge, nicht durch die
   // Zahl der Aufgaben – sonst hinge der Wert an der Zahl der Aufgaben. Dient der Anzeige; das Urteil rechnet mit den
-  // Quoten je Aufgabe, weil nur die auch bei Nachmessungen einzelner Stufen stimmen.
+  // gepaarten Vergleichen, weil nur die einen Schluss auf den Unterschied erlauben.
   const summe = je.reduce((s, x) => s + x.treffer, 0);
   return {
     n,
@@ -53,18 +60,68 @@ export function lage(rs: Ergebnis[]): Lage {
   };
 }
 
-const wie = (x: AufgabeLage) => x.treffer + ' von ' + x.n + ' Durchgängen';
+const gleicheStufen = (a: Ergebnis, b: Ergebnis) => {
+  const ids = (r: Ergebnis) => (r.aufgaben || []).map((t) => t.id).sort().join(',');
+  return ids(a) === ids(b);
+};
 
-// Der Mindestvorsprung: eine halbe Aufgabe je Durchgang, verteilt über alle Stufen. Früher war es eine ganze Aufgabe;
-// die wäre bei Nachmessungen auf einer einzelnen Stufe nie zu erreichen, weil sich der Vorsprung über vier Stufen
-// summiert. Der zweite Riegel wiegt das auf: es müssen mindestens drei Messungen mehr gewonnen worden sein – bei drei
-// Durchgängen also jede, bei fünf Durchgängen drei von fünf.
-const MINDESTENS = 0.5;
-const TREFFER_MIN = 3;
+const rücke = (a: Ergebnis, b: Ergebnis, out: Vergleich[]) => {
+  for (const x of a.aufgaben || []) {
+    const y = (b.aufgaben || []).find((t) => t.id === x.id);
+    if (y) out.push({ id: x.id, name: x.name, ist: x.ok, kand: y.ok });
+  }
+};
 
-// Ein Rückfall ist erst einer, wenn die Quote deutlich fällt. Ein einzelner verlorener Durchgang auf einer Stufe, die
-// ohnehin in der Hälfte der Fälle scheitert, ist kein Rückfall, sondern das Rauschen, gegen das hier gemessen wird.
-const RUECKFALL = 0.25;
+// Die gepaarten Vergleiche. Maßgeblich ist der gemeinsame Lauf: nur dort herrschten für beide Fassungen dieselben
+// Bedingungen (gleiches Modell, gleiche Maschine, gleiche Stimmung). Ältere Zeilen ohne Laufkennung werden nach
+// Stellung und gleichem Stufensatz gepaart; passen sie nicht zusammen, bleiben sie draußen – lieber weniger
+// Vergleiche als ein Vergleich, der zwei verschiedene Zeiträume gegeneinander stellt.
+export function paare(ist: Ergebnis[], kand: Ergebnis[]): Vergleich[] {
+  const out: Vergleich[] = [];
+  const mitLauf = (rs: Ergebnis[]) => rs.length > 0 && rs.every((r) => typeof r.lauf === 'string' && r.lauf);
+  if (mitLauf(ist) && mitLauf(kand)) {
+    // Innerhalb eines Laufs gibt es mehrere Runden (Nachmessungen). Sie werden in der Reihenfolge gepaart, in der sie
+    // entstanden sind: die vierte Messung des Kandidaten gegen die vierte der jetzigen Fassung, nicht gegen die erste.
+    const frei = [...ist];
+    for (const b of kand) {
+      const i = frei.findIndex((a) => a.lauf === b.lauf);
+      if (i < 0) continue;
+      rücke(frei[i], b, out);
+      frei.splice(i, 1);
+    }
+    return out;
+  }
+  const frei = [...ist];
+  for (const b of kand) {
+    const i = frei.findIndex((a) => gleicheStufen(a, b));
+    if (i < 0) continue;
+    rücke(frei[i], b, out);
+    frei.splice(i, 1);
+  }
+  return out;
+}
+
+// Der exakte einseitige Vorzeichentest: wie wahrscheinlich ist es, bei n Vergleichen, die der Zufall mit gleicher
+// Wahrscheinlichkeit in beide Richtungen ausgehen lässt, mindestens «siege» Siege zu sehen? Ohne diese Rechnung
+// hätte ein Kandidat mit drei Glückstreffern Anspruch auf Übernahme, obwohl die Münze das in jedem achten Fall tun
+// würde – bei einem Dutzend Entwürfen je Nacht also fast jede Nacht.
+function binom(n: number, k: number): number { let r = 1; for (let i = 1; i <= k; i++) r = (r * (n - k + i)) / i; return r; }
+export function zufallsWahrscheinlichkeit(siege: number, niederlagen: number): number {
+  const n = siege + niederlagen;
+  if (!n) return 1;
+  let p = 0;
+  for (let k = Math.max(0, siege); k <= n; k++) p += binom(n, k);
+  return p / Math.pow(2, n);
+}
+
+// Irrtumswahrscheinlichkeit: derselbe Maßstab wie bei der Rücknahme durch den Hüter (server/hueter.ts). Ein Vorsprung
+// gilt erst, wenn ihn der Zufall in höchstens jedem zehnten Fall erklärt.
+const IRRTUM = 0.1;
+// So viele Siege muss ein Vorsprung mindestens haben. Vier, weil bei drei Siegen die Münze allein in jedem achten
+// Fall gewinnt – das liegt über dem Maßstab. Vier Siege aus vier Vergleichen ergeben 6,25 Prozent.
+const TREFFER_MIN = 4;
+// Der Vorsprung für die Anzeige: Summe der Quotendifferenzen. Er entscheidet nicht mehr, sondern ordnet nur mehrere
+// Kandidaten, wenn ohnehin einer übernommen wird.
 
 // Das Urteil über zwei gemessene Fassungen. maxRunden begrenzt das Nachmessen: jede Runde kostet Zeit, und irgendwann
 // muss entschieden werden. Bis dahin gilt: dünner Vorsprung heißt nachmessen, nicht übernehmen.
@@ -73,35 +130,45 @@ export function urteil(ist: Ergebnis[], kand: Ergebnis[], maxRunden = 5): Entsch
   const n = Math.min(A.n, B.n);
   if (!n) return { art: 'bleibt', grund: 'keine Messung', vorsprung: 0 };
   if (n < 2) return { art: 'nachmessen', grund: 'eine Messung allein sagt nichts', vorsprung: 0 };
-  const zurueck: string[] = [], vor: string[] = [];
-  let summe = 0;
-  let trefferPlus = 0;
-  for (const a of A.je) {
-    const b = B.je.find((x) => x.id === a.id);
-    if (!b || !a.n || !b.n) continue;
-    const d = b.quote - a.quote;
-    summe += d;
-    if (d > 0) trefferPlus += b.treffer - a.treffer;
-    if (d <= -RUECKFALL) zurueck.push(a.name + ' ' + wie(b) + ' statt ' + wie(a));
-    // Beim Vorsprung gilt keine Schwelle: auch ein kleiner Vorteil ist ein Grund weiterzumessen. Er wird erst zur
-    // Übernahme, wenn er deutlich und oft genug ist – die Schwelle dafür steht unten, nicht hier.
-    if (d > 0) vor.push(a.name + ' ' + wie(b) + ' statt ' + wie(a));
+  const ps = paare(ist, kand);
+  if (!ps.length) return { art: 'nachmessen', grund: 'kein gemeinsamer Durchgang', vorsprung: 0 };
+  const bilanz = new Map<string, Bilanz>();
+  for (const p of ps) {
+    const b = bilanz.get(p.id) || { name: p.name, vergleiche: 0, istBestanden: 0, kandBestanden: 0, gewinne: 0, verluste: 0 };
+    b.vergleiche++;
+    if (p.ist) b.istBestanden++;
+    if (p.kand) b.kandBestanden++;
+    if (p.kand && !p.ist) b.gewinne++;
+    if (p.ist && !p.kand) b.verluste++;
+    bilanz.set(p.id, b);
   }
-  const vorsprung = Math.round(summe * 100) / 100;
-  // Ein Rückfall wiegt schwerer als jeder Vorsprung: eine Fassung, die eine bisher sichere Aufgabe verliert, ist
-  // keine Verbesserung, auch wenn sie anderswo glänzt.
+  const siege = [...bilanz.values()].reduce((s, b) => s + b.gewinne, 0);
+  const niederlagen = [...bilanz.values()].reduce((s, b) => s + b.verluste, 0);
+  const vorsprung = Math.round(A.je.reduce((s, a) => {
+    const b = B.je.find((x) => x.id === a.id);
+    return s + (b ? b.quote - a.quote : 0);
+  }, 0) * 100) / 100;
+  // Ein Rückfall wiegt schwerer als jeder Vorsprung: eine Fassung, die eine Aufgabe netto verliert, ist keine
+  // Verbesserung, auch wenn sie anderswo glänzt. Netto heißt: mehr verlorene als gewonnene Vergleiche bei dieser
+  // Aufgabe – ein einzelner Aussetzer auf einer Münzwurf-Aufgabe kippt die Sache damit nicht.
+  const zurueck = [...bilanz.values()].filter((b) => b.verluste > b.gewinne)
+    .map((b) => b.name + ' ' + b.kandBestanden + ' von ' + b.vergleiche + ' statt ' + b.istBestanden);
   if (zurueck.length) return { art: 'bleibt', grund: 'fällt zurück bei ' + zurueck.join(', '), vorsprung };
-  if (!vor.length) {
+  const vor = [...bilanz.values()].filter((b) => b.gewinne > 0)
+    .map((b) => b.name + ' ' + b.kandBestanden + ' von ' + b.vergleiche + ' statt ' + b.istBestanden);
+  if (!siege) {
     return { art: 'bleibt', grund: 'kein Vorsprung' + (A.instabil ? ', ' + A.instabil + ' Aufgabe(n) schwanken' : ''), vorsprung };
   }
-  // Ein Vorsprung kann ein einzelner Glückstreffer sein – auch nach der letzten Runde. Geprüft wird deshalb zweifach:
-  // die Quote muss deutlich besser sein (MINDESTENS) und es müssen mindestens TREFFER_MIN Messungen mehr gewonnen
-  // worden sein. Ein einzelner Glückstreffer erfüllt beides nicht.
-  if (vorsprung < MINDESTENS || trefferPlus < TREFFER_MIN) {
-    const dünn = 'Vorsprung zu dünn nach ' + n + ' Durchgängen: ' + vor.join(', ');
-    return { art: n >= maxRunden ? 'bleibt' : 'nachmessen', grund: dünn, vorsprung };
+  // Belegt ist der Vorsprung erst, wenn ihn der Zufall nicht mehr erklärt. Sonst wird weiter gemessen – bis zur
+  // letzten Runde, danach bleibt es beim Alten.
+  const p = zufallsWahrscheinlichkeit(siege, niederlagen);
+  const belegt = siege >= TREFFER_MIN && p <= IRRTUM;
+  if (belegt) {
+    return { art: 'uebernehmen', grund: vor.join(', ') + ' (' + siege + ' Siege, ' + niederlagen + ' Niederlagen, Zufall ' + Math.round(p * 1000) / 10 + ' Prozent)', vorsprung };
   }
-  return { art: 'uebernehmen', grund: vor.join(', '), vorsprung };
+  const stand = vor.join(', ') + ' – aber nur ' + siege + ' Siege gegen ' + niederlagen + ' Niederlagen, in ' + ps.length + ' Vergleichen';
+  if (n >= maxRunden) return { art: 'bleibt', grund: 'Vorsprung zu dünn nach ' + n + ' Durchgängen: ' + stand, vorsprung };
+  return { art: 'nachmessen', grund: 'Vorsprung noch nicht belegt: ' + stand, vorsprung };
 }
 
 // Kurztext für die Anzeige: «2,3 von 4 Aufgaben in 3 Durchgängen».

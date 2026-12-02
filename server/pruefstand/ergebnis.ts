@@ -12,7 +12,14 @@ export type AufgabeTeil = { id: string; name: string; ok: boolean; punkte: numbe
 // «teilweise» markiert eine Nachmessung, die nur die strittigen Stufen gespielt hat. Sie zählt für das Urteil je
 // Aufgabe, aber nicht für die Anzeige des ganzen Laufs: dort fehlten ihr sonst die übrigen Stufen, und die Fassung sähe
 // schlechter aus, als sie ist.
-export type Ergebnis = { variante: string; slug: string; herkunft?: string; ok: boolean; punkte: number; dauer: number; versuche: number; pakete: number; fehler?: string; beleg?: string; abgebrochen?: boolean; vorab?: boolean; teilweise?: boolean; aufgaben?: AufgabeTeil[]; durchgaenge?: number; treffer?: number; tokens?: number };
+export type Ergebnis = {
+  variante: string; slug: string; herkunft?: string; ok: boolean; punkte: number; dauer: number; versuche: number;
+  pakete: number; fehler?: string; beleg?: string; abgebrochen?: boolean; vorab?: boolean; teilweise?: boolean;
+  aufgaben?: AufgabeTeil[]; durchgaenge?: number; treffer?: number; tokens?: number;
+  // Die Kennung des Prüfstandslaufs, in dem diese Messung entstand. Zwei Fassungen lassen sich nur vergleichen, wenn
+  // sie im selben Lauf gemessen wurden; daran hängt das Urteil (server/pruefstand/streuung.ts).
+  lauf?: string;
+};
 
 export const teil = (r: Ergebnis): AufgabeTeil => ({ id: r.slug, name: r.variante, ok: r.ok, punkte: r.punkte, dauer: r.dauer, versuche: r.versuche, pakete: r.pakete, fehler: r.fehler, beleg: r.beleg });
 

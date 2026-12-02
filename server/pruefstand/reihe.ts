@@ -20,9 +20,11 @@ export type Befund = {
   nachmessbar: Variante[];
 };
 
-// Wie viele Durchgänge ein Entwurf höchstens braucht, bevor er verworfen wird. Fünf ist die Grenze, bei der das Urteil
-// selbst nicht mehr nachmessen will; mehr Läufe kosten nur Zeit, ohne die Lage zu klären.
-export const HOECHSTENS = 5;
+// Wie viele Durchgänge ein Entwurf höchstens braucht, bevor er verworfen wird. Acht, nicht fünf: das Urteil verlangt
+// vier gewonnene Vergleiche ohne Niederlage (server/pruefstand/streuung.ts), und ein einzelner verlorener Vergleich
+// auf einer Münzwurf-Aufgabe ist keine Schwäche. Mit fünf Durchgängen wäre ein Entwurf, der die Lage wirklich
+// verbessert, aber einmal Pech hatte, nicht mehr zu belegen – er fiele durch, obwohl er besser ist.
+export const HOECHSTENS = 8;
 
 // Die Messreihen als Objekt, wie sie der Merker ablegt. Schlüssel ist «ist» oder der Entwurfsname; die Nummer der
 // Variante taugt nicht, weil sie sich mit der Reihenfolge der Vorschläge verschiebt.
@@ -59,7 +61,7 @@ export function beurteile(messungen: Map<string, Ergebnis[]>, varianten: Variant
     const rs = messungen.get(v.slug) || [];
     if (!rs.length) continue;
     if (rs.length < 2) { nachmessbar.push(v); continue; }
-    const u = streuung.urteil(ist, rs);
+    const u = streuung.urteil(ist, rs, HOECHSTENS);
     if (u.art === 'nachmessen') nachmessbar.push(v);
     else if (u.art === 'uebernehmen' && (!beste || u.vorsprung > beste.u.vorsprung)) beste = { v, u, n: rs.length };
   }
