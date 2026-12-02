@@ -149,25 +149,18 @@ export function vorschlaege(): string {
 
 const quote = (es: leiter.Eintrag[]) => (es.length ? Math.round((es.filter((e) => e.erfolg).length / es.length) * 100) / 100 : 0);
 
-// Ab wann eine Änderung als verschlechtert gilt: nicht bei jeder Schwankung. Zwei Versuche nach der Änderung sind
-// keine Messung – ein einzelner Fehlschlag bei vorher 75 Prozent sieht dann wie ein Rückfall um 25 Punkte aus, und
-// die Fassung wäre nach einem einzigen unglücklichen Lauf wieder weg. Deshalb mindestens drei Versuche, und der
-// Abstand muss größer sein als das, was der Zufall bei dieser Zahl von Versuchen erklärt (anderthalbfacher
-// Standardfehler). Bei 75 Prozent vorher sind das bei drei Versuchen 38 Punkte: erst wenn alle drei scheitern,
-// springt die Fassung zurück. Bei zwölf Versuchen genügt wieder der alte Wert von 15 Punkten.
+// Ab wann gilt eine Änderung als verschlechtert? Nicht bei jeder Schwankung. Zwei Versuche sind keine Messung – ein
+// einzelner Fehlschlag bei vorher 75 Prozent sieht dann wie ein Rückfall um 25 Punkte aus, und eine gute Fassung wäre
+// nach einem unglücklichen Lauf wieder weg.
+//
+// Ein prozentualer Abstand taugt dafür aber nicht, sobald die Quote ohnehin niedrig ist: In echter Arbeit liegt der
+// Umsetzer bei rund 29 Prozent. Fällt er auf null, sind das 29 Punkte – und doch ist das bei drei Versuchen auch
+// einer guten Fassung in fast jedem dritten Fall zuzutrauen. Deshalb entscheidet ein exakter einseitiger Test: Wie
+// wahrscheinlich sind höchstens so viele Erfolge, wenn die Änderung gar nichts bewirkt hätte? Erst unter zehn
+// Prozent gilt der Rückfall als belegt. Bei niedriger Quote braucht es dafür mehr Versuche (bei 29 Prozent etwa
+// sieben Fehlschläge in Folge) – das ist keine Schwäche, sondern der Preis dafür, nichts auf Verdacht zu verwerfen.
+// Solange nichts belegt ist, wartet die Messung weiter, statt vorschnell «gehalten» zu sagen.
 export const MINDESTVERSUCHE = 3;
-export function rueckfallSchwelle(qv: number, n: number): number {
-  const se = n > 0 ? Math.sqrt(Math.max(qv * (1 - qv), 0.0004) / n) : 1;
-  return Math.max(0.15, Math.round(1.5 * se * 100) / 100);
-}
-
-// Reicht ein prozentualer Abstand als Beweis? Nein, sobald die Erfolgsquote ohnehin niedrig ist. In echter Arbeit
-// liegt der Umsetzer bei rund 29 Prozent; fällt er auf null, sind das 29 Punkte – aber bei drei Versuchen ist das
-// auch bei einer guten Fassung in jedem dritten Fall zu erwarten. Deshalb entscheidet hier ein exakter einseitiger
-// Test: Wie wahrscheinlich sind höchstens so viele Erfolge, wenn die Fassung gar nichts verändert hätte? Erst unter
-// zehn Prozent gilt der Rückfall als belegt. Bei niedriger Quote braucht es dafür mehr Versuche (bei 29 Prozent etwa
-// sieben Fehlschläge in Folge) – das ist keine Schwäche, sondern der Preis dafür, keine Fassung auf Verdacht zu
-// verwerfen. Solange nichts belegt ist, wartet die Bewährung, statt vorschnell «gehalten» zu sagen.
 export const IRRTUM = 0.1;
 export const HOECHSTVERSUCHE = 12;
 function binom(n: number, k: number): number { let r = 1; for (let i = 1; i <= k; i++) r = (r * (n - k + i)) / i; return r; }
@@ -255,8 +248,9 @@ async function bewerten(h: Haken, st: Stand) {
   const qn = quote(nach); const qv = vor.length ? quote(vor) : o.quoteVorher;
   // Ohne Messdaten wird nichts behauptet: die Änderung bleibt stehen, die Bewertung wartet auf den nächsten Lauf.
   if (nach.length < MINDESTVERSUCHE) { st.seitAenderung = st.zaehler - 1; return; }
-  const schlechter = qv > 0 && qn < qv - rueckfallSchwelle(qv, nach.length);
-  if (schlechter) {
+  const belegt = rueckfallBelegt(qv, nach.filter((e) => e.erfolg).length, nach.length);
+  if (!belegt && qn < qv - 0.05 && nach.length < HOECHSTVERSUCHE) { st.seitAenderung = st.zaehler - 1; return; }
+  if (belegt) {
     const r = stellen(o.schluessel, o.alt, 'Rücknahme durch den Hüter, Erfolg von ' + qv + ' auf ' + qn + ' gefallen');
     zeile({ at: new Date().toISOString(), art: 'zurueckgenommen', schluessel: o.schluessel, alt: o.neu, neu: o.alt, grund: r.text, quoteVorher: qv, quoteNachher: qn, versuche: nach.length });
     h.post('↩ Hüter: ' + (REGLER.find((x) => x.schluessel === o.schluessel)?.name || o.schluessel) + ' wieder auf ' + o.alt + ' zurückgenommen. Die Erfolgsquote fiel von ' + Math.round(qv * 100) + ' auf ' + Math.round(qn * 100) + ' Prozent (' + nach.length + ' Versuche nach der Änderung).');

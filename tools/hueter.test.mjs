@@ -136,19 +136,18 @@ assert.match(q, /was === 'hueter' && m === 'GET'/, 'die Anzeige des Hüters hat 
 
 // K9: Eine Bewährung nach zwei Läufen ist keine Messung. Vorher sprang eine Fassung schon nach zwei Versuchen
 // zurück, sobald einer scheiterte – bei vorher 75 Prozent sah das wie ein Rückfall um 25 Punkte aus, obwohl es ein
-// einziger unglücklicher Lauf war. Jetzt sind mindestens drei Versuche nötig, und der Abstand muss größer sein als
-// das, was der Zufall bei dieser Zahl von Versuchen erklärt.
+// einziger unglücklicher Lauf war. Jetzt entscheidet ein einseitiger Test: erst wenn so wenige Erfolge unter einer
+// unveränderten Fassung unwahrscheinlich sind, gilt der Rückfall als belegt.
 {
   assert.equal(hueter.MINDESTVERSUCHE, 3, 'drei Versuche sind das Minimum');
-  const s3 = hueter.rueckfallSchwelle(0.75, 3);
-  assert.ok(s3 > 0.3, 'bei drei Versuchen ist ein einzelner Fehlschlag kein Rückfall: ' + s3);
-  assert.ok(s3 < 0.5, 'aber drei Fehlschläge genügen: ' + s3);
-  const s4 = hueter.rueckfallSchwelle(0.75, 4);
-  assert.ok(s4 < s3, 'mit mehr Versuchen wird die Schwelle kleiner');
-  const s12 = hueter.rueckfallSchwelle(0.75, 12);
-  assert.ok(s12 >= 0.15 && s12 <= 0.2, 'bei zwölf Versuchen gilt wieder der alte Wert von 15 Punkten: ' + s12);
-  assert.equal(hueter.rueckfallSchwelle(0.75, 50), 0.15, 'viele Versuche: die Untergrenze von 15 Punkten bleibt');
-  assert.equal(hueter.rueckfallSchwelle(1, 5), 0.15, 'eine lückenlose Quote fällt nie unter die Untergrenze');
+  assert.equal(hueter.IRRTUM, 0.1, 'zehn Prozent Irrtumswahrscheinlichkeit');
+  assert.equal(hueter.rueckfallBelegt(0.75, 1, 3), false, 'ein Fehlschlag von drei ist kein Rückfall');
+  assert.equal(hueter.rueckfallBelegt(0.75, 0, 3), true, 'drei Fehlschläge von drei sind einer');
+  assert.equal(hueter.rueckfallBelegt(1, 2, 3), true, 'bei einer lückenlosen Quote ist schon ein Fehlschlag auffällig');
+  assert.equal(hueter.rueckfallBelegt(0.5, 1, 6), false, 'zwei Fehlschläge von sechs sind bei 50 Prozent normal');
+  assert.equal(hueter.rueckfallBelegt(0.5, 0, 6), true, 'sechs Fehlschläge von sechs sind keiner');
+  assert.equal(hueter.rueckfallBelegt(0.29, 0, 3), false, 'bei 29 Prozent brauchen drei Fehlschläge mehr Beweise');
+  assert.ok(hueter.HOECHSTVERSUCHE > hueter.MINDESTVERSUCHE, 'die Geduld ist länger als das Minimum');
 }
 
 // K10: Eine Bewährung gehört zu der Fassung, die gerade die Datei ist. Wird inzwischen weitergeschrieben oder
