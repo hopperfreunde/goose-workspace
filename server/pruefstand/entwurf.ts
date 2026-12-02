@@ -25,6 +25,17 @@ export type Kandidat = { entwurf: Entwurf; dateien: Record<string, string> };
 // Nur das, was für die Begründung gebraucht wird: der Beleg eines Fehlschlags.
 export type Beleg = { variante: string; beleg?: string; fehler?: string };
 
+// Ein Beleg als eine Zeile für den Hüter. Bisher wurde nur der Beleg gezeigt; der enthielt bei einem gescheiterten
+// Prüfbefehl bloss «node pruefen.mjs (exit 1)», während die Stufe und die Ursache im Feld «fehler» standen. Der Hüter
+// bekam damit genau die nichtssagende Hälfte und riet, welche Anweisung fehlt. Jetzt steht beides da, die Ausgabe des
+// Prüfbefehls dahinter.
+export function belegText(b: Beleg): string {
+  const fehler = String(b.fehler || '').trim();
+  const beleg = String(b.beleg || '').trim();
+  if (fehler && beleg && beleg !== fehler) return fehler + ' → ' + beleg;
+  return fehler || beleg || 'ohne Angabe';
+}
+
 // Die beiden Ergebnisse der letzten Anfrage: was angenommen wurde und was warum nicht. Beides gehört in die Anzeige,
 // damit «der Hüter hat nichts geschickt» nicht mit «seine Idee wurde abgelehnt» verwechselt wird.
 let letzte: Kandidat[] = [];
@@ -99,7 +110,8 @@ export async function kandidaten(h: Haupt, o: { key: string; text: string; bishe
     + '\n\nSo läuft der Lauf: Der Planer zerlegt die Aufgabe, der Umsetzer setzt Pakete um, der Prüfer urteilt, danach wird zusammengeführt. '
     + 'Geprüft wird am Ende mit node pruefen.mjs; nur dieses Ergebnis zählt.\n\n'
     + 'Deutung der letzten Fehlschläge (Stufe · Klasse — Ursache · Hebel):\n' + (deutung || 'noch keine Messung, die sich deuten lässt')
-    + '\n\nRohe Belege der letzten Läufe:\n' + (bisher.length ? bisher.map((b) => '- [' + b.variante + '] ' + (b.beleg || b.fehler || 'ohne Angabe')).join('\n') : 'noch keine')
+    + '\n\nRohe Belege der letzten Läufe (Stufe und Ursache; «→» ist die Ausgabe des Prüfbefehls):\n'
+    + (bisher.length ? bisher.map((b) => '- [' + b.variante + '] ' + belegText(b)).join('\n') : 'noch keine')
     + '\n\nIn dieser Richtung wurde schon gemessen (neueste zuerst):\n' + (versuche.hinweis(key) || 'noch nichts')
     + '\n\nIm Archiv (besteht genauso oft wie die jetzige Fassung, teils günstiger – Vorlagen zum Weiterbauen):\n'
     + (front.alsText(saat) || 'noch nichts')

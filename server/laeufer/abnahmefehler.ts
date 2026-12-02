@@ -29,13 +29,26 @@ export function grundVon(out: string): string {
 // sagt nur, DASS es scheiterte – nicht warum. Der Prüfstand nahm bisher nur die erste und gab sie an den Hüter
 // weiter; der las jede Nacht «node pruefen.mjs (exit 1)» und schlug deshalb immer dasselbe vor. Hier bleiben Anfang
 // und Ende erhalten, einzeilig, damit der Text in ein Feld passt.
+// Die Zeile, die den Fehler benennt. Bei einem Absturz steht sie mitten im Stapelaufruf («Error: brutto ist noch nicht
+// umgesetzt»), während die letzten Zeilen nur «at …» und «Node.js v24.x» sind. Wer nur Anfang und Ende nimmt, reicht
+// dem Hüter genau die nichtssagenden Zeilen weiter – er las deshalb jede Nacht «node pruefen.mjs (exit 1)» und schlug
+// immer dieselbe Rundungsregel vor. Deshalb wird zuerst nach einer Zeile gesucht, die die Ursache nennt.
+// Die geprüfte Zusicherung ist der beste Beleg («FEHLER brutto(999, 7) = 1068, erwartet 1069»), danach die Zeile
+// eines Absturzes («Error: brutto ist noch nicht umgesetzt»). Die Zusammenfassung «PRUEFUNG FEHLGESCHLAGEN: 1 von 16»
+// sagt nur, wie viele Fälle scheiterten, nicht welcher.
+const ABWEICHUNG = /^FEHLER\b/;
+const ABSTURZ = /^(Error|TypeError|RangeError|SyntaxError|ReferenceError|AssertionError|Zeitueberschreitung)\b/;
+
 export function grundAusfuehrlich(out: string, letzte = 2, grenze = 400): string {
   const z = (out || '').split(/\r\n|\r|\n/).map((l) => l.trim())
     .filter((l) => l && !/^(ERGEBNIS|STATUS|PRUEFER|DIFF_ZEILEN|FEHLERART|GEAENDERT|HINWEIS|ABNAHME|NICHT_GESTARTET|WARNUNG)=/.test(l));
   if (!z.length) return 'Abnahme fehlgeschlagen';
   const kopf = z[0];
-  const rest = z.slice(1).filter((l) => l !== kopf).slice(-letzte);
-  return [kopf, ...rest].join(' · ').slice(0, grenze);
+  const rest = z.slice(1).filter((l) => l !== kopf);
+  const hinten = [...rest].reverse();
+  const ursache = hinten.find((l) => ABWEICHUNG.test(l)) || hinten.find((l) => ABSTURZ.test(l));
+  const auswahl = ursache ? [ursache] : rest.slice(-letzte);
+  return [...new Set([kopf, ...auswahl])].join(' · ').slice(0, grenze);
 }
 
 export function istAbnahmeOderUmgebung(out: string): boolean {
