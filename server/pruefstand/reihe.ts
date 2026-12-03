@@ -18,6 +18,9 @@ export type Befund = {
   // Entwürfe, über die noch nicht entschieden ist: zu wenige Durchgänge oder ein zu dünner Vorsprung. Sie bleiben
   // gemerkt und treten im nächsten Leerlauf wieder an.
   nachmessbar: Variante[];
+  // Gesetzt, wenn die Leiter selbst der Grund ist: Beide Fassungen bestehen alles, also kann kein weiterer Durchgang
+  // etwas zeigen. Der Satz gehört in die Anzeige, sonst sieht es aus, als sei der Entwurf einfach verworfen worden.
+  gesaettigt?: string;
 };
 
 // Wie viele Durchgänge ein Entwurf höchstens braucht, bevor er verworfen wird. Acht, nicht fünf: das Urteil verlangt
@@ -59,6 +62,7 @@ export function beurteile(messungen: Map<string, Ergebnis[]>, varianten: Variant
   const ist = messungen.get('ist') || [];
   const nachmessbar: Variante[] = [];
   let beste: { v: Variante; u: streuung.Entscheidung; n: number } | null = null;
+  let gesaettigt: string | undefined;
   for (const v of varianten) {
     if (v.herkunft !== 'hueter') continue;
     const rs = messungen.get(v.slug) || [];
@@ -67,8 +71,11 @@ export function beurteile(messungen: Map<string, Ergebnis[]>, varianten: Variant
     const u = streuung.urteil(ist, rs, HOECHSTENS);
     if (u.art === 'nachmessen') nachmessbar.push(v);
     else if (u.art === 'uebernehmen' && (!beste || u.vorsprung > beste.u.vorsprung)) beste = { v, u, n: rs.length };
+    // Eine gesättigte Leiter wird gemeldet, nicht verschwiegen: der Entwurf ist nicht widerlegt, die Aufgabe reicht nur
+    // nicht, um ihn zu beurteilen. Der nächste Vorschlag des Hüters braucht also eine härtere Stufe.
+    else if (u.satt && !gesaettigt) gesaettigt = 'Prüfstand: «' + v.name + '» ' + u.grund;
   }
-  if (!beste) return { wahl: null, grund: null, durchgaenge: 0, nachmessbar };
+  if (!beste) return { wahl: null, grund: null, durchgaenge: 0, nachmessbar, gesaettigt };
   return {
     wahl: beste.v, durchgaenge: beste.n, nachmessbar: [],
     grund: 'Prüfstand über ' + beste.n + ' Läufe: «' + beste.v.name + '» ' + beste.u.grund,

@@ -172,4 +172,22 @@ const mehrfach = (slug, liste) => liste.map((b, i) => erg(slug, b, 200 + i));
   assert.ok(streuung.zufallsWahrscheinlichkeit(5, 0) < 0.1, 'fünf aus fünf reicht');
 }
 
+// K14: Eine gesättigte Leiter trennt nicht mehr. Bestehen beide Fassungen in drei Durchgängen jede Stufe, sagt das
+// Urteil, dass eine härtere Stufe fehlt – statt weiter zumessen, was sich nicht mehr ändern kann.
+{
+  const alle = [true, true, true, true];
+  const ist = mehrfach('ist', [alle, alle, alle]);
+  const kand = mehrfach('k', [alle, alle, alle]);
+  const u = streuung.urteil(ist, kand, 8);
+  assert.equal(u.art, 'bleibt', 'Gleichstand bleibt Gleichstand');
+  assert.equal(u.satt, true, 'die Leiter gilt als gesättigt');
+  assert.match(u.grund, /härtere Stufe/, 'der Grund nennt den Weg heraus');
+  // Zwei Durchgänge sind noch kein Befund: weniger wäre ein einzelner guter Tag.
+  const kurz = streuung.urteil(mehrfach('ist', [alle, alle]), mehrfach('k', [alle, alle]));
+  assert.notEqual(kurz.satt, true, 'zwei Durchgänge belegen keine Sättigung');
+  // Und wer eine Stufe verliert, ist nicht gesättigt, sondern schlechter.
+  const verliert = streuung.urteil(mehrfach('ist', [alle, alle, alle]), mehrfach('k', [alle, alle, [true, true, true, false]].map((b) => b.map(Boolean))));
+  assert.notEqual(verliert.satt, true, 'ein Rückfall ist keine Sättigung');
+}
+
 console.log('Streuung: alle Pruefungen bestanden');

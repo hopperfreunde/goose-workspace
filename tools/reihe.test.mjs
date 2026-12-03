@@ -88,4 +88,18 @@ const basis = { slug: 'ist', name: 'Jetzige Fassung', herkunft: 'jetzt', dateien
   assert.equal(m.get('v2'), undefined, 'kein Eintrag unter einem Namen, den es nicht gibt');
 }
 
+// K9: Eine gesättigte Leiter wird gemeldet. Bestehen beide Fassungen in drei Durchgängen alles, ist der Entwurf nicht
+// widerlegt – die Aufgabe ist zu leicht. Der Satz gehört in den Befund, sonst sieht es nach stillem Verwerfen aus.
+{
+  const alle = [true, true, true, true];
+  const m = new Map([
+    ['ist', [alle, alle, alle].map((b) => mess('einfach', b.every(Boolean)))],
+    ['planer-json', [alle, alle, alle].map((b) => mess('einfach', b.every(Boolean)))],
+  ]);
+  const u = reihe.beurteile(m, [basis, v('planer-json')]);
+  assert.equal(u.wahl, null, 'Gleichstand wird nicht übernommen');
+  assert.equal(u.nachmessbar.length, 0, 'weiter messen bringt nichts');
+  assert.match(String(u.gesaettigt), /härtere Stufe/, 'der Befund sagt, dass die Leiter zu leicht ist');
+}
+
 console.log('reihe: alle Prüfungen bestanden');

@@ -383,7 +383,7 @@ async function durchlauf(h: Haupt, key: string, automatisch: boolean) {
     // Einzellauf (server/pruefstand/streuung.ts), nur mit einer Messreihe, die ein einzelner Lauf nicht hergibt. Ohne
     // das begann in jedem Lauf ein neuer Text bei null Messungen, und ein Unterschied war nie zu belegen.
     const reiheBefund = wahl
-      ? { wahl: null as Variante | null, grund: null as string | null, durchgaenge: 0, nachmessbar: [] as Variante[] }
+      ? { wahl: null as Variante | null, grund: null as string | null, durchgaenge: 0, nachmessbar: [] as Variante[], gesaettigt: undefined as string | undefined }
       : reihe.beurteile(messungen, varianten);
     if (!wahl && reiheBefund.wahl) { wahl = reiheBefund.wahl; grund = reiheBefund.grund; }
     if (!wahl && ist) {
@@ -449,6 +449,9 @@ async function durchlauf(h: Haupt, key: string, automatisch: boolean) {
       rueckprobe.loesche(); // der Stand hat sich weiterbewegt, die Probe ist erledigt
     }
     if (befund && !wahl) gewaehlt += ' — ' + befund.grund;
+    // Eine gesättigte Leiter wird benannt, nicht verschwiegen: der Entwurf ist nicht widerlegt, die Aufgabe reicht nur
+    // nicht, ihn zu beurteilen. Ohne diesen Satz sähe es aus, als sei der Vorschlag achtlos verworfen worden.
+    if (!wahl && reiheBefund.gesaettigt) gewaehlt = reiheBefund.gesaettigt;
     if (wahl && grund) {
       const v = wahl;
       // Ein gewonnener Satz wird Datei für Datei zur Fassung, gleich ob er vom Hüter oder aus der Ablage kommt: der

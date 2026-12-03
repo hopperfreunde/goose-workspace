@@ -15,7 +15,9 @@ import type { Ergebnis } from './lauf.ts';
 // Durchgänge ab, sobald eine Nachmessung nur einen Teil der Stufen spielt.
 export type AufgabeLage = { id: string; name: string; treffer: number; n: number; quote: number; punkte: number };
 export type Lage = { n: number; treffer: number; punkte: number; je: AufgabeLage[]; instabil: number };
-export type Entscheidung = { art: 'uebernehmen' | 'bleibt' | 'nachmessen'; grund: string; vorsprung: number };
+// «satt» heißt: Beide Fassungen bestehen in allen Durchgängen jede Stufe. Dann kann kein weiterer Durchgang einen
+// Unterschied zeigen, und die Anzeige soll das sagen dürfen, statt «nachmessen» zu versprechen.
+export type Entscheidung = { art: 'uebernehmen' | 'bleibt' | 'nachmessen'; grund: string; vorsprung: number; satt?: boolean };
 
 // Ein Vergleich: dieselbe Aufgabe in demselben Durchgang, einmal von der jetzigen Fassung, einmal vom Kandidaten.
 export type Vergleich = { id: string; name: string; ist: boolean; kand: boolean };
@@ -120,6 +122,11 @@ const IRRTUM = 0.1;
 // So viele Siege muss ein Vorsprung mindestens haben. Vier, weil bei drei Siegen die Münze allein in jedem achten
 // Fall gewinnt – das liegt über dem Maßstab. Vier Siege aus vier Vergleichen ergeben 6,25 Prozent.
 const TREFFER_MIN = 4;
+// Ab wann eine gesättigte Leiter als gesättigt gilt. Drei Durchgänge, weil das dieselbe Zahl ist, mit der auch der
+// Hüter eine Änderung bewertet: weniger wäre ein einzelner guter Tag. Am 3. Dezember verlangte der Prüfstand acht
+// Durchgänge, obwohl in jedem alle fünf Stufen bestanden wurden – zwei Stunden und achtzehn Millionen Tokens für ein
+// Ergebnis, das nach dem ersten Durchgang feststand. Eine zu leichte Leiter ist keine Messung, sondern eine Pause.
+const GESAETTIGT_AB = 3;
 // Der Vorsprung für die Anzeige: Summe der Quotendifferenzen. Er entscheidet nicht mehr, sondern ordnet nur mehrere
 // Kandidaten, wenn ohnehin einer übernommen wird.
 
@@ -156,6 +163,15 @@ export function urteil(ist: Ergebnis[], kand: Ergebnis[], maxRunden = 5): Entsch
   if (zurueck.length) return { art: 'bleibt', grund: 'fällt zurück bei ' + zurueck.join(', '), vorsprung };
   const vor = [...bilanz.values()].filter((b) => b.gewinne > 0)
     .map((b) => b.name + ' ' + b.kandBestanden + ' von ' + b.vergleiche + ' statt ' + b.istBestanden);
+  // Eine gesättigte Leiter: besteht jede Fassung in jedem gepaarten Durchgang jede Stufe, kann kein weiterer
+  // Durchgang einen Unterschied zeigen. Dann wird gesagt, was Sache ist, statt bis zur achten Runde weiterzumessen.
+  // Der Entwurf ist damit nicht verworfen – nur diese Aufgabe kann ihn nicht beurteilen.
+  if (!siege && !niederlagen && n >= GESAETTIGT_AB && ps.every((x) => x.ist && x.kand)) {
+    return {
+      art: 'bleibt', vorsprung: 0, satt: true,
+      grund: 'beide bestehen alle ' + bilanz.size + ' Stufen in ' + n + ' Durchgängen – diese Leiter trennt nicht mehr, sie braucht eine härtere Stufe',
+    };
+  }
   if (!siege) {
     return { art: 'bleibt', grund: 'kein Vorsprung' + (A.instabil ? ', ' + A.instabil + ' Aufgabe(n) schwanken' : ''), vorsprung };
   }
