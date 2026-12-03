@@ -8,6 +8,7 @@ import { Control } from './Control';
 import { ChatVerhalten } from './ChatVerhalten';
 import { UpdateBox } from './UpdateBox';
 import { Werkstatt } from './Werkstatt';
+import { VpnBox } from './VpnBox';
 
 type Props = {
   tab: string; recipes: any[]; chatId: string | null; chatReady: boolean;
@@ -78,14 +79,14 @@ function General(p: Props & { part: 'general' | 'git' }) {
 }
 
 
-const STABS: [string, string][] = [['allgemein', 'Allgemein'], ['rollen', 'Rollen'], ['modelle', 'Modelle'], ['konten', 'Schlüssel und Konten'], ['kosten', 'Limits und Kosten'], ['anmeldungen', 'Anmeldungen'], ['git', 'Git und Merge'], ['sprache', 'Sprache'], ['chatverhalten', 'Chatverhalten'], ['updates', 'Updates']];
+const STABS: [string, string][] = [['allgemein', 'Allgemein'], ['rollen', 'Rollen'], ['modelle', 'Modelle'], ['konten', 'Schlüssel und Konten'], ['kosten', 'Limits und Kosten'], ['anmeldungen', 'Anmeldungen'], ['vpn', 'TU VPN'], ['git', 'Git und Merge'], ['sprache', 'Sprache'], ['chatverhalten', 'Chatverhalten'], ['updates', 'Updates']];
 function Settings(p: Props) {
   const [t, setT] = useState(p.stub || 'allgemein'); const [target, setTarget] = useState('');
   // Kommt der Wunsch von aussen (Hinweis in der Kopfleiste), springt die Seite auf diesen Stab und meldet ihn als erledigt.
   useEffect(() => { if (p.stub) { setT(p.stub); if (p.onStubDone) p.onStubDone(); } }, [p.stub, p.stubZ]);
   const ll = useLL(p.notify);
   const body = t === 'allgemein' ? <General {...p} part="general" /> : t === 'git' ? <General {...p} part="git" /> : t === 'rollen' ? <Roles ll={ll} notify={p.notify} goModels={(role) => { setTarget(role); setT('modelle'); }} /> : t === 'modelle' ? <Models ll={ll} notify={p.notify} target={target} onBack={() => { setTarget(''); setT('rollen'); }} />
-    : t === 'konten' ? <Accounts ll={ll} notify={p.notify} /> : t === 'kosten' ? <Control ll={ll} notify={p.notify} /> : t === 'anmeldungen' ? <div style={css('display:flex;flex-direction:column;gap:14px')}><GitHubBox notify={p.notify} /><Providers notify={p.notify} /></div> : t === 'chatverhalten' ? <ChatVerhalten notify={p.notify} /> : t === 'updates' ? <UpdateBox notify={p.notify} /> : <Speech notify={p.notify} />;
+    : t === 'konten' ? <Accounts ll={ll} notify={p.notify} /> : t === 'kosten' ? <Control ll={ll} notify={p.notify} /> : t === 'anmeldungen' ? <div style={css('display:flex;flex-direction:column;gap:14px')}><GitHubBox notify={p.notify} /><Providers notify={p.notify} /></div> : t === 'vpn' ? <VpnBox notify={p.notify} /> : t === 'chatverhalten' ? <ChatVerhalten notify={p.notify} /> : t === 'updates' ? <UpdateBox notify={p.notify} /> : <Speech notify={p.notify} />;
   return (
     <div style={css('display:flex;gap:18px;align-items:flex-start;width:100%')}>
       <nav style={css('flex:0 0 170px;display:flex;flex-direction:column;gap:2px;position:sticky;top:0')}>

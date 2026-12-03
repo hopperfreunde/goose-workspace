@@ -54,7 +54,7 @@ import { WEITER } from './routen/weiter.ts';
 import { routenLauf } from './routen/lauf.ts';
 import { routenAndroid } from './routen/android.ts';
 import { routenGitbuch, init as hauptInit13 } from './routen/gitbuch.ts';
-import { routenUpdate, init as hauptInit14 } from './routen/update.ts';
+import { routenUpdate, init as hauptInit14 } from './routen/update.ts'; import { routenVpn, init as hauptInit15 } from './routen/vpn.ts';
 import * as update from './update.ts';
 import { init as hauptInit1 } from './einspielen.ts';
 import { init as hauptInit2 } from './laeufer/verlauf.ts';
@@ -160,7 +160,7 @@ const haupt = {
   get userMessages() { return userMessages; },
 };
 export type Haupt = typeof haupt;
-hauptInit1(haupt); hauptInit2(haupt); hauptInit3(haupt); hauptInit4(haupt); hauptInit5(haupt); hauptInit6(haupt); hauptInit7(haupt); hauptInit8(haupt); hauptInit9(haupt); hauptInit10(haupt); hauptInit11(haupt); hauptInit12(haupt); hauptInit13(haupt); hauptInit14(haupt); update.init(haupt);
+hauptInit1(haupt); hauptInit2(haupt); hauptInit3(haupt); hauptInit4(haupt); hauptInit5(haupt); hauptInit6(haupt); hauptInit7(haupt); hauptInit8(haupt); hauptInit9(haupt); hauptInit10(haupt); hauptInit11(haupt); hauptInit12(haupt); hauptInit13(haupt); hauptInit14(haupt); hauptInit15(haupt); update.init(haupt);
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATA = path.join(ROOT, 'data');
@@ -1655,7 +1655,7 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { ok: true });
     }
     { const r = await routenAnbieter(req, res, url, m, parts); if (r !== WEITER) return; }
-    { const r = await routenUpdate(req, res, url, m); if (r !== WEITER) return; }
+    { const r = await routenUpdate(req, res, url, m); if (r !== WEITER) return; } { const r = await routenVpn(req, res, url, m); if (r !== WEITER) return; }
     if (url.pathname === '/api/bericht/vorschau' && m === 'GET') { const z = (k: string) => Math.max(0, Math.min(100, Math.round(Number(url.searchParams.get(k) ?? 50) || 0))); return json(res, 200, { text: bericht.bauen(bericht.BEISPIEL, z('fach'), z('laenge')), stufe: bericht.stufeVon(z('fach')) }); }
     if (url.pathname === '/api/settings' && m === 'GET') return json(res, 200, settingsView());
     if (url.pathname === '/api/settings' && m === 'PUT') {
