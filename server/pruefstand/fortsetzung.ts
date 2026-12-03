@@ -30,3 +30,15 @@ export function kennung(gemerkt: { lauf?: string; basis?: string } | null, basis
   if (gemerkt?.lauf && gemerkt.basis === basisJetzt) return gemerkt.lauf;
   return jetzt.toISOString().replace(/[:.]/g, '-');
 }
+
+// Die Kennung für diesen Durchgang. Ein angefangener Lauf behält sie, damit seine halben Messungen weiter zählen.
+// Ist unter ihr aber schon jede Fassung einmal vollständig gemessen, ist der Durchgang fertig: dann beginnt ein
+// neuer mit neuer Kennung. Ohne diesen Wechsel würde jeder weitere Leerlauf denselben vollständigen Satz nur noch
+// beurteilen und nie wieder messen – der Kandidat käme nie über einen Durchgang hinaus, und «nachmessen» bliebe
+// eine Ankündigung.
+export function kennungFuer(slugs: string[], messungen: Map<string, Ergebnis[]>, gemerkt: { lauf?: string; basis?: string } | null, basisJetzt: string, jetzt = new Date()): string {
+  const k = kennung(gemerkt, basisJetzt, jetzt);
+  if (!slugs.length) return k;
+  const alt = fertige(messungen, k);
+  return alt.size >= slugs.length ? kennung(null, basisJetzt, jetzt) : k;
+}

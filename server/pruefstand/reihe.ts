@@ -45,7 +45,10 @@ export function ausMerker(varianten: Variante[], gemerkt: Reihen | undefined): M
   if (!gemerkt) return m;
   for (const v of varianten) {
     const alt = gemerkt[v.slug === 'ist' ? 'ist' : v.name];
-    if (alt?.length) m.set(v.slug, [...alt]);
+    // Die Kennung der alten Zeile («v2») gilt nur für den Lauf, in dem sie entstand. Tritt derselbe Entwurf jetzt als
+    // «v1» an, muss seine Zeile diesen Namen tragen: sonst sucht das Urteil die Fassung unter einem Namen, den es in
+    // diesem Lauf nicht gibt, und der Lauf scheitert an einer Stelle, die gar nicht gemeint war.
+    if (alt?.length) m.set(v.slug, alt.map((r) => ({ ...r, slug: v.slug })));
   }
   return m;
 }

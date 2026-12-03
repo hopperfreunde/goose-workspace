@@ -75,4 +75,17 @@ const basis = { slug: 'ist', name: 'Jetzige Fassung', herkunft: 'jetzt', dateien
   assert.equal(reihe.weiterText([], m), '');
 }
 
+// K8: Eine gemerkte Zeile trägt den Namen, unter dem der Entwurf jetzt antritt. Sonst sucht das Urteil die Fassung
+// unter einem Namen, den es in diesem Lauf nicht gibt – daran ist der Prüfstand am 3. Dezember gescheitert, als ein
+// Entwurf aus zwei Vorschlägen allein antrat und seine alte Zeile noch «v2» hiess.
+{
+  const gemerkt = { ist: [mess('einfach', true)], 'zweiter': [{ ...mess('schwer', false), slug: 'v2' }] };
+  // Derselbe Entwurf tritt jetzt als «v1» an, gemerkt ist er unter seinem Namen «zweiter».
+  const jetzt = { slug: 'v1', name: 'zweiter', herkunft: 'hueter', dateien: {} };
+  const m = reihe.ausMerker([basis, jetzt], gemerkt);
+  assert.equal(m.get('v1')?.[0]?.slug, 'v1', 'aus v2 wird v1, wenn der Entwurf jetzt allein antritt');
+  assert.ok(m.get('ist'), 'die jetzige Fassung behaelt ihre Zeile');
+  assert.equal(m.get('v2'), undefined, 'kein Eintrag unter einem Namen, den es nicht gibt');
+}
+
 console.log('reihe: alle Prüfungen bestanden');

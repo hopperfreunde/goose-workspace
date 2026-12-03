@@ -267,12 +267,14 @@ async function durchlauf(h: Haupt, key: string, automatisch: boolean) {
     // Ein angefangener Lauf wird fortgesetzt, nicht neu begonnen: Die Kennung bleibt, damit seine schon vollständigen
     // Messungen gültig bleiben und mit den neuen gepaart werden (server/pruefstand/fortsetzung.ts).
     const basisJetzt = offen.basis(text);
-    const laufId = fortsetzung.kennung(gemerkt && gemerkt.basis === basisJetzt ? gemerkt : null, basisJetzt);
     const ergebnisse: Ergebnis[] = [];
     // Alle Messungen je Fassung, damit eine Nachmessung das Ergebnis mitteln kann statt es zu überschreiben. Dazu
     // kommen die Durchgänge aus früheren Leerläufen: derselbe Entwurf tritt wieder an, also zählt seine Reihe weiter.
     // Nur so kommt ein Kandidat bei einer schwankenden Aufgabe über einen Glückstreffer hinaus.
     const messungen = reihe.ausMerker(varianten, gemerkt && gemerkt.basis === basisJetzt ? gemerkt.messungen : undefined);
+    // Ist der angefangene Lauf unter seiner Kennung schon fertig gemessen, bekommt dieser Durchgang eine neue: sonst
+    // fände er nichts mehr zu messen und würde nur den alten Satz beurteilen (server/pruefstand/fortsetzung.ts).
+    const laufId = fortsetzung.kennungFuer(varianten.map((v) => v.slug), messungen, gemerkt && gemerkt.basis === basisJetzt ? gemerkt : null, basisJetzt);
     // Was in diesem Lauf schon durchgemessen ist, wird nicht noch einmal gespielt. Ein Abbruch kostet dann nur die
     // Fassung, an der er passiert ist, und nicht den ganzen Lauf.
     const fertig = fortsetzung.fertige(messungen, laufId);
@@ -339,8 +341,10 @@ async function durchlauf(h: Haupt, key: string, automatisch: boolean) {
     // zählt, wie oft eine Aufgabe in mehreren Durchgängen bestand, und ein Rückfall wiegt schwerer als ein Vorsprung.
     // Reicht der Vorsprung nach drei Durchgängen nicht, kommen weitere dazu – nur dann, nicht bei jedem Lauf.
     let befund: { slug: string; art: string; grund: string; vorsprung: number } | null = null;
-    if (verdacht && kandidatErst && istErst) {
-      const gegen = varianten.find((x) => x.slug === kandidatErst.slug)!;
+    // Nur eine Fassung, die in diesem Lauf wirklich antritt, lässt sich nachmessen. Eine Zeile aus einem früheren
+    // Lauf kann einen Namen tragen, den es hier nicht mehr gibt.
+    const gegen = kandidatErst ? varianten.find((x) => x.slug === kandidatErst.slug) : undefined;
+    if (verdacht && kandidatErst && gegen && istErst) {
       const thema = strittig(istErst, kandidatErst);
       const runde = async (n: number) => {
         for (const x of [jetzige, gegen]) { const r = await messe(x, n, thema); if (!r) return false; }
@@ -391,8 +395,10 @@ async function durchlauf(h: Haupt, key: string, automatisch: boolean) {
       // echten Läufen behaupten und wird sonst vom Hüter zurückgenommen.
       const gleich = ergebnisse.filter((r) => r.slug !== 'ist' && r.slug !== 'rueck' && keinRueckfall(ist, r))
         .sort((a, b) => b.punkte - a.punkte)[0];
-      if (gleich) {
-        const kandidat = varianten.find((x) => x.slug === gleich.slug)!;
+      // Die Fassung muss es in diesem Lauf auch geben: eine Messzeile aus einem früheren Lauf kann einen Namen
+      // tragen, der hier nicht mehr antritt. Dann gibt es nichts zu vergleichen, und der Lauf läuft weiter.
+      const kandidat = gleich ? varianten.find((x) => x.slug === gleich.slug) : undefined;
+      if (kandidat) {
         const ersparnis = kuerzer(kandidat);
         if (ersparnis) { wahl = kandidat; grund = 'Prüfstand: «' + kandidat.name + '» ist gleich gut und ' + ersparnis + ' Zeichen kürzer'; }
       }
@@ -483,6 +489,9 @@ async function durchlauf(h: Haupt, key: string, automatisch: boolean) {
     anhaengen(laeufeDatei(), { at: new Date().toISOString(), key, quelle: meta.basis, automatisch, ergebnisse, gewaehlt });
   } catch (e: any) {
     // Auch ein Fehlschlag zählt als Lauf, sonst versucht es der Takt alle zwei Minuten wieder.
+    // Die Meldung allein reicht nicht: «Cannot read properties of undefined» sagt nicht, wo. Ohne die Stelle im
+    // Protokoll sucht man den Fehler in einem 2700-Zeilen-Lauf, während der Prüfstand die Nacht über nicht misst.
+    console.error('Prüfstand: Durchlauf gescheitert: ' + String(e?.stack || e).split('\n').slice(0, 4).join(' | '));
     setze({ laeuft: false, schritt: '', letzterLauf: new Date().toISOString(), hinweis: String(e?.message || e).slice(0, 300) });
   } finally { laeuftJetzt = false; }
 }

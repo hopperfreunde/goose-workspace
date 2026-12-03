@@ -38,4 +38,19 @@ assert.equal(neu, '2026-12-02T10-00-00-000Z');
 // K6: Ohne Gemerktes beginnt ein neuer Lauf
 assert.equal(fortsetzung.kennung(null, 'b1', new Date('2026-12-02T10:00:00Z')), '2026-12-02T10-00-00-000Z');
 
+// K7: Ein fertig gemessener Lauf bekommt für den nächsten Durchgang eine neue Kennung. Sonst fände der nächste
+// Leerlauf nichts mehr zu messen und würde nur den alten Satz beurteilen – «nachmessen» bliebe eine Ankündigung.
+// Der Fehler hat den Prüfstand am 3. Dezember zum Stehen gebracht.
+const voll = new Map([['ist', [r('L7', false)]], ['v1', [r('L7', false)]]]);
+assert.equal(fortsetzung.kennungFuer(['ist', 'v1'], voll, { lauf: 'L7', basis: 'b1' }, 'b1', new Date('2026-12-03T15:00:00Z')),
+  '2026-12-03T15-00-00-000Z', 'fertig gemessen: der nächste Durchgang beginnt neu');
+
+// K8: Fehlt noch eine Fassung, bleibt die Kennung – die halbe Messung soll weiterzählen
+const halb = new Map([['ist', [r('L7', false)]], ['v1', []]]);
+assert.equal(fortsetzung.kennungFuer(['ist', 'v1', 'v2'], halb, { lauf: 'L7', basis: 'b1' }, 'b1'), 'L7');
+
+// K9: Ein Teillauf zählt nicht als vollständiger Durchgang
+const teil = new Map([['ist', [r('L7', false)]], ['v1', [r('L7', true)]]]);
+assert.equal(fortsetzung.kennungFuer(['ist', 'v1'], teil, { lauf: 'L7', basis: 'b1' }, 'b1'), 'L7');
+
 console.log('fortsetzung: alle Prüfungen bestanden');
