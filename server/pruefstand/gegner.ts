@@ -16,7 +16,8 @@ export function ohneGegner(varianten: { slug: string }[]): boolean {
 // sonst nicht von „der Hüter hat es gar nicht versucht“ zu unterscheiden.
 export function meldung(abgelehnt: { name: string; grund: string }[]): { gewaehlt: string; hinweis: string } {
   const warum = abgelehnt.length
-    ? 'nur Vorschläge, die die Werkstatt abgelehnt hat: ' + abgelehnt.map((a) => a.name + ' (' + a.grund + ')').join(' · ')
+    ? 'keiner der Vorschläge konnte antreten: '
+      + abgelehnt.map((a) => a.name + ' (' + a.grund + ')').filter((g, i, alle) => alle.indexOf(g) === i).join(' · ')
     : 'der Hüter hat keinen Entwurf geliefert';
   return {
     gewaehlt: 'Nichts zu vergleichen: ' + warum,

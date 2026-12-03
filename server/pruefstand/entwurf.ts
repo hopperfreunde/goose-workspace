@@ -135,7 +135,7 @@ export async function kandidaten(h: Haupt, o: { key: string; text: string; bishe
   const j = (() => { const t = String(roh || '').replace(/```(?:json)?/gi, ''); const a = t.indexOf('{'); const b = t.lastIndexOf('}'); if (a < 0 || b <= a) return null; try { return JSON.parse(t.slice(a, b + 1)); } catch { return null; } })();
   if (!j) { weg.push({ name: 'Antwort', grund: 'Die Antwort des Hüters war kein auswertbares JSON' }); abgelehnt = weg; return []; }
   const liste = Array.isArray(j?.varianten) ? j.varianten : [];
-  if (!liste.length) weg.push({ name: 'Antwort', grund: 'Der Hüter hat keine Variante vorgeschlagen ({"varianten":[]})' });
+  if (!liste.length) weg.push({ name: 'Antwort', grund: 'Der Hüter hat keine Variante vorgeschlagen' });
   const out: Kandidat[] = [];
   for (const v of liste.slice(0, 2)) {
     const name = String(v?.name || 'Entwurf ' + (out.length + 1)).slice(0, 60);
