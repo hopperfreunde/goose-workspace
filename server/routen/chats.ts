@@ -149,14 +149,25 @@ export async function routenChats(req: http.IncomingMessage, res: http.ServerRes
         const st = haupt.statusOf(c);
         if (haupt.L(c.id).prompting || st === 'run' || st === 'approval') throw haupt.httpError(409, 'Der Chat arbeitet gerade. Bearbeiten geht erst danach.');
         const index = Number(b.index);
-        if (!Number.isInteger(index) || index < 0) throw haupt.httpError(400, 'Ungültige Position');
+        // Die Oberfläche zählt von hinten (vonHinten): ihr Verlauf ist bei 5000 Ereignissen vorne gekürzt, und zwar
+        // zu einem anderen Zeitpunkt als der hier frisch geladene. Von vorne gezählt zeigt die Position dann auf
+        // die falsche Nachricht, von hinten bleibt sie gleich.
+        const vonHinten = b.vonHinten === undefined || b.vonHinten === null ? NaN : Number(b.vonHinten);
         const text = String(b.text ?? b.original ?? '').trim();
         if (!text) throw haupt.httpError(400, 'Leere Nachricht');
         // Neu laden, damit die Nutzernachrichten den Zeitstempel von Goose tragen (live eingefuegte haben keinen)
         haupt.L(c.id).loaded = false;
         await haupt.ensureLoaded(c);
         const users = haupt.userMessages(haupt.L(c.id).events);
-        const target = users[index];
+        let pos = index;
+        if (Number.isInteger(vonHinten) && vonHinten >= 0) pos = users.length - 1 - vonHinten;
+        if (!Number.isInteger(pos) || pos < 0) throw haupt.httpError(400, 'Ungültige Position');
+        let target = users[pos];
+        // Zweiter Anlauf über den Text: stimmt die Position nicht, wird die Nachricht von hinten gesucht.
+        const gesucht = String(b.original ?? b.text ?? '').trim();
+        if (!target || target.text.trim() !== gesucht) {
+          for (let i2 = users.length - 1; i2 >= 0; i2--) { if (users[i2].text.trim() === gesucht) { target = users[i2]; pos = i2; break; } }
+        }
         if (!target) throw haupt.httpError(409, 'Die Nachricht wurde im Verlauf nicht gefunden. Bitte den Chat neu öffnen.');
         if (target.text.trim() !== String(b.original ?? '').trim()) throw haupt.httpError(409, 'Der Verlauf stimmt nicht mit der Anzeige überein. Bitte den Chat neu öffnen.');
         if (!target.created) throw haupt.httpError(409, 'Goose liefert für diese Nachricht keinen Zeitstempel. Kürzen ist nicht möglich.');
@@ -165,7 +176,7 @@ export async function routenChats(req: http.IncomingMessage, res: http.ServerRes
         await haupt.ensureLoaded(c);
         haupt.broadcast({ type: 'reload-chat', chatId: c.id });
         haupt.runPrompt(c, text);
-        return haupt.json(res, 202, { started: true, removedFrom: index });
+        return haupt.json(res, 202, { started: true, removedFrom: pos });
       }
       if (m === 'POST' && action === 'branch') {
         // Zweig: neuer Chat mit dem Verlauf bis vor einer Nutzernachricht (session/export, kuerzen, session/import, Spike 2).
@@ -175,6 +186,9 @@ export async function routenChats(req: http.IncomingMessage, res: http.ServerRes
         if (haupt.L(c.id).prompting || st === 'run' || st === 'approval') throw haupt.httpError(409, 'Der Chat arbeitet gerade. Verzweigen geht erst danach.');
         if (c.recipe) throw haupt.httpError(409, 'Rezeptchats lassen sich nicht verzweigen, weil je Projekt nur ein Auftrag läuft. Bearbeiten im selben Chat geht.');
         const index = Number(b.index);
+        // Auch hier zählt die Oberfläche von hinten (vonHinten), weil ihr Verlauf vorne gekürzt ist; der Export von
+        // Goose enthält dagegen alles. Von vorne gezählt träfe die Position eine ganz andere Nachricht.
+        const vonHinten = b.vonHinten === undefined || b.vonHinten === null ? NaN : Number(b.vonHinten);
         if (!Number.isInteger(index) || index < 1) throw haupt.httpError(400, index === 0 ? 'Vor der ersten Nachricht gibt es keinen Verlauf zum Übernehmen. Bitte einen neuen Chat anlegen.' : 'Ungültige Position');
         const original = String(b.original ?? '').trim();
         const text = String(b.text ?? '').trim();
@@ -184,7 +198,8 @@ export async function routenChats(req: http.IncomingMessage, res: http.ServerRes
         const textOf = (msg: any) => (Array.isArray(msg.content) ? msg.content : []).filter((x: any) => x && x.type === 'text').map((x: any) => x.text || '').join('');
         // Echte Nutzernachrichten: Rolle user mit Text. Goose haengt nach jeder eine eigene user Nachricht mit <turn-context> an (Zeit, Umgebung), die zaehlt nicht.
         const userPos: number[] = []; conv.forEach((msg, i) => { const t = msg && msg.role === 'user' ? textOf(msg).trim() : ''; if (t && !t.startsWith('<turn-context>')) userPos.push(i); });
-        const at = userPos[index];
+        const pos2 = Number.isInteger(vonHinten) && vonHinten >= 0 ? userPos.length - 1 - vonHinten : index;
+        const at = userPos[pos2];
         if (at === undefined) throw haupt.httpError(409, 'Die Nachricht wurde im Verlauf nicht gefunden. Bitte den Chat neu öffnen.');
         if (original && textOf(conv[at]).trim() !== original) throw haupt.httpError(409, 'Der Verlauf stimmt nicht mit der Anzeige überein. Bitte den Chat neu öffnen.');
         data.conversation = conv.slice(0, at);

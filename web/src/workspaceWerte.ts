@@ -78,7 +78,9 @@ export function werteVon(v: any) {
       onChip: (id) => { const sb = (d.subs || []).find((x) => x.toolCallId === id); if (sb) { v.setState({ actOpen: true, rightTab: 'act' }); v.pickAgent(sb.sid); } else v.setState({ actOpen: true, rightTab: 'act', actSel: id, actFilter: 'alle', actAgent: null }); },
       onPerm: (optionId) => api('/api/chats/' + cur.id + '/permission', { body: { rid: curLive.permission.rid, optionId } }).catch((e) => v.notify(e.message)),
       // Wiederholen nach einem Fehler: dieselbe Nachricht neu ausführen, ohne sie ein zweites Mal in den Chat zu schreiben
-      onRetry: () => { const t = lastUser(); if (!t || !cur) return; const n = buildTranscript(d.events).items.filter((i) => i.kind === 'user').length; api('/api/chats/' + cur.id + '/rewind', { body: { index: n - 1, original: t, text: t } }).catch((e) => v.notify(e.message)); },
+      // Die Position wird zusätzlich von hinten gezählt (vonHinten). Vorne kürzt der Server den Verlauf bei 5000
+      // Ereignissen, damit wandert eine Position von vorne; von hinten bleibt sie gleich.
+      onRetry: () => { const t = lastUser(); if (!t || !cur) return; const n = buildTranscript(d.events).items.filter((i) => i.kind === 'user').length; api('/api/chats/' + cur.id + '/rewind', { body: { index: n - 1, vonHinten: 0, original: t, text: t } }).catch((e) => v.notify(e.message)); },
       onCopy: (t) => { try { navigator.clipboard.writeText(t); } catch {} },
       now: d.now,
       onRewind: (index, original, text) => {
@@ -88,16 +90,17 @@ export function werteVon(v: any) {
         if (spaeter > 0) {
           if (index < 1) { v.notify('Die erste Nachricht lässt sich nicht ersetzen, ohne den ganzen Verlauf zu löschen. Lege dafür einen neuen Chat an.'); return; }
           if (!window.confirm('Ab dieser Nachricht gibt es noch ' + spaeter + ' weitere Nachricht' + (spaeter > 1 ? 'en' : '') + '. Der Verlauf im Hauptchat bleibt unverändert und wird NICHT gelöscht.\n\nOK: als Zweig (neuer Chat) ab hier fortsetzen.\nAbbrechen: nichts tun.')) return;
-          api('/api/chats/' + cur.id + '/branch', { body: { index, original, text, run: true } })
+          api('/api/chats/' + cur.id + '/branch', { body: { index, vonHinten: spaeter, original, text, run: true } })
             .then((r) => { d.chats[r.chat.id] = r.chat; v.select(r.chat.id); v.notify('Zweig angelegt, der Hauptchat ist unverändert'); })
             .catch((e) => v.notify(e.message));
           return;
         }
-        api('/api/chats/' + cur.id + '/rewind', { body: { index, original, text } }).catch((e) => v.notify(e.message));
+        api('/api/chats/' + cur.id + '/rewind', { body: { index, vonHinten: spaeter, original, text } }).catch((e) => v.notify(e.message));
       },
       onBranch: (index, original, text, run) => {
         if (!cur) return;
-        api('/api/chats/' + cur.id + '/branch', { body: { index, original, text, run } })
+        const vonHinten = buildTranscript(d.events).items.filter((i) => i.kind === 'user').length - 1 - index;
+        api('/api/chats/' + cur.id + '/branch', { body: { index, vonHinten, original, text, run } })
           .then((r) => { d.chats[r.chat.id] = r.chat; if (!run) v.setDraft(r.chat.id, text); v.select(r.chat.id); v.notify('Zweig angelegt'); })
           .catch((e) => v.notify(e.message));
       }
@@ -122,7 +125,7 @@ export function werteVon(v: any) {
     runFor: curLive.promptStart ? mmss(d.now - curLive.promptStart) : '0:00',
     ...(() => { const its = buildTranscript(d.events).items; const pu = workPulse(its, d.events, d.now); return { workVerb: workVerb(its[its.length - 1]), workHint: pu.hint, workColor: pu.tone === 'err' ? 'var(--err)' : pu.tone === 'warn' ? 'var(--warn)' : 'var(--acc)' }; })(),
     stopWork: () => cur && api('/api/chats/' + cur.id + '/cancel', { body: {} }).catch((e) => v.notify(e.message)),
-    retryRun: () => { const t = lastUser(); if (!t || !cur) return; const n = buildTranscript(d.events).items.filter((i) => i.kind === 'user').length; api('/api/chats/' + cur.id + '/rewind', { body: { index: n - 1, original: t, text: t } }).catch((e) => v.notify(e.message)); },
+    retryRun: () => { const t = lastUser(); if (!t || !cur) return; const n = buildTranscript(d.events).items.filter((i) => i.kind === 'user').length; api('/api/chats/' + cur.id + '/rewind', { body: { index: n - 1, vonHinten: 0, original: t, text: t } }).catch((e) => v.notify(e.message)); },
     doSend: () => v.send(),
     anhaenge: cur ? ((s.anh || {})[cur.id] || []).map((a, i) => ({ name: a.name, url: a.url, bild: !!a.url, remove: () => v.setState({ anh: { ...(s.anh || {}), [cur.id]: ((s.anh || {})[cur.id] || []).filter((_, k) => k !== i) } }) })) : [],
     onPaste: (e) => { const fs = Array.from(e.clipboardData?.files || []); if (fs.length) { e.preventDefault(); v.addFiles(fs); } },
