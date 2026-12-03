@@ -18,6 +18,7 @@ import * as offen from './offen.ts';
 import * as fortsetzung from './fortsetzung.ts';
 import * as rueckprobe from './rueckprobe.ts';
 import * as reihe from './reihe.ts';
+import * as gegner from './gegner.ts';
 import * as front from './front.ts';
 import { daten } from './pfade.ts';
 import { spiele, mittel, bestanden, keinRueckfall, type Ergebnis, type Variante } from './lauf.ts';
@@ -264,6 +265,9 @@ async function durchlauf(h: Haupt, key: string, automatisch: boolean) {
     if (probe && !rueck) rueckprobe.loesche(); // der Stand hat sich weiterbewegt, die Probe ist erledigt
     if (rueck) varianten.push(rueck);
     const notiz = eigen.abgelehnt.length ? 'Ablage: ' + eigen.abgelehnt.join(' · ') : '';
+    // Ohne Gegner gibt es kein Urteil: die jetzige Fassung allein ergibt keines, und ihre Laufkennung paart zu keinem
+    // späteren Kandidaten. Dann wird nicht gemessen, sondern begründet (gegner.ts).
+    if (gegner.ohneGegner(varianten)) return gegner.beenden({ key, abgelehnt: entwurf.ablehnungen(), merker: gemerkt, stand: stand(), schreib: (x) => schreib(standDatei(), x) });
     // Ein angefangener Lauf wird fortgesetzt, nicht neu begonnen: Die Kennung bleibt, damit seine schon vollständigen
     // Messungen gültig bleiben und mit den neuen gepaart werden (server/pruefstand/fortsetzung.ts).
     const basisJetzt = offen.basis(text);

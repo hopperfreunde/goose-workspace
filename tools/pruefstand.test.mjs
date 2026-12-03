@@ -379,6 +379,21 @@ try {
   assert.match(laufQuelle, /letzter_fehler/, 'dort steht er');
   assert.match(laufQuelle, /grundAusfuehrlich\(ch\.out\)/, 'vom Prüfbefehl bleibt nicht nur die erste Zeile');
 
+  // K23: Ohne Gegner wird nicht gemessen. Eine Fassung allein ergibt kein Urteil, und ihre Messung traegt eine eigene
+  // Laufkennung, die zu keinem spaeteren Kandidaten paart – zwanzig Minuten und ueber eine Million Tokens fuer nichts.
+  const gegner = await import('../server/pruefstand/gegner.ts');
+  assert.equal(gegner.ohneGegner([{ slug: 'ist' }]), true, 'die jetzige Fassung allein ist kein Lauf');
+  assert.equal(gegner.ohneGegner([{ slug: 'ist' }, { slug: 'v1' }]), false, 'mit Entwurf wird gemessen');
+  assert.equal(gegner.ohneGegner([{ slug: 'ist' }, { slug: 'rueck' }]), false, 'auch die Rueckprobe ist ein Gegner');
+  const m = gegner.meldung([{ name: 'umsetzer-x', grund: 'zu lang' }]);
+  assert.match(m.gewaehlt, /umsetzer-x/, 'die Ablehnung steht in der Meldung');
+  assert.match(gegner.meldung([]).gewaehlt, /keinen Entwurf/, 'ohne Ablehnung steht der andere Grund da');
+  let geschrieben = null;
+  gegner.beenden({ key: 'subrecipes/umsetzer', abgelehnt: [], merker: null, stand: { laeuft: true, ergebnisse: [1] }, schreib: (x) => { geschrieben = x; } });
+  assert.equal(geschrieben.laeuft, false, 'ohne Gegner laeuft nichts weiter');
+  assert.deepEqual(geschrieben.ergebnisse, [], 'und es gibt keine Messung');
+  assert.match(standQuelle, /ohneGegner\(varianten\)/, 'der Durchgang prueft es vor dem ersten Spiel');
+
   console.log('Prüfstand: alle Fälle bestanden');
 } finally {
   fs.rmSync(ordner, { recursive: true, force: true });
