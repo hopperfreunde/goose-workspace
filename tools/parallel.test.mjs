@@ -62,11 +62,37 @@ assert.ok(P.empfehlung(3).wert !== 5, 'schlechtere Quote schließt fünf aus');
 fs.appendFileSync(path.join(daten, 'parallel.jsonl'), 'kein json\n{"parallel":"x"}\n', 'utf8');
 assert.equal(P.lage().length, 3);
 
+// ---------------------------------------------------------------- 1b. Sondieren
+
+// Wer nur unter den gemessenen Zahlen wählt, bleibt für immer auf seinem ersten guten Wert stehen. Deshalb probiert
+// der Hüter die nächste Stufe aus, solange sie noch nie gemessen wurde – aber erst, wenn die eigene Zahl genug
+// Messungen hat, damit nicht ein einzelner Zufallslauf die Zahl nach oben treibt.
+const daten2 = tmp('parallel-sondieren-');
+process.env.GOOSE_WERKSTATT_DATEN = daten2;
+for (let i = 0; i < 3; i++) P.messen(gruppe(1, 300, 300));
+for (let i = 0; i < 4; i++) P.messen(gruppe(3, 120, 360));
+assert.equal(P.empfehlung(3).wert, 5, 'die nächste Stufe wird ausprobiert');
+assert.match(P.empfehlung(3).grund, /noch nie gemessen/);
+assert.equal(P.empfehlung(3, 4).wert, 3, 'über die Notbremse hinaus wird nicht sondiert');
+assert.equal(P.empfehlung(5).wert, null, 'die frisch gestellte Zahl wird erst gemessen, bevor es weitergeht');
+
+// Ist die höhere Stufe gemessen und schlechter, wird sie nicht erneut angesteuert.
+for (let i = 0; i < 3; i++) P.messen(gruppe(5, 450, 2250));
+assert.equal(P.empfehlung(3).wert, 3, 'eine gemessene, schlechtere Stufe wird nicht wiederholt');
+assert.equal(P.empfehlung(5).wert, 3, 'von oben geht es zurück zur günstigsten Zahl');
+
+// Umgekehrt: ist die höhere Stufe gemessen und deutlich besser, gilt sie.
+const daten3 = tmp('parallel-sondieren-');
+process.env.GOOSE_WERKSTATT_DATEN = daten3;
+for (let i = 0; i < 3; i++) P.messen(gruppe(3, 300, 900));
+for (let i = 0; i < 3; i++) P.messen(gruppe(8, 400, 3200));
+assert.equal(P.empfehlung(3).wert, 8, 'acht gleichzeitig kosten die Hälfte je Paket');
+
 // ---------------------------------------------------------------- 2. Die Stellschraube
 
 const regler = H.REGLER.find((r) => r.schluessel === 'umsetzer.parallel');
 assert.ok(regler, 'die Stellschraube gibt es');
-assert.equal(regler.min, 1); assert.equal(regler.max, 5); assert.equal(regler.jetzt, 3);
+assert.equal(regler.min, 1); assert.equal(regler.max, 100, 'die Obergrenze ist nur eine Notbremse, keine Meinung'); assert.equal(regler.jetzt, 3);
 assert.equal(regler.ruht, true, 'das Modell dreht sie nicht, sie wird gemessen');
 
 // ---------------------------------------------------------------- 3. Das Werkzeug agentctl
@@ -120,13 +146,19 @@ assert.ok(!drei.pakete.includes('P02'), 'P02 arbeitet an derselben Datei wie P01
 assert.equal(agentctl_(a, ['next'], { GOOSE_MAX_PARALLEL: '1' }).pakete.length, 1);
 const fuenf = agentctl_(a, ['next'], { GOOSE_MAX_PARALLEL: '5' });
 assert.equal(fuenf.parallel, 5); assert.equal(fuenf.pakete.length, 5);
-assert.equal(agentctl_(a, ['next'], { GOOSE_MAX_PARALLEL: '9' }).parallel, 5, 'neun wird auf fünf gekappt');
+assert.equal(agentctl_(a, ['next'], { GOOSE_MAX_PARALLEL: '9' }).parallel, 9, 'neun ist erlaubt, wenn auch nur sieben Pakete warten');
+assert.equal(agentctl_(a, ['next'], { GOOSE_MAX_PARALLEL: '100' }).parallel, 100, 'auch hundert werden nicht gekappt');
 assert.equal(agentctl_(a, ['next'], { GOOSE_MAX_PARALLEL: '0' }).parallel, 1, 'null wird auf eins angehoben');
 assert.equal(agentctl_(a, ['next'], { GOOSE_MAX_PARALLEL: 'drei' }).parallel, 3, 'Unfug in der Umgebung ändert nichts');
 
 // Fünf erreichen eine siebte Anforderung nicht: nur vier, wenn eine der fünf im Streit liegt.
 const vier = agentctl_(a, ['next'], { GOOSE_MAX_PARALLEL: '4' });
 assert.equal(vier.pakete.length, 4);
+
+// Die Zahl der wartenden Pakete ist die natürliche Grenze: mehr Agenten als Pakete gibt es nicht.
+const hundert = agentctl_(a, ['next'], { GOOSE_MAX_PARALLEL: '100' });
+assert.equal(hundert.parallel, 100);
+assert.equal(hundert.pakete.length, 6, 'sechs startbare Pakete, unabhängig von hundert erlaubten');
 
 // Eine Datei mit kaputtem JSON darf den Lauf nicht verhindern; es gilt der Standard (drei).
 const b = repoMit(3);

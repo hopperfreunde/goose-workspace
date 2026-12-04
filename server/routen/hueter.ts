@@ -29,7 +29,10 @@ export function uebersicht(folders: string[]) {
     pruefstand: { entwuerfe: pruefstand.entwuerfe(), ablehnungen: pruefstand.ablehnungen(), letzterLauf: pruefstand.stand().letzterLauf, gewaehlt: pruefstand.stand().gewaehlt },
     // Wie schnell die Umsetzer bei welcher Gleichzeitigkeit arbeiten, und was daraus folgt. Reine Messung,
     // kein Vorschlag: gestellt wird nur im Lauf, wenn die Zahlen es hergeben (server/parallel.ts).
-    parallel: { jetzt: hueter.wert('umsetzer.parallel'), lage: parallel.lage(), satz: parallel.satz(hueter.wert('umsetzer.parallel')), empfehlung: parallel.empfehlung(hueter.wert('umsetzer.parallel')) },
+    parallel: (() => {
+      const jetzt = hueter.wert('umsetzer.parallel'); const grenze = hueter.obergrenze('umsetzer.parallel');
+      return { jetzt, lage: parallel.lage(), satz: parallel.satz(jetzt, grenze), empfehlung: parallel.empfehlung(jetzt, grenze) };
+    })(),
     ordner: path.join(werkstatt.daten(), 'hueter'),
   };
 }

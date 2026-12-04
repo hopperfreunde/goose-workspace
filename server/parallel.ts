@@ -82,10 +82,25 @@ export function lage(): Lage[] {
 const MINDESTGRUPPEN = 3;
 const MINDESTPAKETE = 3;
 
+// Die nächste Stufe über der eingestellten Zahl, oder null, wenn dort schon gemessen wurde oder die eigene Zahl
+// noch zu dünn gemessen ist. Eine bereits gemessene Stufe wird nicht erneut angesteuert: sie steht in der Auswertung,
+// und wäre sie günstiger, hätte die Wahl oben schon zu ihr gegriffen.
+function sondieren(eigen: Lage, hoechst: number): number | null {
+  const stufe = eigen.parallel + Math.max(1, Math.ceil(eigen.parallel / 2));
+  if (stufe > hoechst) return null;
+  if (eigen.gruppen < MINDESTGRUPPEN + 1) return null;
+  if (lage().some((x) => x.parallel === stufe)) return null;
+  return stufe;
+}
+
 // Wie viele Pakete dürfen gleichzeitig laufen? Gesucht ist die Zahl mit der kürzesten Zeit je Paket, deren Quote
 // nicht messbar schlechter ist als die beste. Gleichstand entscheidet zugunsten der kleineren Zahl: weniger
 // gleichzeitige Agenten sind der vorsichtigere Weg, wenn sie dasselbe Tempo erreichen.
-export function empfehlung(jetzt: number): { wert: number | null; grund: string } {
+// Wer nur unter den bereits gemessenen Zahlen wählt, bleibt für immer auf der ersten guten stehen und findet nie
+// heraus, ob acht gleichzeitig noch mehr sparen. Deshalb steigt die Empfehlung weiter, solange die nächste Stufe
+// noch gar nicht gemessen wurde; sobald sie gemessen ist, entscheidet der Vergleich. Die Stufen wachsen mit der
+// Zahl (3 → 5 → 8 → 12 …), damit auch große Werte in wenigen Läufen erreichbar sind.
+export function empfehlung(jetzt: number, hoechst = 100): { wert: number | null; grund: string } {
   const l = lage().filter((x) => x.gruppen >= MINDESTGRUPPEN && x.pakete >= MINDESTPAKETE);
   if (l.length < 2) return { wert: null, grund: 'Noch zu wenig Messungen: für einen Vergleich der Nebenläufigkeit fehlen mindestens zwei ausreichend gemessene Zahlen.' };
   const eigen = l.find((x) => x.parallel === Math.round(jetzt));
@@ -95,7 +110,15 @@ export function empfehlung(jetzt: number): { wert: number | null; grund: string 
   const bester = zulaessig.reduce((a, b) => (b.wandSJePaket < a.wandSJePaket ? b : a));
   const prozent = (x: number) => Math.round(x * 100);
   const kurs = l.map((x) => x.parallel + '×: ' + x.wandSJePaket + ' s je Paket, ' + prozent(x.quote) + ' % erledigt (' + x.gruppen + ' Gruppen, ' + x.pakete + ' Pakete)').join('; ');
-  if (bester.parallel === eigen.parallel) return { wert: jetzt, grund: 'Messlage: ' + kurs + '. Die eingestellte Zahl ist die günstigste.' };
+  if (bester.parallel === eigen.parallel) {
+    // Die eingestellte Zahl ist die günstigste. Als Nächstes wird eine höhere Stufe probiert, wenn sie noch nie
+    // gemessen wurde und die eigene Zahl genug Messungen hat, um sie nicht auf einem Zufall abzustützen.
+    const hoeher = sondieren(eigen, hoechst);
+    if (hoeher != null) {
+      return { wert: hoeher, grund: 'Messlage: ' + kurs + '. Bei ' + eigen.parallel + '× kostet ein Paket am wenigsten, aber ' + hoeher + '× wurde noch nie gemessen. Das wird ausprobiert, sonst bleibt die Zahl für immer auf ihrem ersten guten Wert stehen.' };
+    }
+    return { wert: jetzt, grund: 'Messlage: ' + kurs + '. Die eingestellte Zahl ist die günstigste.' };
+  }
   // Ein Wechsel braucht einen erkennbaren Vorsprung, sonst springt die Zahl bei jedem Zufall hin und her.
   const vorsprung = bester.parallel > eigen.parallel ? 0.85 : 0.95;
   if (bester.wandSJePaket > eigen.wandSJePaket * vorsprung) {
@@ -109,10 +132,10 @@ export function empfehlung(jetzt: number): { wert: number | null; grund: string 
 }
 
 // Ein Satz für die Anzeige: was gemessen wurde, und was daraus folgt. Ohne Messung wird nichts behauptet.
-export function satz(jetzt: number): string {
+export function satz(jetzt: number, hoechst = 100): string {
   const l = lage();
   if (!l.length) return 'Noch keine Messung zur Nebenläufigkeit.';
   const teile = l.map((x) => x.parallel + '× ' + x.wandSJePaket + ' s je Paket, ' + Math.round(x.quote * 100) + ' % erledigt');
-  const e = empfehlung(jetzt);
+  const e = empfehlung(jetzt, hoechst);
   return 'Gemessen: ' + teile.join(' · ') + '. ' + e.grund;
 }

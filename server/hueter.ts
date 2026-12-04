@@ -32,7 +32,10 @@ export const REGLER: Regler[] = [
   { schluessel: 'umsetzer.maxTurns', name: 'Schritte je Umsetzung', min: 10, max: 32, jetzt: 20, zweck: 'Mehr Schritte erlauben größere Pakete, kosten aber Tokens.' },
   // Diese Schraube dreht das Modell nicht: sie ändert vor allem das Tempo, nicht den Erfolg, und wird deshalb nach
   // Zeit je Paket entschieden (parallelPruefen unten und server/parallel.ts). «ruht» hält sie aus dem Vorschlagskatalog.
-  { schluessel: 'umsetzer.parallel', name: 'Umsetzer gleichzeitig', min: 1, max: 5, jetzt: 3, ruht: true, zweck: 'Wie viele Pakete gleichzeitig umgesetzt werden. Mehr spart Zeit bei unabhängigen Paketen, bringt aber nichts bei wenigen oder gleichartigen Paketen.' },
+  // Die Obergrenze ist keine Meinung über die richtige Zahl, sondern nur eine Notbremse gegen Tippfehler in der Datei.
+  // Wie viel sinnvoll ist, entscheiden die Messungen; die echte Grenze ist ohnehin die Zahl der startbaren Pakete,
+  // denn mehr Agenten als Pakete kann niemand starten.
+  { schluessel: 'umsetzer.parallel', name: 'Umsetzer gleichzeitig', min: 1, max: 100, jetzt: 3, ruht: true, zweck: 'Wie viele Pakete gleichzeitig umgesetzt werden. Mehr spart Zeit bei unabhängigen Paketen, bringt aber nichts bei wenigen oder gleichartigen Paketen. Wird gemessen, nicht geschätzt.' },
 ];
 
 // Ein Ort für alle Projekte: data/werkstatt/hueter.
@@ -73,6 +76,11 @@ export function wert(schluessel: string): number {
   const j = lies(reglerDatei()); const n = Number(j?.[schluessel]);
   if (!Number.isFinite(n)) return r.jetzt;
   return Math.min(r.max, Math.max(r.min, Math.round(n)));
+}
+
+// Die harte Obergrenze einer Stellschraube: für die Anzeige und für die Frage, bis wohin gemessen sondiert wird.
+export function obergrenze(schluessel: string): number {
+  const r = REGLER.find((x) => x.schluessel === schluessel); return r ? r.max : 0;
 }
 
 export function werte(): (Regler & { wert: number })[] {
@@ -255,7 +263,7 @@ export async function nachLauf(h: Haken): Promise<void> {
 async function parallelPruefen(h: Haken) {
   try {
     const jetzt = wert('umsetzer.parallel');
-    const e = parallel.empfehlung(jetzt);
+    const e = parallel.empfehlung(jetzt, obergrenze('umsetzer.parallel'));
     if (e.wert == null || e.wert === jetzt) return;
     const r = stellen('umsetzer.parallel', e.wert, e.grund);
     if (!r.ok) return;
