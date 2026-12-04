@@ -84,6 +84,9 @@ try {
   // K8: Der Prüfstand darf sich nicht selbst als Arbeit zählen. Steht der eigene Lauf in der Gastprüfung, bricht
   // jeder Lauf direkt nach dem Planen ab und es kommt nie ein Messergebnis zustande.
   const standQuelle = fs.readFileSync(new URL('../server/pruefstand/index.ts', import.meta.url), 'utf8');
+  // Der Vorhof des Durchgangs (Ablagevarianten, Gleichstand, Übernahme) liegt seit dem 4. Dezember in auswahl.ts,
+  // weil index.ts sonst über seine Größengrenze wächst. Geprüft wird dieselbe Sache, nur am neuen Ort.
+  const auswahlQuelle = fs.readFileSync(new URL('../server/pruefstand/auswahl.ts', import.meta.url), 'utf8');
   // Der Hüter selbst liegt in einem eigenen Modul: Ausdenken und Bewerten gehören nicht in die Laufsteuerung.
   const hueterQuelle = fs.readFileSync(new URL('../server/pruefstand/entwurf.ts', import.meta.url), 'utf8');
   const gast = /function arbeitFremd[\s\S]*?\n}/.exec(standQuelle);
@@ -318,8 +321,8 @@ try {
 
   // K17: Ein Gleichstand wird nur übernommen, wenn die Fassung dabei deutlich kürzer wird. Ohne solche
   // Zwischenschritte kann sich nie etwas aufbauen; ohne die Zehntelgrenze würde sich die Fassung beliebig verdriften.
-  assert.match(standQuelle, /function kuerzer\(v: Variante\): number/, 'es gibt einen Maßstab für kürzere Fassungen');
-  assert.match(standQuelle, /neu > alt \* 0\.9/, 'gleich gut zählt nur bei mindestens einem Zehntel weniger');
+  assert.match(auswahlQuelle, /export function kuerzer\(v: Variante\): number/, 'es gibt einen Maßstab für kürzere Fassungen');
+  assert.match(auswahlQuelle, /neu > alt \* 0\.9/, 'gleich gut zählt nur bei mindestens einem Zehntel weniger');
   assert.match(standQuelle, /ist gleich gut und ' \+ ersparnis \+ ' Zeichen kürzer/, 'die Übernahme wird als Gleichstand benannt');
 
   // K18: Ein Lauf, den ein neues Vorhaben unterbricht, verwirft seinen Entwurf nicht. Der Satz wird gemerkt und beim

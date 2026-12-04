@@ -11,11 +11,16 @@
 // Versuche können eine Übernahme verhindern, auch wenn der Zettel am Ende billiger aussieht.
 import type { Ergebnis } from './lauf.ts';
 
-export type Aufwand = { tokens?: number; dauer?: number; versuche?: number };
+// «zeilen» ist der Umfang der Umsetzung, also die geänderten Codezeilen (server/pruefstand/umfang.ts). Er steht
+// neben Tokens, Zeit und Versuchen, hat aber als einziges Maß kein Rauschen: dieselbe Umsetzung ändert beim zweiten
+// Mal dieselbe Zahl von Zeilen. Deshalb darf er allein eine Übernahme tragen, während Tokens und Zeit das nur als
+// klarer Vorsprung dürfen.
+export type Aufwand = { tokens?: number; dauer?: number; versuche?: number; zeilen?: number };
 
 const tok = (a: Aufwand) => Math.max(0, Number(a.tokens) || 0);
 const zeit = (a: Aufwand) => Math.max(0, Number(a.dauer) || 0);
 const vers = (a: Aufwand) => Math.max(0, Number(a.versuche) || 0);
+const zeil = (a: Aufwand) => Math.max(0, Number(a.zeilen) || 0);
 
 // Wie viel teurer der Kandidat ist, als Faktor, je Maß. Fehlt ein Maß auf einer Seite, zählt es nicht – ohne
 // LiteLLM-Protokoll gibt es keine Tokens, und ein fehlender Wert ist keine Null.
@@ -30,6 +35,13 @@ export function faktor(ist: Aufwand, kand: Aufwand): number | null {
   const teile = [f.tokens, f.dauer, f.versuche].filter((x): x is number => x != null && Number.isFinite(x));
   if (!teile.length) return null;
   return teile.reduce((s, x) => s + x, 0) / teile.length;
+}
+
+// Wie viel mehr oder weniger Code ein Kandidat ändert, als Faktor. Ohne Zahl auf einer Seite gibt es keinen
+// Vergleich – wie bei den übrigen Maßen ist ein fehlender Wert keine Null.
+export function zeilenFaktor(ist: Aufwand, kand: Aufwand): number | undefined {
+  const a = zeil(ist), b = zeil(kand);
+  return a > 0 && b > 0 ? b / a : undefined;
 }
 
 export const GRENZE = 1.35;
@@ -56,7 +68,10 @@ export function pruefe(ist: Aufwand, kand: Aufwand, grenze = GRENZE): Veto {
 
 // Die Maße eines gemessenen Laufs, damit die Anzeige sie neben den Punkten zeigen kann.
 export function aus(r: Ergebnis): Aufwand {
-  return { tokens: Number(r.tokens) || 0, dauer: Number(r.dauer) || 0, versuche: Number(r.versuche) || 0 };
+  return {
+    tokens: Number(r.tokens) || 0, dauer: Number(r.dauer) || 0, versuche: Number(r.versuche) || 0,
+    ...(r.umfang != null ? { zeilen: Number(r.umfang) || 0 } : {}),
+  };
 }
 
 // Die zweite Richtung derselben Grenze: gleich gut, aber deutlich billiger. Bisher konnte der Aufwand nur ein Veto
@@ -69,17 +84,25 @@ export const SPARSAM = 0.8;
 // sechs Stufen schon im Rauschen liegt. Dieselbe Grenze wie in der Mehrlaufmessung (server/pruefstand/streuung.ts).
 export const MEHR_VERSUCHE = 1.1;
 
-export function sparsamer(ist: Aufwand, kand: Aufwand, grenze = SPARSAM): { sparsam: boolean; faktor: number | null; grund: string } {
+export function sparsamer(ist: Aufwand, kand: Aufwand, grenze = SPARSAM): { sparsam: boolean; faktor: number | null; zeilen?: number; grund: string } {
   const f = faktoren(ist, kand);
   const zahl = (x: number) => String(Math.round(x * 100) / 100).replace('.', ',');
   const preis = [f.tokens, f.dauer].filter((x): x is number => x != null && Number.isFinite(x));
   const preisF = preis.length ? preis.reduce((s2, x) => s2 + x, 0) / preis.length : null;
   const versF = f.versuche != null && Number.isFinite(f.versuche) ? f.versuche : null;
-  if (preisF == null && versF == null) return { sparsam: false, faktor: null, grund: 'kein Aufwandsmaß vorhanden' };
+  const zF = zeilenFaktor(ist, kand);
+  const hatZeilen = zF != null && Number.isFinite(zF);
+  if (preisF == null && versF == null && !hatZeilen) return { sparsam: false, faktor: null, grund: 'kein Aufwandsmaß vorhanden' };
   // Mehr Schleifen sind kein Fortschritt, auch wenn am Ende weniger Tokens auf dem Zettel stehen: der Umsetzer hat
   // öfter danebengegriffen. Diese Sperre gilt in beide Richtungen, sie lässt sich nicht mit Tokens aufwiegen.
   if (versF != null && versF > MEHR_VERSUCHE) {
     return { sparsam: false, faktor: preisF, grund: 'braucht das ' + zahl(versF) + '-Fache an Versuchen' };
+  }
+  // Der dritte Weg: deutlich weniger Code für dieselbe Arbeit. Er ist der belastbarste von allen, weil die Zahl der
+  // geänderten Zeilen nicht schwankt wie Tokens und Zeit – wer 60 statt 120 Zeilen anfasst und dieselbe Prüfung
+  // besteht, hat sauberer gearbeitet, und das zeigt sich in jedem Durchgang gleich.
+  if (hatZeilen && (zF as number) <= grenze) {
+    return { sparsam: true, faktor: preisF, zeilen: zF as number, grund: 'ändert nur das ' + zahl(zF as number) + '-Fache an Codezeilen für dieselbe Arbeit' };
   }
   // Zwei Wege zum selben Ziel: deutlich billiger bei gleicher Trefferlage, oder derselbe Preis mit deutlich weniger
   // Nachbesserungen. Der zweite Weg ist der erste Anlauf: dieselbe Arbeit, ohne dass der Umsetzer zweimal nachlegt.

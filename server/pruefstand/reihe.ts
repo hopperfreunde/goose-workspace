@@ -86,7 +86,9 @@ export function beurteile(messungen: Map<string, Ergebnis[]>, varianten: Variant
       .filter((x) => !x.u.rueckfall && x.rs.length >= 2)
       .map((x) => ({ v: x.v, n: x.rs.length, s: streuung.sparsamer(ist, x.rs) }))
       .filter((x) => x.s.sparsam)
-      .sort((a, b) => (a.s.faktor ?? 1) - (b.s.faktor ?? 1))[0];
+      // Geordnet wird nach dem besten belegten Vorsprung, nicht nach Tokens allein: ein Kandidat mit halbem
+      // Codeumfang ist sparsamer als einer, der drei Prozent Zeit spart, auch wenn dessen Preisfaktor kleiner aussieht.
+      .sort((a, b) => Math.min(a.s.faktor ?? 1, a.s.zeilen ?? 1) - Math.min(b.s.faktor ?? 1, b.s.zeilen ?? 1))[0];
     if (spar) {
       return {
         wahl: spar.v, durchgaenge: spar.n, nachmessbar: [],

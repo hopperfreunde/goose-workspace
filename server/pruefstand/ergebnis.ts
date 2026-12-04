@@ -16,10 +16,19 @@ export type Ergebnis = {
   variante: string; slug: string; herkunft?: string; ok: boolean; punkte: number; dauer: number; versuche: number;
   pakete: number; fehler?: string; beleg?: string; abgebrochen?: boolean; vorab?: boolean; teilweise?: boolean;
   aufgaben?: AufgabeTeil[]; durchgaenge?: number; treffer?: number; tokens?: number;
+  // Die Zahl der geänderten Codezeilen (server/pruefstand/umfang.ts). Sie rauscht nicht wie Tokens und Zeit und ist
+  // deshalb der einzige Aufwandswert, der schon nach wenigen Durchgängen einen Unterschied belegen kann.
+  umfang?: number;
   // Die Kennung des Prüfstandslaufs, in dem diese Messung entstand. Zwei Fassungen lassen sich nur vergleichen, wenn
   // sie im selben Lauf gemessen wurden; daran hängt das Urteil (server/pruefstand/streuung.ts).
   lauf?: string;
 };
+
+// Punkte: bestanden zählt vor allem, dann wenige Versuche, dann Tempo. Die Abstände sind absichtlich klein, damit
+// kein Rezept durch bloßes Schnellsein gewinnt.
+export function punkte(ok: boolean, versuche: number, dauer: number) {
+  return (ok ? 100 : 0) - Math.min(6, versuche) * 6 - Math.min(20, Math.round(dauer / 60000));
+}
 
 export const teil = (r: Ergebnis): AufgabeTeil => ({ id: r.slug, name: r.variante, ok: r.ok, punkte: r.punkte, dauer: r.dauer, versuche: r.versuche, pakete: r.pakete, fehler: r.fehler, beleg: r.beleg });
 
@@ -38,6 +47,7 @@ export function zusammen(teile: Ergebnis[], v: Variante, vorab = false, teilweis
     punkte: teile.reduce((s, r) => s + r.punkte, 0), dauer, versuche,
     pakete: teile.reduce((s, r) => s + r.pakete, 0), treffer: teile.filter((t) => t.ok).length,
     tokens: teile.reduce((s, r) => s + (r.tokens || 0), 0),
+    ...(teile.some((r) => r.umfang != null) ? { umfang: teile.reduce((s, r) => s + (r.umfang || 0), 0) } : {}),
     ...(vorab ? { vorab: true } : {}),
     ...(teilweise ? { teilweise: true } : {}),
     fehler: schlecht ? '[' + schlecht.variante + '] ' + (schlecht.fehler || 'nicht bestanden') : undefined,

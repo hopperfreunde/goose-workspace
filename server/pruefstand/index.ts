@@ -14,6 +14,7 @@ import * as korb from './korb.ts';
 import * as ausFall from './ausFall.ts';
 import * as bau from './bau.ts';
 import * as ablage from './ablage.ts';
+import { ablageVarianten, kuerzer, uebernehmeSatz } from './auswahl.ts';
 import * as offen from './offen.ts';
 import * as fortsetzung from './fortsetzung.ts';
 import * as rueckprobe from './rueckprobe.ts';
@@ -169,60 +170,6 @@ export function entwuerfe(): Entwurf[] {
 export function ablehnungen(): { name: string; grund: string }[] {
   const jetzt = entwurf.ablehnungen();
   return jetzt.length ? jetzt : (stand().ablehnungen || []);
-}
-
-// Varianten aus der Ablage: ganze Rezeptsätze, die dort abgelegt wurden. Sie treten immer mit an, auch wenn der
-// Hüter gerade nichts vorschlägt. Was die Werkstattprüfung nicht durchlässt, leer ist oder den Rahmen sprengt,
-// fällt still weg – ein unbrauchbares Angebot darf den Lauf nicht aufhalten.
-function ablageVarianten(hoechstens = 3): { varianten: Variante[]; abgelehnt: string[] } {
-  const out: Variante[] = []; const abgelehnt: string[] = [];
-  for (const e of ablage.liste()) {
-    if (out.length >= hoechstens) { abgelehnt.push(e.name + ': höchstens ' + hoechstens + ' Ablagevarianten je Lauf'); break; }
-    const inhalt = ablage.lesen(e.slug);
-    if (!inhalt || !Object.keys(inhalt.dateien).length) { abgelehnt.push(e.name + ': leer'); continue; }
-    let grund = '';
-    for (const [rel, text] of Object.entries(inhalt.dateien)) {
-      if (!/\.ya?ml$/i.test(rel)) continue;
-      const alt = werkstatt.lies(rel.replace(/\.ya?ml$/i, ''));
-      if (alt == null) continue; // neue Datei: im Sandkasten erlaubt, übernommen wird sie nicht
-      const p = werkstatt.pruefenText(alt, text);
-      if (!p.ok) { grund = rel + ': ' + (p.grund || 'unzulässig'); break; }
-    }
-    if (grund) { abgelehnt.push(e.name + ' — ' + grund); continue; }
-    out.push({ slug: 'a' + (out.length + 1), name: inhalt.name, herkunft: 'ablage', dateien: inhalt.dateien });
-  }
-  return { varianten: out, abgelehnt };
-}
-
-// Um wie viele Zeichen eine Variante die betroffenen Rezepte kürzer macht, sonst 0. Das ist der Maßstab für einen
-// Gleichstand: gleich gut, aber deutlich knapper ist ein Zwischenschritt, den die Messung selbst nicht sehen kann.
-// «Deutlich» heißt mindestens ein Zehntel – eine kürzere Formulierung ohne Verlust, nicht bloß ein anderes Wort.
-function kuerzer(v: Variante): number {
-  let alt = 0, neu = 0;
-  for (const [rel, text] of Object.entries(v.dateien || {})) {
-    const key = rel.replace(/\.ya?ml$/i, '');
-    const a = werkstatt.lies(key);
-    if (a == null) return 0; // neue Datei: nicht vergleichbar
-    alt += a.length; neu += text.length;
-  }
-  if (!alt || neu > alt * 0.9) return 0;
-  return alt - neu;
-}
-
-// Einen gewinnenden Rezeptsatz in die Werkstatt übernehmen: Rezepte werden zu Fassungen. Werkzeugdateien und neue
-// Dateien bleiben draußen, weil die Werkstatt nur Rezepte verwaltet und der Prüfstand kein Programm ersetzt.
-function uebernehmeSatz(v: Variante, grund: string): { uebernommen: string[]; abgelehnt: string[]; fassungen: { key: string; von?: number; nach: number }[] } {
-  const uebernommen: string[] = []; const abgelehnt: string[] = []; const fassungen: { key: string; von?: number; nach: number }[] = [];
-  for (const [rel, text] of Object.entries(v.dateien)) {
-    if (!/\.ya?ml$/i.test(rel)) { abgelehnt.push(rel + ' (kein Rezept)'); continue; }
-    const key = rel.replace(/\.ya?ml$/i, '');
-    if (!werkstatt.lies(key)) { abgelehnt.push(rel + ' (neu)'); continue; }
-    const w = werkstatt.schreiben(key, text, { grund, art: 'pruefstand' });
-    if (w.ok) { uebernommen.push(key + ' Fassung ' + w.nach); fassungen.push({ key, von: w.von == null ? undefined : Number(w.von), nach: Number(w.nach) }); }
-    else if (/unveraendert/i.test(String(w.grund || ''))) continue;
-    else abgelehnt.push(key + ': ' + (w.grund || 'nicht übernehmbar'));
-  }
-  return { uebernommen, abgelehnt, fassungen };
 }
 
 // Ein Durchlauf: jetzige Fassung gegen die Kandidaten, nacheinander und unter gleichen Bedingungen.
@@ -416,7 +363,8 @@ async function durchlauf(h: Haupt, key: string, automatisch: boolean) {
           .filter((r) => r.slug !== 'ist' && r.slug !== 'rueck' && keinRueckfall(ist, r))
           .map((r) => ({ r, s: aufwand.sparsamer(aufwand.aus(ist), aufwand.aus(r)) }))
           .filter((x) => x.s.sparsam)
-          .sort((a, b) => (a.s.faktor || 9) - (b.s.faktor || 9))[0];
+          // Wie in der Mehrlaufmessung: der beste belegte Vorsprung zählt, nicht Tokens allein.
+          .sort((a, b) => Math.min(a.s.faktor ?? 9, a.s.zeilen ?? 9) - Math.min(b.s.faktor ?? 9, b.s.zeilen ?? 9))[0];
         if (sparend) {
           const v = varianten.find((x) => x.slug === sparend.r.slug);
           if (v) { wahl = v; grund = 'Prüfstand: «' + v.name + '» besteht genauso oft und ' + sparend.s.grund; }

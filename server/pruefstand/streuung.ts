@@ -198,7 +198,10 @@ export function urteil(ist: Ergebnis[], kand: Ergebnis[], maxRunden = 5): Entsch
 //
 // Gepaart wird streng über die Laufkennung. Zwei Messungen aus verschiedenen Läufen dürfen hier nicht verglichen
 // werden: der Verbrauch hängt an Modell, Maschine und Tagesform, nicht nur am Rezept.
-export type Sparbefund = { sparsam: boolean; grund: string; faktor?: number; versuche?: number };
+// «zeilen» ist der Umfang der Umsetzung (geänderte Codezeilen). Er ist das einzige Aufwandsmaß ohne Rauschen: Tokens
+// und Zeit schwanken in der Nacht vom 3. auf den 4. Dezember um rund zehn Prozent, die Zahl der geänderten Zeilen
+// nicht. Deshalb kann er allein eine Übernahme tragen, während Tokens und Zeit dafür eines klaren Vorsprungs bedürfen.
+export type Sparbefund = { sparsam: boolean; grund: string; faktor?: number; versuche?: number; zeilen?: number };
 
 const mittelwert = (xs: number[]) => (xs.length ? xs.reduce((s2, x) => s2 + x, 0) / xs.length : 0);
 const zahl = (x: number) => String(Math.round(x * 100) / 100).replace('.', ',');
@@ -232,8 +235,11 @@ export function sparsamer(ist: Ergebnis[], kand: Ergebnis[], grenze = SPARSAM): 
   const tokF = verhaeltnis((r) => Number(r.tokens) || 0);
   const zeitF = verhaeltnis((r) => Number(r.dauer) || 0);
   const versF = verhaeltnis((r) => Number(r.versuche) || 0);
+  // Ein Umfang von null Zeilen gibt es nicht: jede Lösung ändert mindestens eine Zeile. Der Schutz davor, dass eine
+  // fehlende Zahl als «nichts geändert» durchgeht, steht deshalb hier und nicht in der Rechnung.
+  const linF = verhaeltnis((r) => Math.max(1, Number(r.umfang) || 0));
   const preise = [tokF, zeitF].filter((x): x is number => x != null && Number.isFinite(x));
-  if (!preise.length && (versF == null || !Number.isFinite(versF))) {
+  if (!preise.length && (versF == null || !Number.isFinite(versF)) && (linF == null || !Number.isFinite(linF))) {
     return { sparsam: false, grund: 'kein Aufwandsmaß in beiden Läufen – nichts zu vergleichen' };
   }
   const faktor = preise.length ? preise.reduce((s2, x) => s2 + x, 0) / preise.length : null;
@@ -242,6 +248,14 @@ export function sparsamer(ist: Ergebnis[], kand: Ergebnis[], grenze = SPARSAM): 
   // sechs Stufen schon im Rauschen liegt. Diese Sperre lässt sich nicht mit Tokens aufwiegen.
   if (versF != null && versF > 1.1) {
     return { sparsam: false, ...(faktor != null ? { faktor } : {}), versuche: versF, grund: 'braucht das ' + zahl(versF) + '-Fache an Versuchen' };
+  }
+  // Der belastbarste Weg: deutlich weniger Code für dieselbe Arbeit. Er braucht keine acht Durchgänge, weil die Zahl
+  // der geänderten Zeilen nicht schwankt – zwei Messungen sagen hier schon dasselbe wie zwanzig.
+  if (linF != null && Number.isFinite(linF) && linF <= grenze) {
+    return {
+      sparsam: true, zeilen: linF, ...(faktor != null ? { faktor } : {}), ...(versF != null ? { versuche: versF } : {}),
+      grund: 'ändert nur das ' + zahl(linF) + '-Fache an Codezeilen für dieselbe Arbeit, in ' + ps.length + ' gemeinsamen Läufen',
+    };
   }
   // Zwei Wege zum selben Ziel: deutlich billiger bei gleicher Trefferlage, oder derselbe Preis mit deutlich weniger
   // Nachbesserungen. Der zweite ist der erste Anlauf: dieselbe Arbeit, ohne dass der Umsetzer zweimal nachlegt.

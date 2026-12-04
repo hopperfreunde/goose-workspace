@@ -7,7 +7,8 @@ import path from 'node:path';
 import * as ablauf from '../ablauf.ts';
 import * as usage from '../usage.ts';
 import * as aufgabe from './aufgabe.ts';
-import { zusammen, teil, type Ergebnis, type Variante } from './ergebnis.ts';
+import { punkte, zusammen, teil, type Ergebnis, type Variante } from './ergebnis.ts';
+import * as umfang from './umfang.ts';
 import { artVon, grundAusfuehrlich } from '../laeufer/abnahmefehler.ts';
 import type { Haupt } from '../main.ts';
 
@@ -34,8 +35,6 @@ function kopiere(von: string, nach: string) {
   }
 }
 
-// Punkte: bestanden zählt vor allem, dann wenige Versuche, dann Tempo. Die Abstände sind absichtlich klein, damit
-// kein Rezept durch bloßes Schnellsein gewinnt.
 // Warum eine Rolle kein auswertbares Ergebnis geliefert hat. Ohne diese Angabe steht im Beleg nur «kein
 // auswertbares Ergebnis», und weder der Hüter noch ein Mensch kann daraus eine Ursache ableiten – der Hüter hat
 // deshalb wiederholt vermutet, es fehle eine Anweisung zur JSON-Ausgabe, und jede neue Fassung scheiterte gleich.
@@ -64,10 +63,6 @@ function eskalationsGrund(h: Haupt, repo: string, pakete: string[]): string {
       .filter((z) => z && !/:\s*ohne Grund$/.test(z));
     return zeilen.join(' | ').slice(0, 400);
   } catch { return ''; }
-}
-
-function punkte(ok: boolean, versuche: number, dauer: number) {
-  return (ok ? 100 : 0) - Math.min(6, versuche) * 6 - Math.min(20, Math.round(dauer / 60000));
 }
 
 // Ein Messlauf spielt die Aufgaben von der leichtesten zur schwersten. Fällt die leichteste, endet er vorab. Bestanden
@@ -150,6 +145,8 @@ async function spieleAufgabe(h: Haupt, v: Variante, arbeitsordner: string, rezep
     await g(['config', 'user.name', 'Prüfstand'], repo);
     await g(['config', 'user.email', 'pruefstand@localhost'], repo);
     await g([...KOPF, 'add', '-A'], repo); await g([...KOPF, 'commit', '-q', '-m', 'Ausgangsstand'], repo);
+    // Der Ausgangsstand, gegen den am Ende die geänderten Zeilen gezählt werden (server/pruefstand/umfang.ts).
+    const start = (await g(['rev-parse', 'HEAD'], repo)).out.trim();
 
     const A = (args: string[]) => ablauf.exec('python', [ctl, ...args], repo, 15 * 60000);
     // Der ganze Lauf wird zurückgegeben, nicht nur das JSON: ohne Ausgabe und Rückgabewert lässt sich nicht sagen,
@@ -243,7 +240,8 @@ async function spieleAufgabe(h: Haupt, v: Variante, arbeitsordner: string, rezep
     const ziel = String(st?.integrations_worktree || '');
     if (!ziel || !fs.existsSync(ziel)) return ende({ fehler: 'Der zusammengeführte Stand ist nicht auffindbar', beleg: roh.beleg });
     const ab = await aufgabe.abnehmen(ziel, (cmd, args, cwd) => ablauf.exec(cmd, args, cwd, 120000), a.id);
-    return ende({ ok: ab.ok, beleg: ab.ok ? undefined : (ab.beleg || 'Die Abnahme schlug fehl'), fehler: ab.ok ? undefined : 'Abnahme nicht bestanden' });
+    const umf = await umfang.miss(ziel, start, (args, cwd) => g(args, cwd));
+    return ende({ ok: ab.ok, umfang: umf, beleg: ab.ok ? undefined : (ab.beleg || 'Die Abnahme schlug fehl'), fehler: ab.ok ? undefined : 'Abnahme nicht bestanden' });
   } catch (e: any) {
     return ende({ fehler: String(e?.message || e).slice(0, 300), beleg: roh.beleg });
   }

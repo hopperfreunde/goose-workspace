@@ -75,4 +75,19 @@ import * as aufwand from '../server/pruefstand/aufwand.ts';
   assert.equal(aufwand.pruefe({ tokens: 1000, dauer: 1000, versuche: 6 }, { tokens: 1000, dauer: 1000, versuche: 6 }).veto, false);
 }
 
+// A11: Derselbe Preis, aber deutlich weniger Code. Die Zahl der geänderten Zeilen rauscht nicht, deshalb trägt sie
+// eine Übernahme auch dann, wenn Tokens und Zeit gleich aussehen – genau der Fall der gesättigten Leiter.
+{
+  const s = aufwand.sparsamer({ tokens: 1000, dauer: 1000, versuche: 9, zeilen: 120 }, { tokens: 1000, dauer: 1000, versuche: 9, zeilen: 60 });
+  assert.equal(s.sparsam, true, 'halber Umfang bei gleicher Arbeit ist Fortschritt');
+  assert.match(s.grund, /0,5-Fache an Codezeilen/);
+  // Zehn Prozent weniger Code sind Messtoleranz, kein Fortschritt.
+  assert.equal(aufwand.sparsamer({ tokens: 1000, dauer: 1000, zeilen: 100 }, { tokens: 1000, dauer: 1000, zeilen: 90 }).sparsam, false);
+  // Mehr Schleifen bleiben eine Sperre, auch bei weniger Code.
+  assert.equal(aufwand.sparsamer({ tokens: 1000, dauer: 1000, versuche: 6, zeilen: 120 }, { tokens: 1000, dauer: 1000, versuche: 9, zeilen: 40 }).sparsam, false,
+    'billiger Code, aber öfter danebengegriffen: kein Fortschritt');
+  // Ohne Umfang auf einer Seite gibt es keinen Vergleich – ein fehlender Wert ist keine Null.
+  assert.equal(aufwand.zeilenFaktor({ zeilen: 0 }, { zeilen: 50 }), undefined);
+}
+
 console.log('Aufwand: alle Prüfungen bestanden.');

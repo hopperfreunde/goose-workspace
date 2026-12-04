@@ -5,7 +5,7 @@ import { css } from './css';
 import { api } from './api';
 
 type Teil = { id: string; name: string; ok: boolean; punkte: number; dauer: number; versuche: number; pakete: number; fehler?: string; beleg?: string; treffer?: number };
-type Ergebnis = { variante: string; slug: string; herkunft?: string; ok: boolean; punkte: number; dauer: number; versuche: number; pakete: number; fehler?: string; beleg?: string; vorab?: boolean; aufgaben?: Teil[]; durchgaenge?: number; treffer?: number };
+type Ergebnis = { variante: string; slug: string; herkunft?: string; ok: boolean; punkte: number; dauer: number; versuche: number; pakete: number; fehler?: string; beleg?: string; vorab?: boolean; aufgaben?: Teil[]; durchgaenge?: number; treffer?: number; umfang?: number };
 type Ablage = { slug: string; name: string; beschreibung?: string; dateien: string[]; fehler?: string };
 type Beleg = { at: string; variante: string; ok: boolean; beleg?: string; fehler?: string };
 type Stand = { an: boolean; laeuft: boolean; seit?: string; schritt?: string; letzterLauf?: string; key?: string; ergebnisse: Ergebnis[]; gewaehlt?: string; hinweis?: string; belege: Beleg[] };
@@ -134,7 +134,7 @@ export function Pruefstand({ notify }: { notify: (t: string) => void }) {
             <div style={css('display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:8px;align-items:baseline;font-size:11.5px;color:var(--mu)')}>
               <span style={css('color:' + (r.ok ? 'var(--ok)' : 'var(--err)') + ';white-space:nowrap')}>{bester(r)}</span>
               <span style={css('overflow:hidden;text-overflow:ellipsis;white-space:nowrap')} title={r.beleg || r.fehler}>{r.variante}</span>
-              <span style={css('white-space:nowrap;font-variant-numeric:tabular-nums')} title="Treffer: in wie vielen Durchgängen die Aufgabe bestand – daran hängt das Urteil. Punkte sind nur die Anzeige.">{(r.treffer ?? 0)} von {(r.aufgaben || []).length} Aufgaben · {r.punkte} P{r.versuche ? ' · ' + r.versuche + ' Versuche' : ''} · {dauer(r.dauer)}{(r.durchgaenge || 1) > 1 ? ' · Mittel aus ' + r.durchgaenge + ' Messungen' : ''}{r.vorab ? ' · nach der leichtesten Stufe abgebrochen' : ''}</span>
+              <span style={css('white-space:nowrap;font-variant-numeric:tabular-nums')} title="Treffer: in wie vielen Durchgängen die Aufgabe bestand – daran hängt das Urteil. Punkte sind nur die Anzeige.">{(r.treffer ?? 0)} von {(r.aufgaben || []).length} Aufgaben · {r.punkte} P{r.versuche ? ' · ' + r.versuche + ' Versuche' : ''} · {dauer(r.dauer)}{(r.durchgaenge || 1) > 1 ? ' · Mittel aus ' + r.durchgaenge + ' Messungen' : ''}{r.umfang ? ' · ' + r.umfang + ' Zeilen geändert' : ''}{r.vorab ? ' · nach der leichtesten Stufe abgebrochen' : ''}</span>
               <span style={css('white-space:nowrap')}>{r.slug === 'ist' ? 'jetzt' : r.herkunft === 'ablage' ? 'Ablage' : r.herkunft === 'rueckprobe' ? 'Rückprobe' : 'Hüter'}</span>
             </div>
             {(r.aufgaben || []).map((t) => (

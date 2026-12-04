@@ -217,4 +217,26 @@ const mehrfach = (slug, liste) => liste.map((b, i) => erg(slug, b, 200 + i));
   assert.equal(streuung.sparsamer([ist[0]], [billig[0]]).sparsam, false, 'ein Lauf ist keine Reihe');
 }
 
+// K16: Die dritte Achse – der Umfang. Tokens und Zeit streuen um zehn Prozent, die Zahl der geänderten Codezeilen
+// nicht. Deshalb kann sie eine Übernahme tragen, wenn die Trefferlage gleich ist: dieselbe Arbeit mit halbem Aufwand
+// im Code. In der Nacht vom 3. auf den 4. Dezember lag der Preis aller Kandidaten zwischen 0,92 und 1,08 – kein
+// einziger war messbar billiger, und die Auswahl stand still.
+{
+  const zeile = (lauf, tokens, dauer, umfang, versuche = 9) => ({
+    variante: 'x', slug: 'v1', ok: true, punkte: 400, dauer, versuche, pakete: 1, tokens, umfang,
+    aufgaben: [{ id: 'einfach', name: 'einfach', ok: true, punkte: 100, dauer, versuche, pakete: 1 }], lauf,
+  });
+  const ist = [zeile('a', 1000, 100, 120), zeile('b', 1000, 100, 120)];
+  const knapp = [zeile('a', 1000, 100, 60), zeile('b', 1000, 100, 60)];
+  const s = streuung.sparsamer(ist, knapp);
+  assert.equal(s.sparsam, true, 'halber Umfang bei gleichem Preis ist Fortschritt');
+  assert.match(s.grund, /Codezeilen/);
+  assert.match(s.grund, /2 gemeinsamen Läufen/);
+
+  // Zehn Prozent weniger Code sind kein Fortschritt, und wer mehr Schleifen braucht, verliert auch hier.
+  assert.equal(streuung.sparsamer(ist, [zeile('a', 1000, 100, 108), zeile('b', 1000, 100, 108)]).sparsam, false);
+  assert.equal(streuung.sparsamer(ist, [zeile('a', 1000, 100, 40, 12), zeile('b', 1000, 100, 40, 12)]).sparsam, false,
+    'billiger Code mit mehr Nachbesserungen zählt nicht');
+}
+
 console.log('Streuung: alle Pruefungen bestanden');
