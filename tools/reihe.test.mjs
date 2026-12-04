@@ -102,4 +102,42 @@ const basis = { slug: 'ist', name: 'Jetzige Fassung', herkunft: 'jetzt', dateien
   assert.match(String(u.gesaettigt), /härtere Stufe/, 'der Befund sagt, dass die Leiter zu leicht ist');
 }
 
+// K10: Der Deckeneffekt und die zweite Achse. Bestehen beide Fassungen alles, entscheidet der Aufwand: derselbe
+// Erfolg mit deutlich weniger Tokens und Zeit ist ein Fortschritt, und ohne diese Regel stünde die Auswahl still.
+{
+  const istReihe = ['L1', 'L2', 'L3'].map((k) => ({
+    variante: 'Jetzige', slug: 'ist', ok: true, punkte: 400, dauer: 1000, versuche: 2, pakete: 1, tokens: 1000,
+    aufgaben: [{ id: 'einfach', name: 'einfach', ok: true, punkte: 100, dauer: 1000, versuche: 2, pakete: 1 }], lauf: k,
+  }));
+  const kandReihe = ['L1', 'L2', 'L3'].map((k) => ({
+    variante: 'schlank', slug: 'schlank', ok: true, punkte: 400, dauer: 700, versuche: 2, pakete: 1, tokens: 700,
+    aufgaben: [{ id: 'einfach', name: 'einfach', ok: true, punkte: 100, dauer: 700, versuche: 2, pakete: 1 }], lauf: k,
+  }));
+  const u = reihe.beurteile(new Map([['ist', istReihe], ['schlank', kandReihe]]), [basis, v('schlank')]);
+  assert.equal(u.wahl?.name, 'schlank', 'gleiche Trefferlage, weniger Aufwand: wird übernommen');
+  assert.match(String(u.grund), /besteht genauso oft/, 'der Grund nennt die zweite Achse');
+  assert.equal(u.durchgaenge, 3, 'die Zahl der gemeinsamen Läufe steht im Befund');
+
+  // Ein Rückfall schließt die Aufwandsachse aus: billiger ist kein Fortschritt, wenn dafür etwas verloren geht.
+  const verliert = kandReihe.map((r, i) => ({ ...r, ok: i !== 1, aufgaben: [{ ...r.aufgaben[0], ok: i !== 1 }] }));
+  const zurueck = reihe.beurteile(new Map([['ist', istReihe], ['schlank', verliert]]), [basis, v('schlank')]);
+  assert.equal(zurueck.wahl, null, 'wer eine Stufe verliert, wird nicht übernommen');
+}
+
+// K11: Der erste Anlauf als eigene Achse. Gleiche Trefferlage, gleiche Tokens und Zeit – aber die Fassung braucht
+// nur halb so viele Versuche. Weniger Nachbesserungsschleifen sind derselbe Erfolg zu geringerem Preis; ohne diese
+// Regel bliebe eine solche Fassung für immer liegen, weil die Trefferquote gleich aussieht.
+{
+  const laeufe = (slug, versuche) => ['L1', 'L2', 'L3'].map((k) => ({
+    variante: slug, slug, ok: true, punkte: 400, dauer: 1000, versuche, pakete: 1, tokens: 1000,
+    aufgaben: [{ id: 'einfach', name: 'einfach', ok: true, punkte: 100, dauer: 1000, versuche, pakete: 1 }], lauf: k,
+  }));
+  const u = reihe.beurteile(
+    new Map([['ist', laeufe('ist', 8)], ['sauber', laeufe('sauber', 4)]]),
+    [basis, v('sauber')],
+  );
+  assert.equal(u.wahl?.name, 'sauber', 'wer dieselbe Arbeit mit weniger Schleifen schafft, wird übernommen');
+  assert.match(String(u.grund), /Versuchen/, 'der Grund nennt die Nachbesserungen');
+}
+
 console.log('reihe: alle Prüfungen bestanden');

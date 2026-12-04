@@ -78,6 +78,9 @@ export function Pruefstand({ notify }: { notify: (t: string) => void }) {
       {(d.aufgaben || []).length > 0 && <div style={css(sub)}>
         Gemessen wird in jedem Lauf an: {(d.aufgaben || []).map((a) => a.name.split(':')[0] + ' (' + a.kurz + ')').join(', ')}. Bestanden ist nur, wer alle besteht; eine zusätzliche Aufgabe zu bestehen ist der eigentliche Fortschritt.
         {' '}Jede Stufe vertritt einen Fehler aus echter Arbeit; keine Aufgabe kommt ohne diese Herkunft auf die Leiter.
+        {' '}Die oberste Sprosse ist ein Platz: sie trägt den jüngsten belegten Fall aus dem Korb – ein neuer Fall ersetzt
+        sie, statt die Leiter länger zu machen. Bestehen alle Fassungen alles, entscheidet der Aufwand: Tokens, Zeit und
+        die Zahl der Nachbesserungen (wer im ersten Anlauf durchkommt, ist besser).
       </div>}
       {(d.aufgaben || []).filter((a) => a.herkunft).map((a) => (
         <div key={a.id} style={css(sub + 'padding-left:8px;border-left:2px solid var(--bd)')}>

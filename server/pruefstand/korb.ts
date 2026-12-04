@@ -5,7 +5,8 @@
 //    Aufgabe und Prüfdatei geschrieben und «entwurf» entfernt hat, tritt die Aufgabe mit an. So kommt Alltag auf die
 //    Leiter, ohne dass ein unfertiger Entwurf die ganze Messung verdirbt.
 // 2. Aufgaben als Daten. Was als JSON im Ordner liegt, gilt ohne Codeänderung – dieselben Bedingungen wie für die
-//    eingebauten Stufen: eine Herkunft aus echter Arbeit, eine unveränderliche Prüfdatei, ein Name.
+//    eingebauten Stufen: eine Herkunft aus echter Arbeit, eine unveränderliche Prüfdatei, ein Name. Die Leiter wird
+//    davon aber nicht länger: die oberste Sprosse ist ein Platz für den jüngsten belegten Fall, alles weitere wartet.
 // 3. Der Hüter baut selbst (server/pruefstand/bau.ts). Eine gebaute Stufe trägt eine Musterlösung und einen Stempel
 //    über Hüllen, Prüfdatei und Lösung: der Stempel beweist, dass die Gegenprobe bestanden wurde (Hüllen scheitern,
 //    Lösung besteht). Wird die Datei danach geändert, passt er nicht mehr und die Stufe gilt als unbewiesen.
@@ -78,6 +79,13 @@ export function ausJson(roh: any): { aufgabe?: Aufgabe; entwurf?: Omit<Entwurf, 
   return { aufgabe: { id, name, kurz, herkunft, ...(klasse ? { klasse } : {}), text: aufgabentext, dateien, ...(Object.keys(pruefdateien).length ? { pruefdateien } : {}), pruefen, beweis } };
 }
 
+// Die oberste Sprosse der Leiter trägt den jüngsten echten Fall. Dafür merkt sich jede Aufgabe aus dem Korb, wann
+// ihre Datei zuletzt geschrieben wurde – die Dateizeit ist der einzige Zeitstempel, den ein von Hand geschriebener
+// Eintrag zuverlässig mitbringt.
+function mitZeit(a: Aufgabe, datei: string): Aufgabe {
+  try { return { ...a, zeit: fs.statSync(datei).mtime.toISOString() }; } catch { return a; }
+}
+
 // Alle Aufgaben aus dem Ordner. Entwürfe werden getrennt geführt: sie sind noch nicht Teil der Leiter.
 export function laden(): Korb {
   const aufgaben: Aufgabe[] = []; const entwuerfe: Entwurf[] = []; const abgelehnt: { datei: string; grund: string }[] = [];
@@ -91,7 +99,7 @@ export function laden(): Korb {
     const r = ausJson(j);
     if (r.grund) { abgelehnt.push({ datei: n, grund: r.grund }); continue; }
     if (r.entwurf) { entwuerfe.push({ ...r.entwurf, datei }); continue; }
-    if (r.aufgabe) aufgaben.push(r.aufgabe);
+    if (r.aufgabe) aufgaben.push(mitZeit(r.aufgabe, datei));
   }
   return { aufgaben, entwuerfe, abgelehnt };
 }

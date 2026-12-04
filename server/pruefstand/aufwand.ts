@@ -4,21 +4,30 @@
 // Deshalb bekommt jeder Lauf zwei Aufwandsmaße, Tokens und Dauer. Übernommen wird nur, wer höchstens um ein Drittel
 // teurer ist. Es ist ein Vetorecht, keine Punktewertung: solange der Preis im Rahmen bleibt, entscheidet allein die
 // Trefferquote, und wer gar nicht besser besteht, gewinnt auch mit weniger Aufwand nichts.
+//
+// Das dritte Maß sind die Versuche: wie oft der Umsetzer nachbessern musste. Zwei Fassungen, die am Ende dasselbe
+// abliefern, sind nicht gleich gut, wenn die eine alles im ersten Anlauf schafft und die andere dreimal nachlegt –
+// jede Schleife kostet Zeit, Tokens und Nerven. Es zählt deshalb als eigenes Maß neben Tokens und Zeit, und mehr
+// Versuche können eine Übernahme verhindern, auch wenn der Zettel am Ende billiger aussieht.
 import type { Ergebnis } from './lauf.ts';
 
-export type Aufwand = { tokens?: number; dauer?: number };
+export type Aufwand = { tokens?: number; dauer?: number; versuche?: number };
 
 const tok = (a: Aufwand) => Math.max(0, Number(a.tokens) || 0);
 const zeit = (a: Aufwand) => Math.max(0, Number(a.dauer) || 0);
+const vers = (a: Aufwand) => Math.max(0, Number(a.versuche) || 0);
 
-// Wie viel teurer der Kandidat ist, als Faktor. Jedes Maß zählt gleich; fehlt eines (kein LiteLLM-Protokoll), zählt
-// nur das andere. Ohne jedes Maß gibt es kein Veto – dann bleibt es bei der Trefferquote.
+// Wie viel teurer der Kandidat ist, als Faktor, je Maß. Fehlt ein Maß auf einer Seite, zählt es nicht – ohne
+// LiteLLM-Protokoll gibt es keine Tokens, und ein fehlender Wert ist keine Null.
+export function faktoren(ist: Aufwand, kand: Aufwand): { tokens?: number; dauer?: number; versuche?: number } {
+  const je = (a: number, b: number) => (a > 0 && b > 0 ? b / a : undefined);
+  return { tokens: je(tok(ist), tok(kand)), dauer: je(zeit(ist), zeit(kand)), versuche: je(vers(ist), vers(kand)) };
+}
+
+// Der gemeinsame Faktor: jedes vorhandene Maß zählt gleich. Ohne jedes Maß gibt es kein Urteil (null).
 export function faktor(ist: Aufwand, kand: Aufwand): number | null {
-  const teile: number[] = [];
-  const it = tok(ist), kt = tok(kand);
-  if (it > 0 && kt > 0) teile.push(kt / it);
-  const iz = zeit(ist), kz = zeit(kand);
-  if (iz > 0 && kz > 0) teile.push(kz / iz);
+  const f = faktoren(ist, kand);
+  const teile = [f.tokens, f.dauer, f.versuche].filter((x): x is number => x != null && Number.isFinite(x));
   if (!teile.length) return null;
   return teile.reduce((s, x) => s + x, 0) / teile.length;
 }
@@ -27,35 +36,65 @@ export const GRENZE = 1.35;
 
 export type Veto = { veto: boolean; grund: string; faktor?: number };
 
-// Das Veto. Der Text nennt beide Maße, damit in der Anzeige steht, warum eine schnellere Übernahme ausbleibt.
+// Das Veto. Es greift, wenn ein einzelnes Maß die Grenze überschreitet – nicht erst der Durchschnitt: eine Fassung,
+// die doppelt so viele Nachbesserungen braucht, ist nicht dadurch billiger, dass ihre Tokens gleich bleiben. Der Text
+// nennt das Maß, damit in der Anzeige steht, warum eine Übernahme ausbleibt.
 export function pruefe(ist: Aufwand, kand: Aufwand, grenze = GRENZE): Veto {
-  const f = faktor(ist, kand);
-  if (f == null) return { veto: false, grund: 'kein Aufwandsmaß vorhanden' };
-  if (f <= grenze) return { veto: false, grund: '', faktor: f };
+  const f = faktoren(ist, kand);
   const zahl = (x: number) => String(Math.round(x * 100) / 100).replace('.', ',');
+  const namen: [keyof typeof f, string][] = [['tokens', 'Tokens'], ['dauer', 'Zeit'], ['versuche', 'Versuche']];
+  const ueber = namen.map(([k, n]) => ({ n, x: f[k] })).filter((o) => o.x != null && Number.isFinite(o.x) && (o.x as number) > grenze);
+  const durch = faktor(ist, kand);
+  if (!ueber.length) return { veto: false, grund: '', ...(durch != null ? { faktor: durch } : {}) };
+  const schlimm = ueber.sort((a, b) => (b.x as number) - (a.x as number))[0];
   return {
     veto: true,
-    faktor: f,
-    grund: 'kostet das ' + zahl(f) + '-Fache an Tokens und Zeit je Durchgang (erlaubt bis zum ' + zahl(grenze) + '-Fachen)',
+    ...(durch != null ? { faktor: durch } : {}),
+    grund: 'kostet das ' + zahl(schlimm.x as number) + '-Fache an ' + schlimm.n + ' je Durchgang (erlaubt bis zum ' + zahl(grenze) + '-Fachen)',
   };
 }
 
 // Die Maße eines gemessenen Laufs, damit die Anzeige sie neben den Punkten zeigen kann.
-export function aus(r: Ergebnis): Aufwand { return { tokens: Number(r.tokens) || 0, dauer: Number(r.dauer) || 0 }; }
+export function aus(r: Ergebnis): Aufwand {
+  return { tokens: Number(r.tokens) || 0, dauer: Number(r.dauer) || 0, versuche: Number(r.versuche) || 0 };
+}
 
 // Die zweite Richtung derselben Grenze: gleich gut, aber deutlich billiger. Bisher konnte der Aufwand nur ein Veto
 // aussprechen; eine Fassung, die genauso oft besteht und ein Viertel weniger verbraucht, wäre nie übernommen worden,
 // weil die Trefferquote gleich blieb. Dabei ist genau das im Alltag Fortschritt: dieselbe Arbeit für weniger Geld.
 // «Deutlich» heißt mindestens ein Fünftel weniger; ein paar Prozent sind Messtoleranz.
 export const SPARSAM = 0.8;
+// Mehr Nachbesserungsschleifen sind kein Fortschritt, auch wenn am Ende weniger Tokens auf dem Zettel stehen: der
+// Umsetzer hat öfter danebengegriffen. Ein Zehntel Spielraum bleibt, weil ein einzelner zusätzlicher Versuch bei
+// sechs Stufen schon im Rauschen liegt. Dieselbe Grenze wie in der Mehrlaufmessung (server/pruefstand/streuung.ts).
+export const MEHR_VERSUCHE = 1.1;
 
 export function sparsamer(ist: Aufwand, kand: Aufwand, grenze = SPARSAM): { sparsam: boolean; faktor: number | null; grund: string } {
-  const f = faktor(ist, kand);
-  if (f == null) return { sparsam: false, faktor: null, grund: 'kein Aufwandsmaß vorhanden' };
-  if (f > grenze) return { sparsam: false, faktor: f, grund: '' };
+  const f = faktoren(ist, kand);
   const zahl = (x: number) => String(Math.round(x * 100) / 100).replace('.', ',');
-  return {
-    sparsam: true, faktor: f,
-    grund: 'verbraucht nur das ' + zahl(f) + '-Fache an Tokens und Zeit je Durchgang (gleiche Trefferlage)',
-  };
+  const preis = [f.tokens, f.dauer].filter((x): x is number => x != null && Number.isFinite(x));
+  const preisF = preis.length ? preis.reduce((s2, x) => s2 + x, 0) / preis.length : null;
+  const versF = f.versuche != null && Number.isFinite(f.versuche) ? f.versuche : null;
+  if (preisF == null && versF == null) return { sparsam: false, faktor: null, grund: 'kein Aufwandsmaß vorhanden' };
+  // Mehr Schleifen sind kein Fortschritt, auch wenn am Ende weniger Tokens auf dem Zettel stehen: der Umsetzer hat
+  // öfter danebengegriffen. Diese Sperre gilt in beide Richtungen, sie lässt sich nicht mit Tokens aufwiegen.
+  if (versF != null && versF > MEHR_VERSUCHE) {
+    return { sparsam: false, faktor: preisF, grund: 'braucht das ' + zahl(versF) + '-Fache an Versuchen' };
+  }
+  // Zwei Wege zum selben Ziel: deutlich billiger bei gleicher Trefferlage, oder derselbe Preis mit deutlich weniger
+  // Nachbesserungen. Der zweite Weg ist der erste Anlauf: dieselbe Arbeit, ohne dass der Umsetzer zweimal nachlegt.
+  if (preisF != null && preisF <= grenze) {
+    return {
+      sparsam: true, faktor: preisF,
+      grund: 'verbraucht nur das ' + zahl(preisF) + '-Fache an Tokens und Zeit je Durchgang (gleiche Trefferlage)'
+        + (versF != null ? ', bei ' + zahl(versF) + '-Fachem an Versuchen' : ''),
+    };
+  }
+  if (versF != null && versF <= grenze && (preisF == null || preisF <= 1)) {
+    return {
+      sparsam: true, faktor: preisF,
+      grund: 'braucht bei gleichem Preis nur das ' + zahl(versF) + '-Fache an Versuchen – öfter im ersten Anlauf',
+    };
+  }
+  return { sparsam: false, faktor: preisF, grund: '' };
 }

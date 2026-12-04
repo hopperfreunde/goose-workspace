@@ -107,13 +107,14 @@ export function zielRezept(h: Haupt): string {
   } catch { return 'subrecipes/umsetzer'; }
 }
 
-// Welche Aufgaben in jedem Lauf gespielt werden, für die Anzeige. «quelle» sagt, ob die Stufe im Code steht (fester
-// Maßstab) oder als JSON im Korb liegt (gewachsen, ohne Codeänderung).
+// Welche Aufgaben in jedem Lauf gespielt werden. «quelle» sagt, ob die Stufe im Code steht oder als JSON im Korb liegt.
 export function aufgabenListe() {
   const fest = new Set(aufgabe.feste().map((a) => a.id));
-  return aufgabe.aufgaben().map((a) => ({
+  const l = aufgabe.leiter();
+  return l.aufgaben.map((a) => ({
     id: a.id, name: a.name, kurz: a.kurz, herkunft: a.herkunft, klasse: a.klasse || '',
     quelle: fest.has(a.id) ? 'fest' : 'datei', beweis: fest.has(a.id) ? true : !!a.beweis,
+    oben: a.id === l.oben.id, platzhalter: a.id === l.oben.id && fest.has(a.id), // die Sprosse für echte Fälle
   }));
 }
 
@@ -126,10 +127,11 @@ export function korbStand() {
   return {
     aufgaben: aufgabenListe(), entwuerfe: k.entwuerfe, abgelehnt: k.abgelehnt,
     vorschlaege: korb.vorschlaege(20), ordner: korb.pfad(),
-    // Was noch keine Stufe hat und was der letzte Bauversuch ergeben hat: der Mensch soll sehen, woran die Leiter
-    // gerade wächst und warum eine Aufgabe nicht durch die Gegenprobe kam.
+    // Woran die Leiter wächst und warum eine Aufgabe nicht durch die Gegenprobe kam.
     offen: bau.offene().map((o) => ({ klasse: o.klasse, anzahl: o.anzahl })),
     versuche: bau.versuche(6),
+    // Fälle im Korb, die in diesem Lauf nicht mitspielen: die oberste Sprosse ist besetzt, die Leiter wächst nicht.
+    wartet: aufgabe.leiter().wartet,
   };
 }
 

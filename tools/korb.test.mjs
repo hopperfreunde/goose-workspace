@@ -17,6 +17,16 @@ const ausFall = await import('../server/pruefstand/ausFall.ts');
 const aufgabe = await import('../server/pruefstand/aufgabe.ts');
 
 const herkunft = 'Echter Fehlschlag im Projekt Blubber: der Umsetzer hat eine Datei gelesen, die es nicht gab, und die Prüfung ist mit ENOENT gescheitert.';
+// Ein Fall kommt nur auf die oberste Sprosse, wenn die Gegenprobe ihn belegt hat: der Stempel deckt Hüllen, Prüfdatei
+// und Lösung ab. Hier wird er genauso gebildet wie in server/pruefstand/bau.ts.
+const mitBeweis = (roh) => {
+  const loesung = { 'src/lese.mjs': 'export function lies(p) { return p; }\n' };
+  const stempel = korb.stempel({
+    dateien: Object.fromEntries(Object.entries(roh.dateien).map(([k, w]) => [k, String(w)])),
+    pruefdateien: {}, pruefen: String(roh.pruefen).trim(), loesung,
+  });
+  return { ...roh, loesung, nachweis: { at: new Date().toISOString(), stempel } };
+};
 const aufgabeJson = (o = {}) => ({
   id: 'pfadfall', name: 'Alltag: fehlender Pfad', kurz: 'eine Datei fehlt und muss gemeldet werden',
   herkunft, text: '# Aufgabe\n\nSchreibe eine Funktion, die eine fehlende Datei erkennt und den Pfad in der Meldung nennt, statt zu raten.',
@@ -27,8 +37,8 @@ const aufgabeJson = (o = {}) => ({
 const schreib = (name, inhalt) => fs.writeFileSync(path.join(ordner, name), typeof inhalt === 'string' ? inhalt : JSON.stringify(inhalt, null, 2), 'utf8');
 
 try {
-  // K1: Eine Aufgabe aus JSON tritt mit an – ohne Codeänderung, als gewachsene Stufe erkennbar
-  schreib('pfadfall.json', aufgabeJson());
+  // K1: Eine bewiesene Aufgabe aus JSON tritt mit an – ohne Codeänderung, als gewachsene Stufe erkennbar
+  schreib('pfadfall.json', mitBeweis(aufgabeJson()));
   const liste = aufgabe.aufgaben();
   assert.equal(liste.some((a) => a.id === 'pfadfall'), true, 'die Aufgabe aus dem Korb gehört zur Leiter');
   assert.equal(aufgabe.feste().some((a) => a.id === 'pfadfall'), false, 'sie ist nicht eingebaut');
@@ -102,6 +112,35 @@ try {
   const fremd = ausFall.ausEskalation({ projekt: 'Blubber', kategorie: 'irgendwas', begruendung: 'eine Kategorie, die es nicht gibt' });
   assert.equal(fremd.ok, false);
   assert.match(fremd.grund, /unbekannte Kategorie/);
+
+  // K8: Die Leiter wächst nicht mit jedem Fall. Die oberste Sprosse ist ein Platz: sie trägt den jüngsten bewiesenen
+  // echten Fall, die eingebaute Stufe «bestand» ist nur sein Platzhalter. Weitere Fälle warten mit Grund, statt einen
+  // siebten und achten Durchgang zu bezahlen, der ohnehin von jeder Fassung bestanden wird.
+  const alt = mitBeweis(aufgabeJson({ id: 'fall-alt', name: 'Alltag: alter Fall' }));
+  const neu = mitBeweis(aufgabeJson({ id: 'fall-neu', name: 'Alltag: neuer Fall' }));
+  schreib('fall-alt.json', alt);
+  schreib('fall-neu.json', neu);
+  // Die Dateizeit entscheidet, wer oben steht; im Test wird sie gesetzt, damit das Ergebnis nicht von der Uhr abhängt.
+  const spaeter = (min) => new Date(Date.now() + min * 60000);
+  fs.utimesSync(path.join(ordner, 'fall-alt.json'), spaeter(30), spaeter(30));
+  fs.utimesSync(path.join(ordner, 'fall-neu.json'), spaeter(60), spaeter(60));
+  const l = aufgabe.leiter();
+  assert.equal(l.aufgaben.length, 6, 'die Leiter hat sechs Stufen – ein echter Fall ersetzt die oberste, er kommt nicht dazu');
+  assert.equal(l.oben.id, 'fall-neu', 'oben steht der jüngste bewiesene Fall');
+  assert.deepEqual(l.aufgaben.map((a) => a.id).slice(-1), ['fall-neu']);
+  assert.equal(l.aufgaben.some((a) => a.id === 'bestand'), false, 'die eingebaute Stufe ist nur der Platzhalter');
+  const wartend = new Map(l.wartet.map((w) => [w.id, w.grund]));
+  assert.match(wartend.get('fall-alt') || '', /bewiesen/, 'der ältere bewiesene Fall wartet mit Grund');
+  assert.equal(l.aufgaben.some((a) => a.id === 'pfadfall'), false, 'nur die oberste Sprosse ist für den Korb frei');
+  assert.match(wartend.get('pfadfall') || '', /bewiesen/, 'die ältere bewiesene Stufe wartet, sie ist nicht verworfen');
+  schreib('unbewiesen.json', aufgabeJson({ id: 'unbewiesen', name: 'Unbewiesen: ohne Gegenprobe' }));
+  assert.match(new Map(aufgabe.leiter().wartet.map((w) => [w.id, w.grund])).get('unbewiesen') || '', /Gegenprobe/, 'ein unbewiesener Fall steht nicht oben');
+  fs.rmSync(path.join(ordner, 'unbewiesen.json'));
+  assert.equal(aufgabe.feste().some((a) => a.id === 'fall-neu'), false, 'ein Fall aus dem Korb bleibt gewachsen, nicht eingebaut');
+  fs.rmSync(path.join(ordner, 'fall-alt.json'));
+  fs.rmSync(path.join(ordner, 'fall-neu.json'));
+  fs.rmSync(path.join(ordner, 'pfadfall.json'));
+  assert.equal(aufgabe.leiter().oben.id, 'bestand', 'ohne echten Fall steht wieder der Platzhalter oben');
 
   console.log('Aufgabenkorb: alle Prüfungen bestanden.');
 } finally {

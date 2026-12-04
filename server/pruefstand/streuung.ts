@@ -17,7 +17,9 @@ export type AufgabeLage = { id: string; name: string; treffer: number; n: number
 export type Lage = { n: number; treffer: number; punkte: number; je: AufgabeLage[]; instabil: number };
 // «satt» heißt: Beide Fassungen bestehen in allen Durchgängen jede Stufe. Dann kann kein weiterer Durchgang einen
 // Unterschied zeigen, und die Anzeige soll das sagen dürfen, statt «nachmessen» zu versprechen.
-export type Entscheidung = { art: 'uebernehmen' | 'bleibt' | 'nachmessen'; grund: string; vorsprung: number; satt?: boolean };
+// «rueckfall» heißt: der Kandidat verliert bei mindestens einer Aufgabe netto. Das ist der einzige Grund, der eine
+// Übernahme auch dann verhindert, wenn sie billiger wäre.
+export type Entscheidung = { art: 'uebernehmen' | 'bleibt' | 'nachmessen'; grund: string; vorsprung: number; satt?: boolean; rueckfall?: boolean };
 
 // Ein Vergleich: dieselbe Aufgabe in demselben Durchgang, einmal von der jetzigen Fassung, einmal vom Kandidaten.
 export type Vergleich = { id: string; name: string; ist: boolean; kand: boolean };
@@ -160,7 +162,7 @@ export function urteil(ist: Ergebnis[], kand: Ergebnis[], maxRunden = 5): Entsch
   // Aufgabe – ein einzelner Aussetzer auf einer Münzwurf-Aufgabe kippt die Sache damit nicht.
   const zurueck = [...bilanz.values()].filter((b) => b.verluste > b.gewinne)
     .map((b) => b.name + ' ' + b.kandBestanden + ' von ' + b.vergleiche + ' statt ' + b.istBestanden);
-  if (zurueck.length) return { art: 'bleibt', grund: 'fällt zurück bei ' + zurueck.join(', '), vorsprung };
+  if (zurueck.length) return { art: 'bleibt', grund: 'fällt zurück bei ' + zurueck.join(', '), vorsprung, rueckfall: true };
   const vor = [...bilanz.values()].filter((b) => b.gewinne > 0)
     .map((b) => b.name + ' ' + b.kandBestanden + ' von ' + b.vergleiche + ' statt ' + b.istBestanden);
   // Eine gesättigte Leiter: besteht jede Fassung in jedem gepaarten Durchgang jede Stufe, kann kein weiterer
@@ -185,6 +187,78 @@ export function urteil(ist: Ergebnis[], kand: Ergebnis[], maxRunden = 5): Entsch
   const stand = vor.join(', ') + ' – aber nur ' + siege + ' Siege gegen ' + niederlagen + ' Niederlagen, in ' + ps.length + ' Vergleichen';
   if (n >= maxRunden) return { art: 'bleibt', grund: 'Vorsprung zu dünn nach ' + n + ' Durchgängen: ' + stand, vorsprung };
   return { art: 'nachmessen', grund: 'Vorsprung noch nicht belegt: ' + stand, vorsprung };
+}
+
+
+// Die zweite Achse: gleiche Trefferlage, aber messbar weniger Aufwand. Sie tritt erst in Kraft, wenn die Trefferquote
+// nichts mehr hergibt – das ist der Deckeneffekt: bestehen beide Fassungen in jedem Durchgang jede Stufe, kann kein
+// weiterer Durchgang einen Unterschied zeigen, und die Auswahl stünde still. Gemessen wird dann, was der Lauf gekostet
+// hat: Tokens, Zeit und die Zahl der Versuche (Nachbesserungsschleifen). Ein Kandidat, der genauso oft besteht und
+// dabei deutlich weniger verbraucht, ist im Alltag besser – dieselbe Arbeit für weniger Geld.
+//
+// Gepaart wird streng über die Laufkennung. Zwei Messungen aus verschiedenen Läufen dürfen hier nicht verglichen
+// werden: der Verbrauch hängt an Modell, Maschine und Tagesform, nicht nur am Rezept.
+export type Sparbefund = { sparsam: boolean; grund: string; faktor?: number; versuche?: number };
+
+const mittelwert = (xs: number[]) => (xs.length ? xs.reduce((s2, x) => s2 + x, 0) / xs.length : 0);
+const zahl = (x: number) => String(Math.round(x * 100) / 100).replace('.', ',');
+
+// Die Zeilen desselben Laufs, einmal jetzige Fassung, einmal Kandidat.
+export function zeilenPaare(ist: Ergebnis[], kand: Ergebnis[]): { a: Ergebnis; b: Ergebnis }[] {
+  const out: { a: Ergebnis; b: Ergebnis }[] = [];
+  const frei = [...ist];
+  for (const b of kand) {
+    if (!b.lauf) continue;
+    const i = frei.findIndex((a) => a.lauf === b.lauf);
+    if (i < 0) continue;
+    out.push({ a: frei[i], b });
+    frei.splice(i, 1);
+  }
+  return out;
+}
+
+// «Deutlich» heißt mindestens ein Fünftel weniger – ein paar Prozent sind Messtoleranz. Dieselbe Grenze wie beim
+// Aufwands-Veto (server/pruefstand/aufwand.ts), nur in der anderen Richtung.
+export const SPARSAM = 0.8;
+
+export function sparsamer(ist: Ergebnis[], kand: Ergebnis[], grenze = SPARSAM): Sparbefund {
+  const ps = zeilenPaare(ist, kand);
+  if (ps.length < 2) return { sparsam: false, grund: 'weniger als zwei gemeinsame Läufe – Aufwand ist nicht vergleichbar' };
+  const verhaeltnis = (f: (r: Ergebnis) => number) => {
+    const xs = ps.map((p) => f(p.a)).filter((x) => x > 0);
+    const ys = ps.map((p) => f(p.b)).filter((x) => x > 0);
+    return xs.length === ps.length && ys.length === ps.length ? mittelwert(ys) / mittelwert(xs) : null;
+  };
+  const tokF = verhaeltnis((r) => Number(r.tokens) || 0);
+  const zeitF = verhaeltnis((r) => Number(r.dauer) || 0);
+  const versF = verhaeltnis((r) => Number(r.versuche) || 0);
+  const preise = [tokF, zeitF].filter((x): x is number => x != null && Number.isFinite(x));
+  if (!preise.length && (versF == null || !Number.isFinite(versF))) {
+    return { sparsam: false, grund: 'kein Aufwandsmaß in beiden Läufen – nichts zu vergleichen' };
+  }
+  const faktor = preise.length ? preise.reduce((s2, x) => s2 + x, 0) / preise.length : null;
+  // Mehr Nachbesserungsschleifen sind kein Fortschritt, auch wenn am Ende weniger Tokens auf dem Zettel stehen: der
+  // Umsetzer hat öfter danebengegriffen. Ein Zehntel Spielraum bleibt, weil ein einzelner zusätzlicher Versuch bei
+  // sechs Stufen schon im Rauschen liegt. Diese Sperre lässt sich nicht mit Tokens aufwiegen.
+  if (versF != null && versF > 1.1) {
+    return { sparsam: false, ...(faktor != null ? { faktor } : {}), versuche: versF, grund: 'braucht das ' + zahl(versF) + '-Fache an Versuchen' };
+  }
+  // Zwei Wege zum selben Ziel: deutlich billiger bei gleicher Trefferlage, oder derselbe Preis mit deutlich weniger
+  // Nachbesserungen. Der zweite ist der erste Anlauf: dieselbe Arbeit, ohne dass der Umsetzer zweimal nachlegt.
+  if (faktor != null && faktor <= grenze) {
+    return {
+      sparsam: true, faktor, versuche: versF ?? undefined,
+      grund: 'verbraucht nur das ' + zahl(faktor) + '-Fache an Tokens und Zeit in ' + ps.length + ' gemeinsamen Läufen'
+        + (versF != null ? ', bei ' + zahl(versF) + '-Fachem an Versuchen' : ''),
+    };
+  }
+  if (versF != null && versF <= grenze && (faktor == null || faktor <= 1)) {
+    return {
+      sparsam: true, ...(faktor != null ? { faktor } : {}), versuche: versF,
+      grund: 'braucht bei gleichem Preis nur das ' + zahl(versF) + '-Fache an Versuchen in ' + ps.length + ' gemeinsamen Läufen – öfter im ersten Anlauf',
+    };
+  }
+  return { sparsam: false, ...(faktor != null ? { faktor } : {}), versuche: versF ?? undefined, grund: 'kostet das ' + zahl(faktor ?? 1) + '-Fache' };
 }
 
 // Kurztext für die Anzeige: «2,3 von 4 Aufgaben in 3 Durchgängen».

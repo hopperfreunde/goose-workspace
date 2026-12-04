@@ -190,4 +190,31 @@ const mehrfach = (slug, liste) => liste.map((b, i) => erg(slug, b, 200 + i));
   assert.notEqual(verliert.satt, true, 'ein Rückfall ist keine Sättigung');
 }
 
+// K15: Die zweite Achse. Bei gleicher Trefferlage entscheidet der Aufwand, aber nur wenn er deutlich kleiner ist und
+// der Kandidat nicht öfter nachbessern musste. Gepaart wird streng über die Laufkennung.
+{
+  const zeile = (lauf, tokens, dauer, versuche = 2) => ({
+    variante: 'x', slug: 'v1', ok: true, punkte: 400, dauer, versuche, pakete: 1, tokens,
+    aufgaben: [{ id: 'einfach', name: 'einfach', ok: true, punkte: 100, dauer, versuche, pakete: 1 }], lauf,
+  });
+  const ist = [zeile('a', 1000, 100), zeile('b', 1000, 100), zeile('c', 1000, 100)];
+  const billig = [zeile('a', 700, 70), zeile('b', 700, 70), zeile('c', 700, 70)];
+  const s1 = streuung.sparsamer(ist, billig);
+  assert.equal(s1.sparsam, true, 'ein Drittel weniger ist sparsam');
+  assert.match(s1.grund, /0,7/, 'der Faktor steht im Grund');
+
+  // Ein paar Prozent sind Messtoleranz, kein Fortschritt.
+  assert.equal(streuung.sparsamer(ist, [zeile('a', 960, 96), zeile('b', 960, 96), zeile('c', 960, 96)]).sparsam, false, 'vier Prozent reichen nicht');
+
+  // Billiger, aber mit mehr Nachbesserungsschleifen: kein Fortschritt, der Umsetzer hat öfter danebengegriffen.
+  const schlechter = streuung.sparsamer(ist, [zeile('a', 700, 70, 4), zeile('b', 700, 70, 4), zeile('c', 700, 70, 4)]);
+  assert.equal(schlechter.sparsam, false, 'mehr Versuche schlagen den Preisvorteil');
+  assert.match(schlechter.grund, /Versuchen/);
+
+  // Ohne gemeinsame Laufkennung gibt es keinen Aufwandsvergleich: der Verbrauch hängt auch an Maschine und Tagesform.
+  const ohneLauf = billig.map((r) => ({ ...r, lauf: undefined }));
+  assert.equal(streuung.sparsamer(ist, ohneLauf).sparsam, false, 'ohne Paarung kein Vergleich');
+  assert.equal(streuung.sparsamer([ist[0]], [billig[0]]).sparsam, false, 'ein Lauf ist keine Reihe');
+}
+
 console.log('Streuung: alle Pruefungen bestanden');

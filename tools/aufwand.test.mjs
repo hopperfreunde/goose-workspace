@@ -48,8 +48,31 @@ import * as aufwand from '../server/pruefstand/aufwand.ts';
 
 // A7: aus() liest die Maße eines Laufs, ohne zu werfen, wenn sie fehlen.
 {
-  assert.deepEqual(aufwand.aus({ tokens: 12, dauer: 34 }), { tokens: 12, dauer: 34 });
-  assert.deepEqual(aufwand.aus({}), { tokens: 0, dauer: 0 });
+  assert.deepEqual(aufwand.aus({ tokens: 12, dauer: 34, versuche: 3 }), { tokens: 12, dauer: 34, versuche: 3 });
+  assert.deepEqual(aufwand.aus({}), { tokens: 0, dauer: 0, versuche: 0 });
+}
+
+// A8: Gleiche Trefferlage, gleiche Tokens und Zeit – aber alles im ersten Anlauf statt mit zwei Nachbesserungen.
+// Das ist Fortschritt: die zweite Fassung liefert dieselbe Arbeit mit weniger Schleifen.
+{
+  const s = aufwand.sparsamer({ tokens: 1000, dauer: 1000, versuche: 10 }, { tokens: 1000, dauer: 1000, versuche: 6 });
+  assert.equal(s.sparsam, true, 'weniger Versuche sind ein eigener Vorsprung');
+  assert.match(s.grund, /0,6-Fache an Versuchen/);
+  assert.match(s.grund, /ersten Anlauf/);
+}
+
+// A9: Mehr Nachbesserungen sind kein Fortschritt, auch wenn am Ende weniger Tokens auf dem Zettel stehen.
+{
+  const s = aufwand.sparsamer({ tokens: 1000, dauer: 1000, versuche: 6 }, { tokens: 800, dauer: 800, versuche: 9 });
+  assert.equal(s.sparsam, false, 'ohne Mehraufwand bei den Versuchen wäre es sparsam – so nicht');
+  assert.match(s.grund, /Versuchen/);
+}
+
+// A10: Das Veto zählt die Versuche mit: deutlich mehr Schleifen sind teurer, auch bei gleichen Tokens.
+{
+  const v = aufwand.pruefe({ tokens: 1000, dauer: 1000, versuche: 6 }, { tokens: 1000, dauer: 1000, versuche: 12 });
+  assert.equal(v.veto, true, 'doppelt so viele Versuche sind kein gleicher Preis');
+  assert.equal(aufwand.pruefe({ tokens: 1000, dauer: 1000, versuche: 6 }, { tokens: 1000, dauer: 1000, versuche: 6 }).veto, false);
 }
 
 console.log('Aufwand: alle Prüfungen bestanden.');

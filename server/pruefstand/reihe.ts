@@ -63,17 +63,36 @@ export function beurteile(messungen: Map<string, Ergebnis[]>, varianten: Variant
   const nachmessbar: Variante[] = [];
   let beste: { v: Variante; u: streuung.Entscheidung; n: number } | null = null;
   let gesaettigt: string | undefined;
+  const geprueft: { v: Variante; u: streuung.Entscheidung; rs: Ergebnis[] }[] = [];
   for (const v of varianten) {
     if (v.herkunft !== 'hueter') continue;
     const rs = messungen.get(v.slug) || [];
     if (!rs.length) continue;
     if (rs.length < 2) { nachmessbar.push(v); continue; }
     const u = streuung.urteil(ist, rs, HOECHSTENS);
+    geprueft.push({ v, u, rs });
     if (u.art === 'nachmessen') nachmessbar.push(v);
     else if (u.art === 'uebernehmen' && (!beste || u.vorsprung > beste.u.vorsprung)) beste = { v, u, n: rs.length };
     // Eine gesättigte Leiter wird gemeldet, nicht verschwiegen: der Entwurf ist nicht widerlegt, die Aufgabe reicht nur
     // nicht, um ihn zu beurteilen. Der nächste Vorschlag des Hüters braucht also eine härtere Stufe.
     else if (u.satt && !gesaettigt) gesaettigt = 'Prüfstand: «' + v.name + '» ' + u.grund;
+  }
+  // Die zweite Achse, wenn die Trefferquote nichts hergibt. Genau der Fall vom 4. Dezember: alle Fassungen bestehen
+  // alle Stufen, das Urteil lautet «gesättigt», und ohne diese Prüfung bliebe die Auswahl stehen, obwohl ein Kandidat
+  // dieselbe Arbeit mit deutlich weniger Tokens und Zeit erledigt. Ein Rückfall bei einer Aufgabe schließt sie aus:
+  // billiger ist kein Fortschritt, wenn dafür etwas verloren geht.
+  if (!beste) {
+    const spar = geprueft
+      .filter((x) => !x.u.rueckfall && x.rs.length >= 2)
+      .map((x) => ({ v: x.v, n: x.rs.length, s: streuung.sparsamer(ist, x.rs) }))
+      .filter((x) => x.s.sparsam)
+      .sort((a, b) => (a.s.faktor ?? 1) - (b.s.faktor ?? 1))[0];
+    if (spar) {
+      return {
+        wahl: spar.v, durchgaenge: spar.n, nachmessbar: [],
+        grund: 'Prüfstand über ' + spar.n + ' Läufe: «' + spar.v.name + '» besteht genauso oft und ' + spar.s.grund,
+      };
+    }
   }
   if (!beste) return { wahl: null, grund: null, durchgaenge: 0, nachmessbar, gesaettigt };
   return {

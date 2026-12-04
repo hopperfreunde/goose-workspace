@@ -8,9 +8,9 @@ import { api } from './api';
 
 type Vorschlag = { at: string; projekt?: string; paket?: string; kategorie?: string; klasse?: string; begruendung?: string; vorschlagstext?: string };
 type Entwurf = { slug: string; name: string; herkunft: string; grund?: string; datei: string };
-type Aufgabe = { id: string; name: string; kurz: string; herkunft?: string; klasse?: string; quelle: string; beweis?: boolean };
+type Aufgabe = { id: string; name: string; kurz: string; herkunft?: string; klasse?: string; quelle: string; beweis?: boolean; oben?: boolean; platzhalter?: boolean };
 type Versuch = { at: string; klasse: string; id?: string; ok: boolean; grund?: string };
-type Daten = { aufgaben: Aufgabe[]; entwuerfe: Entwurf[]; abgelehnt: { datei: string; grund: string }[]; vorschlaege: Vorschlag[]; ordner: string; offen?: { klasse: string; anzahl: number }[]; versuche?: Versuch[] };
+type Daten = { aufgaben: Aufgabe[]; entwuerfe: Entwurf[]; abgelehnt: { datei: string; grund: string }[]; vorschlaege: Vorschlag[]; ordner: string; offen?: { klasse: string; anzahl: number }[]; versuche?: Versuch[]; wartet?: { id: string; name: string; grund: string }[] };
 
 const sub = 'font-size:11.5px;color:var(--mu);line-height:1.45;';
 const btn = 'padding:4px 8px;border:1px solid var(--bd);border-radius:7px;background:transparent;color:var(--tx);cursor:pointer;font-size:11.5px;white-space:nowrap;';
@@ -92,12 +92,19 @@ export function Aufgabenkorb({ notify }: { notify: (t: string) => void }) {
         {d.aufgaben.map((a) => (
           <div key={a.id} style={css('display:flex;gap:6px;align-items:baseline;flex-wrap:wrap;font-size:11.5px;padding:2px 0;border-top:1px solid var(--bd)')}>
             <b>{a.name}</b>
-            <span style={css(sub)}>{a.klasse ? '· ' + a.klasse : ''} {a.quelle === 'fest' ? '· eingebaut' : '· gewachsen'}</span>
+            <span style={css(sub)}>{a.klasse ? '· ' + a.klasse : ''} {a.quelle === 'fest' ? '· eingebaut' : '· gewachsen'}{a.oben ? ' · oberste Sprosse' : ''}{a.platzhalter ? ' (Platzhalter für den nächsten echten Fall)' : ''}</span>
             {a.beweis === false && <span style={css('font-size:11px;color:var(--warn,#b8860b)')}>· unbewiesen</span>}
             <span style={css(sub + 'min-width:0')}>{a.kurz}</span>
           </div>
         ))}
       </div>
+
+      {(d.wartet?.length || 0) > 0 && <div style={css('display:flex;flex-direction:column;gap:2px')}>
+        <span style={css(sub + 'color:var(--tx)')}>Wartet – die Leiter wird nicht länger</span>
+        {(d.wartet || []).map((w) => (
+          <div key={w.id} style={css(sub)}><b style={css('color:var(--tx)')}>{w.name}</b> · {w.grund}</div>
+        ))}
+      </div>}
 
       {(d.versuche?.length || 0) > 0 && <div style={css('display:flex;flex-direction:column;gap:2px')}>
         <span style={css(sub + 'color:var(--tx)')}>Letzte Bauversuche</span>
