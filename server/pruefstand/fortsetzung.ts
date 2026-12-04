@@ -11,16 +11,26 @@ import type { Ergebnis } from './lauf.ts';
 
 // Eine Messung zählt als fertig, wenn sie vollständig ist: Ein Teillauf (nur die strittigen Stufen) ist für die
 // Anzeige und für die Paarung brauchbar, ersetzt aber nicht den Durchgang durch die ganze Architektur.
-export function istFertig(rs: Ergebnis[] | undefined, lauf: string | undefined): boolean {
+// Zweitens muss sie den heutigen Stand der Leiter abdecken. Am 4. Dezember wurde eine Messung aus einem früheren
+// Durchgang wiederverwendet, die noch vor der sechsten Stufe entstanden war: die jetzige Fassung stand mit «5 von 5»
+// da, der Einzelgänger mit «6 von 6», und der Vergleich lautete «6 von 5 Aufgaben» – eine Zahl, die es nicht gibt,
+// weil die beiden nicht dieselben Stufen gespielt hatten.
+export function decktAb(r: Ergebnis, ids: string[]): boolean {
+  if (!ids.length) return true;
+  const hat = new Set((r.aufgaben || []).map((t) => t.id));
+  return ids.every((id) => hat.has(id));
+}
+
+export function istFertig(rs: Ergebnis[] | undefined, lauf: string | undefined, ids: string[] = []): boolean {
   if (!lauf || !rs?.length) return false;
-  return rs.some((r) => r.lauf === lauf && !r.teilweise);
+  return rs.some((r) => r.lauf === lauf && !r.teilweise && decktAb(r, ids));
 }
 
 // Die Fassungen, die in diesem Lauf schon durchgemessen sind. «ist» steht für die jetzige Fassung.
-export function fertige(messungen: Map<string, Ergebnis[]>, lauf: string | undefined): Set<string> {
+export function fertige(messungen: Map<string, Ergebnis[]>, lauf: string | undefined, ids: string[] = []): Set<string> {
   const out = new Set<string>();
   if (!lauf) return out;
-  for (const [slug, rs] of messungen) if (istFertig(rs, lauf)) out.add(slug);
+  for (const [slug, rs] of messungen) if (istFertig(rs, lauf, ids)) out.add(slug);
   return out;
 }
 

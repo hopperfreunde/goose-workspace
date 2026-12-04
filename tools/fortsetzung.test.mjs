@@ -24,6 +24,16 @@ const f = fortsetzung.fertige(m, 'L1');
 assert.deepEqual([...f].sort(), ['ist', 'v1'], 'nur die Fassungen aus diesem Lauf');
 assert.equal(f.has('v2'), false, 'eine alte Messung ist kein Ersatz für diesen Lauf');
 
+// K2b: Eine Messung zählt nur, wenn sie die heutigen Stufen abdeckt. Am 4. Dezember wurde eine Zeile aus der Zeit
+// vor der sechsten Stufe wiederverwendet; die Anzeige verglich daraufhin «6 von 5 Aufgaben» – zwei verschiedene
+// Leitern in einem Satz.
+const alt5 = { ...r('L2', false), aufgaben: ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id, ok: true })) };
+const neu6 = { ...r('L2', false), aufgaben: ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => ({ id, ok: true })) };
+assert.equal(fortsetzung.istFertig([alt5], 'L2', ['a', 'b', 'c', 'd', 'e', 'f']), false, 'die fehlende Stufe fällt auf');
+assert.equal(fortsetzung.istFertig([neu6], 'L2', ['a', 'b', 'c', 'd', 'e', 'f']), true, 'alle Stufen gespielt');
+assert.equal(fortsetzung.fertige(new Map([['ist', [alt5]]]), 'L2', ['a', 'b', 'c', 'd', 'e', 'f']).size, 0, 'also nicht fertig');
+assert.equal(fortsetzung.decktAb(alt5, []), true, 'ohne Stufenliste bleibt es beim alten Verhalten');
+
 // K3: Ohne Kennung ist nichts fertig – ein neuer Lauf beginnt bei der jetzigen Fassung
 assert.equal(fortsetzung.fertige(m, undefined).size, 0);
 

@@ -54,9 +54,15 @@ export function steht(basis: string): boolean {
 // diesen Vergleich sähe die Zeile aus wie ein weiterer Verlierer, dabei ist sie die eigentliche Frage.
 export function vergleichText(einzeln: Ergebnis | undefined | null, ist: Ergebnis | undefined | null): string {
   if (!einzeln || !ist) return '';
-  const a = Number(ist.treffer ?? 0), b = Number(einzeln.treffer ?? 0);
+  // Gezählt wird über alle Stufen, die einer der beiden gespielt hat. Sonst entsteht «6 von 5 Aufgaben»: am
+  // 4. Dezember stand die jetzige Fassung mit einer Messung aus der Zeit vor der sechsten Stufe da, und die Zeile
+  // verglich zwei verschiedene Leitern. Seit der Nachbesserung in fortsetzung.ts wird so eine Messung nicht mehr
+  // wiederverwendet; die Anzeige soll trotzdem nie eine Zahl nennen, die es nicht gibt.
+  const treffer = (r: Ergebnis) => Number(r.treffer ?? (r.aufgaben || []).filter((t) => t.ok).length);
+  const a = treffer(ist), b = treffer(einzeln);
+  // Ohne Stufenliste bleibt nur die Zahl der Treffer selbst – dann ist sie auch der Nenner.
+  const anz = new Set([...(ist.aufgaben || []), ...(einzeln.aufgaben || [])].map((t) => t.id)).size || Math.max(a, b);
   const teil = (n: number, m: number) => n + ' von ' + m + ' Aufgaben';
-  const anz = (ist.aufgaben || []).length;
   const satz = 'Ein Agent allein: ' + teil(b, anz) + ' · Aufteilung: ' + teil(a, anz);
   if (b > a) return satz + ' — der Einzelgänger besteht mehr.';
   if (b < a) return satz + ' — die Aufteilung besteht mehr.';

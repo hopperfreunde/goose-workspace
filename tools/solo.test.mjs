@@ -63,4 +63,14 @@ const gleich = solo.vergleichText(e(5, 450000), e(5, 900000));
 assert.match(gleich, /50 % der Tokens/, 'bei Gleichstand zählt der Verbrauch, in Prozent der Aufteilung');
 assert.equal(solo.vergleichText(null, e(5, 1)), '', 'ohne Messung kein Satz');
 
+// S6: Der Nenner ist die ganze Leiter, nicht die kürzere Messung. Am 4. Dezember stand in der Anzeige «6 von 5
+// Aufgaben», weil die jetzige Fassung aus einem Durchgang ohne die sechste Stufe übernommen worden war.
+const stufe = (id, ok) => ({ id, ok });
+const kurz = { variante: 'x', slug: 'ist', ok: true, punkte: 0, dauer: 0, versuche: 1, pakete: 0, treffer: 5,
+  aufgaben: ['a', 'b', 'c', 'd', 'e'].map((i) => stufe(i, true)) };
+const lang = { ...e(6, 300000), aufgaben: ['a', 'b', 'c', 'd', 'e', 'f'].map((i) => stufe(i, true)) };
+const text = solo.vergleichText(lang, kurz);
+assert.ok(text.includes('6 von 6 Aufgaben') && text.includes('5 von 6 Aufgaben'), 'beide Messungen am selben Nenner: ' + text);
+assert.ok(!text.includes('von 5'), 'kein Nenner aus der kürzeren Messung');
+
 console.log('Einzelgänger: alle Prüfungen bestanden.');

@@ -192,7 +192,10 @@ async function durchlauf(h: Haupt, key: string, automatisch: boolean) {
     // Ein Entwurf, der sechsmal nur angefangen und nie durchgemessen wurde, blockiert den Hüter nicht länger: Im
     // Tagesbetrieb bricht fast jeder Lauf ab, und dann käme nie ein neuer Vorschlag an die Reihe. Weggeworfen wird ein Satz aber erst, wenn er nie eine Fassung
     // vollständig durchgebracht hat – sonst fiele eine Messung, die schon halb fertig ist, nur wegen der Uhr weg.
-    const imMerkerFertig = !!gemerkt && Object.values(gemerkt.messungen || {}).some((rs) => fortsetzung.istFertig(rs, gemerkt!.lauf));
+    // Die Stufen, die heute zur Leiter gehören. Eine gemerkte Messung zählt nur, wenn sie alle gespielt hat: sonst
+    // verglichen zwei Fassungen über verschiedene Aufgaben hinweg (server/pruefstand/fortsetzung.ts).
+    const stufen = aufgabe.aufgaben().map((a) => a.id);
+    const imMerkerFertig = !!gemerkt && Object.values(gemerkt.messungen || {}).some((rs) => fortsetzung.istFertig(rs, gemerkt!.lauf, stufen));
     if (gemerkt && gemerkt.male >= 6 && !imMerkerFertig) { offen.vergiss(); gemerkt = null; }
     const notizVorher = gemerkt ? 'Der letzte Lauf brach ab (Anlauf ' + (gemerkt.male + 1) + '); er wird fortgesetzt, schon Gemessenes bleibt.' : '';
     setze({ laeuft: true, seit: new Date().toISOString(), schritt: gemerkt ? 'Setzt den gemerkten Lauf fort' : 'Der Hüter überlegt Varianten', key, hinweis: notizVorher, entwuerfe: stand().entwuerfe || [] });
@@ -234,7 +237,7 @@ async function durchlauf(h: Haupt, key: string, automatisch: boolean) {
     const laufId = fortsetzung.kennungFuer(varianten.map((v) => v.slug), messungen, gemerkt && gemerkt.basis === basisJetzt ? gemerkt : null, basisJetzt);
     // Was in diesem Lauf schon durchgemessen ist, wird nicht noch einmal gespielt. Ein Abbruch kostet dann nur die
     // Fassung, an der er passiert ist, und nicht den ganzen Lauf.
-    const fertig = fortsetzung.fertige(messungen, laufId);
+    const fertig = fortsetzung.fertige(messungen, laufId, stufen);
     // Der Lauf ist Gast: sobald wieder ein Vorhaben oder Chat arbeitet, macht er beim nächsten Schritt Platz. Seine
     // Entwürfe und die schon fertigen Messungen gehen dabei nicht verloren: sie werden gemerkt, und der nächste
     // Leerlauf setzt denselben Lauf unter derselben Kennung fort (server/pruefstand/fortsetzung.ts).
@@ -264,7 +267,7 @@ async function durchlauf(h: Haupt, key: string, automatisch: boolean) {
     };
     for (const v of varianten) {
       // Schon durchgemessen: Die Zeile aus demselben Lauf zählt weiter, statt eine halbe Stunde erneut zu kosten.
-      const alt = (messungen.get(v.slug) || []).find((r) => r.lauf === laufId && !r.teilweise);
+      const alt = (messungen.get(v.slug) || []).find((r) => r.lauf === laufId && !r.teilweise && fortsetzung.decktAb(r, stufen));
       if (fertig.has(v.slug) && alt) { ergebnisse.push(alt); continue; }
       const r = await messe(v, 1);
       if (!r) { abbruch(); return; }
