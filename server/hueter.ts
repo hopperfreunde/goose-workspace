@@ -18,6 +18,7 @@ import * as erfahrung from './erfahrung.ts';
 import * as leiter from './leiter.ts';
 import * as plan from './plan.ts';
 import * as werkstatt from './werkstatt.ts';
+import * as parallel from './parallel.ts';
 
 export type Regler = { schluessel: string; name: string; min: number; max: number; jetzt: number; zweck: string; ruht?: boolean };
 
@@ -29,6 +30,9 @@ export const REGLER: Regler[] = [
   { schluessel: 'pruefer.diffMax', name: 'Diff-Fenster des Prüfers', min: 20000, max: 120000, jetzt: 60000, zweck: 'Größerer Diff heißt vollständigere Prüfung, aber mehr Tokens je Urteil.' },
   { schluessel: 'erfahrung.zeichen', name: 'Erfahrung im Vorspann', min: 600, max: 3000, jetzt: 1400, zweck: 'Wie viel Erinnerung jede Rolle mitbekommt.' },
   { schluessel: 'umsetzer.maxTurns', name: 'Schritte je Umsetzung', min: 10, max: 32, jetzt: 20, zweck: 'Mehr Schritte erlauben größere Pakete, kosten aber Tokens.' },
+  // Diese Schraube dreht das Modell nicht: sie ändert vor allem das Tempo, nicht den Erfolg, und wird deshalb nach
+  // Zeit je Paket entschieden (parallelPruefen unten und server/parallel.ts). «ruht» hält sie aus dem Vorschlagskatalog.
+  { schluessel: 'umsetzer.parallel', name: 'Umsetzer gleichzeitig', min: 1, max: 5, jetzt: 3, ruht: true, zweck: 'Wie viele Pakete gleichzeitig umgesetzt werden. Mehr spart Zeit bei unabhängigen Paketen, bringt aber nichts bei wenigen oder gleichartigen Paketen.' },
 ];
 
 // Ein Ort für alle Projekte: data/werkstatt/hueter.
@@ -230,6 +234,9 @@ export async function nachLauf(h: Haken): Promise<void> {
       return;
     }
     if (!rezepteDa && st.warteschlange.length) st.warteschlange = [];
+    // Die Nebenläufigkeit wird eigens entschieden, nicht nach Erfolgsquote: sie ändert vor allem das Tempo. Damit
+    // immer nur eine Sache gleichzeitig in der Schwebe ist, geschieht das nur, wenn keine andere Änderung gemessen wird.
+    if (!st.offen && !st.offenRezept) await parallelPruefen(h);
     if (st.zaehler - st.letzterVorschlag < 4) { schreib(standDatei(), JSON.stringify(st, null, 2) + '\n'); return; }
     const l = lage(h.folders);
     if (l.versuche < 3 && l.letzte.length < 2) { schreib(standDatei(), JSON.stringify(st, null, 2) + '\n'); return; }
@@ -239,6 +246,21 @@ export async function nachLauf(h: Haken): Promise<void> {
     // Der Vorschlag kann eine Änderung samt offener Messung hinterlassen haben; ohne diesen Schreibvorgang
     // wäre sie nur im Speicher und die Rücknahme nach drei Läufen würde nie greifen.
     schreib(standDatei(), JSON.stringify(st, null, 2) + '\n');
+  } catch { /* Hüter ist Beiwerk, nie ein Grund zum Anhalten */ }
+}
+
+// Die Zahl der gleichzeitigen Umsetzer nach Messung stellen (server/parallel.ts). Sie steht nicht im Katalog des
+// Modells, weil sich ihre Wirkung nicht in der Erfolgsquote zeigt, sondern in der Zeit je erledigtem Paket. Ohne
+// belastbare Messung passiert nichts – auch das ist eine Entscheidung, und zwar die vorsichtige.
+async function parallelPruefen(h: Haken) {
+  try {
+    const jetzt = wert('umsetzer.parallel');
+    const e = parallel.empfehlung(jetzt);
+    if (e.wert == null || e.wert === jetzt) return;
+    const r = stellen('umsetzer.parallel', e.wert, e.grund);
+    if (!r.ok) return;
+    zeile({ at: new Date().toISOString(), art: 'aenderung', schluessel: 'umsetzer.parallel', alt: r.alt, neu: r.neu, grund: e.grund });
+    h.post('🔧 Hüter hat die Nebenläufigkeit nachgemessen und gestellt: ' + r.text + '\n' + e.grund);
   } catch { /* Hüter ist Beiwerk, nie ein Grund zum Anhalten */ }
 }
 
@@ -344,7 +366,7 @@ export function rolleVon(key: string): string {
 }
 
 async function vorschlagen(h: Haken, st: Stand) {
-  const l = lage(h.folders); const reg = werte(); const es = alleEintraege(h.folders);
+  const l = lage(h.folders); const reg = werte().filter((r) => !r.ruht); const es = alleEintraege(h.folders);
   const letzte = erfahrung.eintraege(h.folders[0] || '').sort((a, b) => b.at.localeCompare(a.at)).slice(0, 8);
   const bisher = (() => { try { return fs.readFileSync(evoDatei(), 'utf8').split(/\r?\n/).filter(Boolean).slice(-6).join('\n'); } catch { return ''; } })();
   // Zweite Stellschraube: die Anweisungen eines Rezepts. Sie ist nur im Spiel, wenn die Werkstatt angelegt ist, der

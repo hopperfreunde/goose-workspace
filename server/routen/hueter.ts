@@ -7,6 +7,7 @@ import path from 'node:path';
 import * as hueter from '../hueter.ts';
 import * as werkstatt from '../werkstatt.ts';
 import * as pruefstand from '../pruefstand/index.ts';
+import * as parallel from '../parallel.ts';
 
 // Die Rezepte, an denen der Hüter schreiben darf, mit der Rolle, zu der sie gehören. Nur Anzeige.
 function rezepte() {
@@ -26,6 +27,9 @@ export function uebersicht(folders: string[]) {
     // Was der Hüter selbst entworfen hat und was der Prüfstand damit gemacht hat.
     rezepte: rezepte(),
     pruefstand: { entwuerfe: pruefstand.entwuerfe(), ablehnungen: pruefstand.ablehnungen(), letzterLauf: pruefstand.stand().letzterLauf, gewaehlt: pruefstand.stand().gewaehlt },
+    // Wie schnell die Umsetzer bei welcher Gleichzeitigkeit arbeiten, und was daraus folgt. Reine Messung,
+    // kein Vorschlag: gestellt wird nur im Lauf, wenn die Zahlen es hergeben (server/parallel.ts).
+    parallel: { jetzt: hueter.wert('umsetzer.parallel'), lage: parallel.lage(), satz: parallel.satz(hueter.wert('umsetzer.parallel')), empfehlung: parallel.empfehlung(hueter.wert('umsetzer.parallel')) },
     ordner: path.join(werkstatt.daten(), 'hueter'),
   };
 }

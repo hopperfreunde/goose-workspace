@@ -15,6 +15,7 @@ import * as projektstand from '../projektstand.ts';
 import * as pruefbefehl from './pruefbefehl.ts';
 import * as erinnern from './erinnern.ts';
 import * as hueter from '../hueter.ts';
+import * as parallel from '../parallel.ts';
 import * as ausFall from '../pruefstand/ausFall.ts';
 import { verify, berichtPosten } from './pruefen.ts';
 import { post, type Pruefung } from './verlauf.ts';
@@ -47,7 +48,7 @@ export async function drive(env: Umgebung) {
   const da = leiter.vorhanden(haupt.llDir());
   try { leiter.versucheSichern(repo); } catch { /* Einstellung bleibt, wie sie ist */ }
   const log = (s: string) => { try { fs.appendFileSync(logF, '[' + new Date().toISOString() + '] ' + s + '\n', 'utf8'); } catch { /* */ } };
-  const A = async (...args: string[]) => { const x = await ablauf.exec('python', [werkzeug, ...args], repo, 15 * 60000, {}, c.procs); log('A ' + args.join(' ') + ' -> ' + x.code + '\n' + x.out + x.err); return x; };
+  const A = async (...args: string[]) => { const x = await ablauf.exec('python', [werkzeug, ...args], repo, 15 * 60000, { GOOSE_MAX_PARALLEL: String(hueter.wert('umsetzer.parallel')) }, c.procs); log('A ' + args.join(' ') + ' -> ' + x.code + '\n' + x.out + x.err); return x; };
   // R fuehrt ein Rezept aus. rolle und modell erlauben eine andere Stufe der Eskalationsleiter: die Rolle bestimmt
   // Abo und Zugangskette, modell den LiteLLM Alias, den das Rezept anspricht (S15).
   const R = async (name: string, params: Record<string, string>, min: number, opts?: { vorspann?: string; maxTurns?: number; rolle?: string; modell?: string }) => {
@@ -146,35 +147,43 @@ export async function drive(env: Umgebung) {
       post(pid, '✓ Plan mit ' + (st?.pakete?.length || pj?.anzahl_pakete || '?') + ' Paketen:\n' + (st?.pakete || []).map((x: any) => '- ' + x.id + ': ' + String(x.ziel || '').slice(0, 140)).join('\n'));
     }
     // Schritt 3 und 4: Schleife über A next
-    const step4 = async (pk: string, um: any) => {
-      if (um?.status === 'BLOCKIERT') { await A('fail', pk, '--grund', 'blockiert: ' + String(um.hinweis || '').slice(0, 200)); post(pid, '✕ ' + pk + ' blockiert: ' + String(um.hinweis || '').slice(0, 200)); return; }
+    // Was aus einem Paket geworden ist, für die Messung der Nebenläufigkeit: durch, gescheitert, oder am
+    // Zusammenführen hängen geblieben. Letzteres ist der eigentliche Preis gleichzeitiger Arbeit und wird eigens gezählt.
+    type Aus = 'ok' | 'fehler' | 'konflikt';
+    const step4 = async (pk: string, um: any): Promise<Aus> => {
+      if (um?.status === 'BLOCKIERT') { await A('fail', pk, '--grund', 'blockiert: ' + String(um.hinweis || '').slice(0, 200)); post(pid, '✕ ' + pk + ' blockiert: ' + String(um.hinweis || '').slice(0, 200)); return 'fehler'; }
       { const wtp = repo.replace(/[\\/]+$/, '') + '.wt' + path.sep + pk; if (fs.existsSync(wtp)) { try { const eol = await pruefung.zeilenenden(wtp, 'HEAD'); if (eol.length) { log('Zeilenenden angeglichen: ' + eol.join(', ')); post(pid, 'ℹ Zeilenenden angeglichen in: ' + eol.join(', ')); } } catch { /* nur Komfort */ } } }
-      let ch = await A('check', pk); if (gone()) return;
+      let ch = await A('check', pk); if (gone()) return 'fehler';
       if (/ERGEBNIS=FAIL/.test(ch.out)) {
         const art = artVon(ch.out); const grund = grundVon(ch.out);
         if (art !== 'code') {
           // Fehlendes Werkzeug oder falscher Ordner: die Arbeit des Pakets ist daran nicht schuld.
-          const rr = await rette.check(pk, art as Art, grund); if (gone()) return;
-          if (!rr.ok) { erinnern.umgebung(repo, pk, grund); await A('fail', pk, '--grund', ('[' + art + '] ' + grund).slice(0, 200), '--art', art); post(pid, '✕ ' + pk + ' Abnahme nicht möglich: ' + grund.slice(0, 200)); return; }
+          const rr = await rette.check(pk, art as Art, grund); if (gone()) return 'fehler';
+          if (!rr.ok) { erinnern.umgebung(repo, pk, grund); await A('fail', pk, '--grund', ('[' + art + '] ' + grund).slice(0, 200), '--art', art); post(pid, '✕ ' + pk + ' Abnahme nicht möglich: ' + grund.slice(0, 200)); return 'fehler'; }
           ch = { ...ch, out: rr.out };
         } else {
           erinnern.abnahme(repo, pk, grund);
           await A('fail', pk, '--grund', grund.slice(0, 200), '--art', 'code');
-          post(pid, '✕ ' + pk + ' Abnahmekommandos fehlgeschlagen: ' + grund.slice(0, 200)); return;
+          post(pid, '✕ ' + pk + ' Abnahmekommandos fehlgeschlagen: ' + grund.slice(0, 200)); return 'fehler';
         }
       }
       if (/PRUEFER=JA/.test(ch.out)) {
-        const pr = await R('pruefer', { repo, paket_id: pk }, 10); if (gone()) return;
-        if (pr?.urteil === 'FAIL') { const g = (pr.gruende || []).join('; ').slice(0, 300); await A('fail', pk, '--grund', 'Pruefer: ' + g, '--art', 'code'); post(pid, '✕ ' + pk + ' Prüfer: ' + g); return; }
+        const pr = await R('pruefer', { repo, paket_id: pk }, 10); if (gone()) return 'fehler';
+        if (pr?.urteil === 'FAIL') { const g = (pr.gruende || []).join('; ').slice(0, 300); await A('fail', pk, '--grund', 'Pruefer: ' + g, '--art', 'code'); post(pid, '✕ ' + pk + ' Prüfer: ' + g); return 'fehler'; }
       }
-      const mg = await A('merge', pk); if (gone()) return;
+      const mg = await A('merge', pk); if (gone()) return 'fehler';
       post(pid, mg.code === 0 ? '✓ ' + pk + ' erledigt und in den Integrationszweig übernommen.' : '⚠ ' + pk + ' Merge: ' + (mg.err || mg.out).trim().split(/\r?\n/).slice(-1)[0]);
+      return mg.code === 0 ? 'ok' : 'konflikt';
     };
     for (let guard = 0; guard < 60; guard++) {
       const nx = ablauf.lastJsonLine((await A('next')).out); if (gone()) return;
       const akt = String(nx?.aktion || '');
       if (akt === 'STARTEN') {
         const ids: string[] = nx.pakete || []; const runs: Promise<void>[] = [];
+        // Messung der Nebenläufigkeit (server/parallel.ts): die Gruppe wird an der Uhr gemessen, die Pakete einzeln.
+        // Nur so lässt sich später sagen, ob fünf gleichzeitige Umsetzer wirklich Zeit sparen oder nur teurer aussehen.
+        const gruppeStart = Date.now(); const dauern: number[] = [];
+        let gestartet = 0; let erledigt = 0; let konflikte = 0;
         for (const pk of ids) {
           let sx = ablauf.lastJsonLine((await A('start', pk)).out); if (gone()) return;
           if (!sx?.worktree && sx?.nicht_gestartet) {
@@ -182,6 +191,7 @@ export async function drive(env: Umgebung) {
             sx = await rette.start(pk, String(sx.art || 'abnahme') as Art, String(sx.grund || '')); if (gone()) return;
           }
           if (!sx?.worktree) { post(pid, '⚠ ' + pk + ' ließ sich nicht starten' + (sx?.grund ? ': ' + String(sx.grund).slice(0, 200) : '') + '.'); continue; }
+          gestartet += 1;
           post(pid, '… ' + pk + ' wird umgesetzt' + (sx.versuch > 1 ? ' (Versuch ' + sx.versuch + ')' : '') + '.');
           const paketX = (haupt.readJsonSafe(path.join(repo, 'plan', 'state.json'))?.pakete || []).find((x: any) => x.id === pk);
           const uOpts = { vorspann: await kontext.fuerUmsetzer(String(sx.worktree), paketX, auftragLesen()), maxTurns: hueter.wert('umsetzer.maxTurns') || 20 }; log('Kontext Umsetzer ' + pk + ': ' + uOpts.vorspann.length + ' Zeichen');
@@ -190,13 +200,26 @@ export async function drive(env: Umgebung) {
           const stufe = leiter.stufeFuer(Number(sx.versuch) || 1, (r) => da.has(r));
           if (stufe.nr > 1) post(pid, '🔺 ' + pk + ': Der vorige Versuch ist gescheitert, jetzt arbeitet Stufe ' + stufe.nr + ' (' + stufe.name + ', ' + rollen.anzeigeName(leiter.alias(stufe.rolle)) + ').');
           const tU = Date.now();
-          runs.push(R('umsetzer', { repo, paket_id: pk, worktree: String(sx.worktree) }, 20, { ...uOpts, rolle: stufe.rolle, modell: leiter.alias(stufe.rolle) }).then((um) => {
+          runs.push(R('umsetzer', { repo, paket_id: pk, worktree: String(sx.worktree) }, 20, { ...uOpts, rolle: stufe.rolle, modell: leiter.alias(stufe.rolle) }).then(async (um) => {
             // Messung je Stufe: Tokens aus dem LiteLLM Protokoll im Zeitfenster dieses Versuchs, Dauer von der Uhr.
             leiter.messe(repo, haupt.llDir(), { paket: pk, versuch: Number(sx.versuch) || 1, stufe, seit: tU, erfolg: ['ERFOLG', 'ERLEDIGT'].includes(String(um?.status || '').toUpperCase()) });
-            return gone() ? undefined : step4(pk, um);
+            if (gone()) return;
+            const aus = await step4(pk, um);
+            dauern.push((Date.now() - tU) / 1000);
+            if (aus === 'ok') erledigt += 1;
+            if (aus === 'konflikt') konflikte += 1;
           }));
         }
-        await Promise.all(runs); if (gone()) return; continue;
+        await Promise.all(runs); if (gone()) return;
+        // Eine Gruppe von einem Paket ist der Vergleichsmaßstab (was ein Paket allein kostet), ab zwei Paketen
+        // zeigt sich, ob die Gleichzeitigkeit Zeit spart. Beides wird notiert, damit der Vergleich Daten hat.
+        if (gestartet) {
+          const wandS = Math.round((Date.now() - gruppeStart) / 1000);
+          const summeS = Math.round(dauern.reduce((a, b) => a + b, 0));
+          parallel.messen({ projekt: p.name, parallel: gestartet, pakete: gestartet, wandS, summeS, erledigt, konflikte });
+          log('Nebenläufigkeit ' + gestartet + ' Pakete: ' + wandS + ' s an der Uhr, einzeln zusammen ' + summeS + ' s, ' + erledigt + ' erledigt, ' + konflikte + ' am Zusammenführen gescheitert');
+        }
+        continue;
       }
       if (akt === 'WARTEN') { for (const pk of nx.in_arbeit || []) { await step4(pk, null); if (gone()) return; } continue; }
       if (akt === 'ESKALATION') {

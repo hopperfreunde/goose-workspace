@@ -8,7 +8,8 @@ type Regler = { schluessel: string; name: string; min: number; max: number; jetz
 type Zeile = { at: string; art: string; schluessel?: string; alt?: number; neu?: number; rezept?: string; grund?: string; quoteVorher?: number; quoteNachher?: number; versuche?: number };
 type OffenRezept = { key: string; von: number; nach: number; rolle?: string };
 type Stand = { zaehler: number; seitAenderung: number; letzterVorschlag: number; offen: { schluessel: string; alt: number; neu: number; at: string; quoteVorher: number; versucheVorher: number } | null; offenRezept?: OffenRezept | null };
-type Daten = { werte: Regler[]; stand: Stand; verlauf: Zeile[]; vorschlaege: string; lage: { versuche: number; quote: number; urteile: { id: string; status: string; urteil: string }[] } };
+type Neben = { jetzt: number; lage: { parallel: number; gruppen: number; pakete: number; quote: number; wandSJePaket: number }[]; satz?: string; empfehlung: { wert: number | null; grund: string } };
+type Daten = { werte: Regler[]; stand: Stand; verlauf: Zeile[]; vorschlaege: string; lage: { versuche: number; quote: number; urteile: { id: string; status: string; urteil: string }[] }; parallel?: Neben };
 
 const sub = 'font-size:11.5px;color:var(--mu);line-height:1.4;';
 const zeileStil = 'display:flex;gap:8px;align-items:baseline;' + sub;
@@ -70,6 +71,10 @@ export function HueterKarte({ titel, onWerkstatt }: { titel?: string; onWerkstat
                 <span style={css('flex:0 0 auto')}>{wann(z.at)}</span>
               </div>
             ))}
+          </div>}
+          {d.parallel && d.parallel.lage.length > 0 && <div style={css(sub + 'border-top:1px dashed var(--bd);padding-top:6px')} title={d.parallel.satz || 'Gemessen an echten Läufen: wie lange ein Paket bei welcher Zahl gleichzeitiger Umsetzer braucht'}>
+            <b style={css('color:var(--tx);font-weight:600')}>Nebenläufigkeit</b> · eingestellt {d.parallel.jetzt} · {d.parallel.lage.map((x) => x.parallel + '× ' + x.wandSJePaket + ' s je Paket, ' + Math.round(x.quote * 100) + ' % erledigt (' + x.gruppen + ' Gruppen)').join(' · ')}
+            {d.parallel.empfehlung.wert != null && d.parallel.empfehlung.wert !== d.parallel.jetzt && <span style={css('color:var(--acc)')}> → {d.parallel.empfehlung.wert}</span>}
           </div>}
           {d.vorschlaege && <div style={css(sub + 'border-top:1px dashed var(--bd);padding-top:6px;white-space:pre-wrap')} title="Vorschläge, die keine Stellschraube waren und dich brauchen">{d.vorschlaege.trim().slice(-600)}</div>}
           <div style={css(sub)}>Geändert wird nur nach einem Lauf, immer eine Schraube: eine Zahl der Architektur oder die Anweisung eines Rezepts, beides innerhalb fester Grenzen. Wird der Erfolg nicht besser, nimmt der Hüter die Änderung selbst zurück.</div>
