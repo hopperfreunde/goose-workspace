@@ -2,7 +2,10 @@
 // nur Rechnung, kein Prozess: wer wissen will, wie aus einzelnen Aufgaben ein Ergebnis und aus mehreren Durchgängen
 // ein Mittel wird, liest diese Datei und muss den Sandkasten nicht öffnen.
 
-export type Variante = { slug: string; name: string; herkunft: 'jetzt' | 'hueter' | 'ablage' | 'rueckprobe'; key?: string; dateien: Record<string, string> };
+// «solo» markiert den Einzelgänger: ein Agent, ein Modell, keine Rollenteilung. Er ist der Vergleichsmaßstab für die
+// Frage, ob sich die Aufteilung in Planer, Umsetzer und Prüfer überhaupt rechnet – ein Kandidat zur Übernahme ist er
+// nie, deshalb steht er außerhalb des Urteils.
+export type Variante = { slug: string; name: string; herkunft: 'jetzt' | 'hueter' | 'ablage' | 'rueckprobe' | 'vergleich'; key?: string; dateien: Record<string, string>; solo?: boolean };
 export type AufgabeTeil = { id: string; name: string; ok: boolean; punkte: number; dauer: number; versuche: number; pakete: number; fehler?: string; beleg?: string; treffer?: number };
 // «tokens» ist der Verbrauch während dieses Durchgangs, aus dem LiteLLM-Protokoll gelesen. Er entscheidet nicht über
 // den Sieg – das tut die Trefferquote –, sondern hat ein Veto: eine Fassung, die eine Aufgabe häufiger besteht, aber

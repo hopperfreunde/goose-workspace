@@ -157,6 +157,37 @@ async function spieleAufgabe(h: Haupt, v: Variante, arbeitsordner: string, rezep
       return { json: x?.json || null, res: x?.res };
     };
 
+    // ---- Der Einzelgänger: ein Agent, ein Modell, keine Rollenteilung (server/pruefstand/solo.ts) ----
+    // Er spielt dieselbe Aufgabe im selben Sandkasten, aber mit dem Profil «Standard»: ein starkes Modell plant und
+    // setzt selbst um, ohne Planer, ohne Pakete, ohne Prüfer, ohne Zusammenführen. Das ist der Weg des Direktlaufs im
+    // Alltag. Gemessen wird mit derselben unveränderten Prüfdatei und demselben Ausgangsstand wie bei den Fassungen.
+    if (v.solo) {
+      if (halt()) return platz();
+      // Das Profil liegt im Rezeptsatz unter profile/. Für den Aufruf bekommt es einen eigenen Namen im Ordner
+      // subrecipes, weil der Aufrufer nur dort sucht; der Text bleibt der des Profils, damit die Messung dem
+      // entspricht, was die Anwendung im Direktlauf wirklich verwendet.
+      const profil = path.join(rezepte, 'profile', 'standard.yaml');
+      if (!fs.existsSync(profil)) return ende({ fehler: 'Im Rezeptsatz fehlt profile/standard.yaml' });
+      fs.mkdirSync(path.join(rezepte, 'subrecipes'), { recursive: true });
+      fs.writeFileSync(path.join(rezepte, 'subrecipes', 'solo.yaml'), fs.readFileSync(profil, 'utf8'), 'utf8');
+      const task = path.join(repo, 'plan', 'lauf', 'pruefstand.md');
+      const einzeln = await R('solo', { auftrag: task }, 25,
+        'Der Arbeitsordner ist ein kleines Node-Projekt mit einer festen Aufgabe. Du bist allein unterwegs: es gibt '
+        + 'keinen Planer, keinen Prüfer und keinen Umsetzer. Lies die Aufgabe, ändere den Code direkt im Arbeitsordner '
+        + 'und prüfe ihn mit dem Befehl, der bei der Aufgabe steht. Commits übernimmt der Prüfstand.');
+      roh.versuche = 1;
+      if (halt()) return platz();
+      if (einzeln.json?.status === 'BLOCKIERT') roh.beleg = 'Der Einzelgänger meldet blockiert: ' + String(einzeln.json.zusammenfassung || '').slice(0, 200);
+      // Neue Dateien zählen nur mit, wenn git sie kennt: «git diff» sieht Unversioniertes nicht, und eine Lösung aus
+      // lauter neuen Dateien stünde sonst mit null Zeilen da – als wäre sie die knappste von allen.
+      await g([...KOPF, 'add', '-A'], repo);
+      const geaendert = (await g([...KOPF, 'status', '--porcelain'], repo)).out.trim();
+      if (!geaendert) return ende({ fehler: 'Der Einzelgänger hat nichts geändert', beleg: roh.beleg });
+      const ab = await aufgabe.abnehmen(repo, (cmd, args, cwd) => ablauf.exec(cmd, args, cwd, 120000), a.id);
+      const umf = await umfang.miss(repo, start, (args, cwd) => g(args, cwd));
+      return ende({ ok: ab.ok, umfang: umf, beleg: ab.ok ? undefined : (ab.beleg || 'Die Abnahme schlug fehl'), fehler: ab.ok ? undefined : 'Abnahme nicht bestanden' });
+    }
+
     const i = await A(['init', '--auftrag', 'pruefstand']);
     if (i.code !== 0) return ende({ fehler: 'agentctl init: ' + (i.err || i.out).trim().split(/\r?\n/).slice(-1)[0] });
     // Der Prüfbefehl eines Pakets steht in AUFGABE.md bei genau diesem Paket. Wer hier «node pruefen.mjs» sagt, sagt

@@ -20,6 +20,7 @@ import * as fortsetzung from './fortsetzung.ts';
 import * as rueckprobe from './rueckprobe.ts';
 import * as reihe from './reihe.ts';
 import * as gegner from './gegner.ts';
+import * as solo from './solo.ts';
 import * as front from './front.ts';
 import { daten } from './pfade.ts';
 import { spiele, mittel, bestanden, keinRueckfall, type Ergebnis, type Variante } from './lauf.ts';
@@ -216,7 +217,10 @@ async function durchlauf(h: Haupt, key: string, automatisch: boolean) {
     const notiz = eigen.abgelehnt.length ? 'Ablage: ' + eigen.abgelehnt.join(' · ') : '';
     // Ohne Gegner gibt es kein Urteil: die jetzige Fassung allein ergibt keines, und ihre Laufkennung paart zu keinem
     // späteren Kandidaten. Dann wird nicht gemessen, sondern begründet (gegner.ts).
-    if (gegner.ohneGegner(varianten)) return gegner.beenden({ key, abgelehnt: entwurf.ablehnungen(), merker: gemerkt, stand: stand(), schreib: (x) => schreib(standDatei(), x) });
+    // Ausnahme: solange der Vergleich mit dem Einzelgänger für diesen Rezeptstand fehlt, wird auch ohne Entwurf
+    // gemessen. Die Frage, ob sich die Aufteilung in drei Rollen überhaupt rechnet, ist selbst eine Messung wert –
+    // aber nur einmal je Stand, danach gilt wieder die Bremse.
+    if (gegner.ohneGegner(varianten) && solo.steht(meta.basis)) return gegner.beenden({ key, abgelehnt: entwurf.ablehnungen(), merker: gemerkt, stand: stand(), schreib: (x) => schreib(standDatei(), x) });
     // Ein angefangener Lauf wird fortgesetzt, nicht neu begonnen: Die Kennung bleibt, damit seine schon vollständigen
     // Messungen gültig bleiben und mit den neuen gepaart werden (server/pruefstand/fortsetzung.ts).
     const basisJetzt = offen.basis(text);
@@ -265,6 +269,19 @@ async function durchlauf(h: Haupt, key: string, automatisch: boolean) {
       const r = await messe(v, 1);
       if (!r) { abbruch(); return; }
       ergebnisse.push(r);
+    }
+    // Der Einzelgänger tritt nach den Fassungen an: ein Agent, ein Modell, keine Rollenteilung. Er ist der Maßstab
+    // für die Frage, ob sich die Aufteilung überhaupt rechnet, und niemals ein Kandidat – deshalb läuft er außerhalb
+    // der Messreihe und sein Ergebnis wird erst gezeigt, wenn das Urteil über die Fassungen gefallen ist. Gemerkt
+    // wird die Zeile je Laufkennung, damit ein Abbruch sie nicht doppelt bezahlen lässt.
+    let einzeln: Ergebnis | null = solo.gemerkt(laufId);
+    if (!einzeln) {
+      setze({ schritt: 'Spielt «' + solo.VARIANTE.name + '» durch die Architektur' });
+      const ordner = path.join(daten(), 'laeufe', laufId, 'solo');
+      const r = await spiele(h, solo.VARIANTE, ordner, quelle, () => !arbeitFremd(h, automatisch));
+      if (r.abgebrochen) { abbruch(); return; }
+      r.lauf = laufId; solo.merke(r, meta.basis); einzeln = r;
+      if (!r.teilweise) anhaengen(belegeDatei(), { at: new Date().toISOString(), variante: r.variante, ok: r.ok, beleg: r.beleg, fehler: r.fehler });
     }
     // Verdacht: ein Kandidat besteht in der ersten Messung mehr Aufgaben als die jetzige Fassung, oder er besteht
     // eine Stufe, die die jetzige Fassung in den letzten Läufen meist verfehlt hat. Ein Punktevorsprung allein ist
@@ -440,6 +457,13 @@ async function durchlauf(h: Haupt, key: string, automatisch: boolean) {
         offen.fortsetzen(key, bleibt.map((k) => ({ name: k.entwurf.name, grund: k.entwurf.grund, dateien: k.dateien })), reihe.reihen(messungen, varianten), text, laufId);
         gewaehlt = reihe.weiterText(reiheBefund.nachmessbar, messungen);
       } else offen.vergiss();
+    }
+    // Erst hier, nach dem Urteil: der Einzelgänger steht in der Anzeige neben den Fassungen, geht aber in keine
+    // Entscheidung ein. Der Satz darunter sagt in einem Halbsatz, was der Vergleich ergeben hat.
+    if (einzeln) {
+      ergebnisse.push(einzeln);
+      const satz = solo.vergleichText(einzeln, ergebnisse.find((r) => r.slug === 'ist'));
+      if (satz) gewaehlt += (gewaehlt ? ' · ' : '') + satz;
     }
     const s = { ...stand(), laeuft: false, schritt: '', letzterLauf: new Date().toISOString(), ergebnisse, gewaehlt, key, belege: belege(12), hinweis: notiz };
     schreib(standDatei(), s);
