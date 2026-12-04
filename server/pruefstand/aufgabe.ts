@@ -12,6 +12,7 @@ import { SCHWER } from './aufgaben/schwer.ts';
 import { PRUEFER } from './aufgaben/pruefer.ts';
 import { SEHR_SCHWER } from './aufgaben/sehrSchwer.ts';
 import { BESTAND } from './aufgaben/bestand.ts';
+import { VERBUND } from './aufgaben/verbund.ts';
 
 export type Aufgabe = {
   id: string;              // stabiler Schlüssel, auch für den Arbeitsordner
@@ -48,6 +49,15 @@ const FEST: Aufgabe[] = [EINFACH, BLUBBER, SCHWER, PRUEFER, SEHR_SCHWER];
 // unordentliche, mehrdeutige Aufgabe, an der sich Fassungen trennen – die eingebaute Stufe ist nur sein Platzhalter.
 const OBERSTE: Aufgabe = BESTAND;
 
+// Die große Aufgabe steht neben der Leiter, nicht auf ihr. Sie beantwortet eine andere Frage als die Leiter: nicht
+// «welches Rezept ist besser», sondern «wie viele Umsetzer dürfen gleichzeitig laufen, und rechnet sich die
+// Rollenteilung überhaupt». Dafür braucht sie fünf Pakete – vier unabhängige und eine Zusammenführung –, und das
+// kostet ein Vielfaches einer Leiterstufe. In jedem Messlauf mitzuspielen wäre Verschwendung für alle Fassungen, die
+// die kleinen Stufen ohnehin bestehen; sie wird deshalb nur in einer eigenen Messung gespielt
+// (server/pruefstand/verbundMessung.ts). Ihr Platz in der Leiter wäre ausserdem sachlich falsch: die Leiter dient der
+// Auswahl, diese Aufgabe der Vermessung der Nebenläufigkeit.
+const ZUSATZ: Aufgabe[] = [VERBUND];
+
 // Die Leiter: die eingefrorenen Stufen plus die oberste Sprosse. Länger wird sie nicht.
 export type Leiter = {
   aufgaben: Aufgabe[];
@@ -77,7 +87,11 @@ export function leiter(): Leiter {
 }
 
 // Alle Aufgaben, die es gibt – auch die wartenden. Für Prüfungen der Herkunft und für das Nachschlagen einer Kennung.
-export function alle(): Aufgabe[] { return [...FEST, OBERSTE, ...korb.laden().aufgaben]; }
+export function alle(): Aufgabe[] { return [...FEST, OBERSTE, ...ZUSATZ, ...korb.laden().aufgaben]; }
+
+// Die Aufgaben ausserhalb der Leiter: nur die große, mehrpaketige Aufgabe. Sie ist keine Sprosse, sondern ein
+// eigener Messgegenstand; die Anzeige führt sie getrennt und die Leiter bleibt unverändert.
+export function zusatz(): Aufgabe[] { return [...ZUSATZ]; }
 
 // Was in diesem Lauf gespielt wird. Ein unfertiger Entwurf im Korb ist keine Aufgabe und taucht hier nie auf.
 export function aufgaben(): Aufgabe[] { return leiter().aufgaben; }

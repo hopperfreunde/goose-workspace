@@ -163,7 +163,10 @@ try {
   // K10: In jedem Messlauf werden beide Aufgaben gespielt, je in einem eigenen Arbeitsordner, und eine Fassung
   // besteht nur, wenn sie beide besteht.
   assert.match(laufQuelle, /for \(const a of liste\)/, 'der Messlauf geht die gewählten Aufgaben durch');
-  assert.match(laufQuelle, /nur && nur\.length \? aufgabe\.aufgaben\(\)\.filter/, 'eine Nachmessung spielt nur die strittigen Stufen');
+  // Die große Aufgabe steht neben der Leiter, muss aber über «nur» erreichbar sein: sie ist der einzige Fall, in dem
+  // gleichzeitige Umsetzer gemessen werden können (server/pruefstand/verbundMessung.ts). Eine Nachmessung filtert
+  // deshalb über Leiter und Zusatz gemeinsam.
+  assert.match(laufQuelle, /nur && nur\.length \? \[\.\.\.aufgabe\.aufgaben\(\), \.\.\.aufgabe\.zusatz\(\)\]\.filter/, 'eine Nachmessung spielt nur die genannten Stufen, auch die große neben der Leiter');
   assert.match(laufQuelle, /path\.join\(arbeitsordner, a\.id\)/, 'jede Aufgabe bekommt einen eigenen Arbeitsordner');
   assert.match(ergQuelle, /const ok = teile\.every\(\(r\) => r\.ok\)/, 'bestanden heißt: alle Aufgaben bestanden');
   assert.match(ergQuelle, /punkte: teile\.reduce\(\(s, r\) => s \+ r\.punkte, 0\)/, 'die Punkte sind die Summe der Aufgaben');

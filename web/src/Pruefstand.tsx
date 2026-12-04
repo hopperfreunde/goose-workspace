@@ -15,7 +15,11 @@ type Aufgabe = { id: string; name: string; kurz: string; herkunft?: string; klas
 type Offen = { key: string; von?: number; nach: number; rolle?: string; at?: string; quoteVorher?: number; versucheVorher?: number };
 // Ein Eintrag im Archiv der Gleichstände: besteht so oft wie die jetzige Fassung, ist aber günstiger.
 type FrontEintrag = { name: string; herkunft: string; at: string; masse: { treffer: number; tokens: number; dauer: number } };
-type Daten = { stand: Stand; belege: Beleg[]; leerlauf: { ruhe: boolean; stilleSek: number }; ziel: string; dateien: { key: string; name: string }[]; varianten: Ablage[]; entwuerfe?: Entwurf[]; ablehnungen?: { name: string; grund: string }[]; aufgaben?: Aufgabe[]; bewaehrung?: { jetzt: Offen | null; wartend: Offen[] }; ablage: string; front?: { key: string; eintraege: FrontEintrag[]; pfad: string } };
+// Die Verbundmessung: die große Aufgabe mit einer gewählten Zahl gleichzeitiger Umsetzer. Sie beantwortet die Frage,
+// die die kleinen Stufen nicht beantworten können.
+type Zug = { parallel: number; at: string; ok: boolean; dauer: number; tokens: number; versuche: number; umfang?: number; beleg?: string; gruppen: number; wandS: number; summeS: number; erledigt: number; konflikte: number };
+type Verbund = { laeuft: boolean; schritt: string; at: string; stufen: number[]; zuege: Zug[]; einzeln?: { ok: boolean; dauer: number; tokens: number; beleg?: string }; text: string; hinweis?: string };
+type Daten = { verbund?: Verbund; stand: Stand; belege: Beleg[]; leerlauf: { ruhe: boolean; stilleSek: number }; ziel: string; dateien: { key: string; name: string }[]; varianten: Ablage[]; entwuerfe?: Entwurf[]; ablehnungen?: { name: string; grund: string }[]; aufgaben?: Aufgabe[]; bewaehrung?: { jetzt: Offen | null; wartend: Offen[] }; ablage: string; front?: { key: string; eintraege: FrontEintrag[]; pfad: string } };
 
 const sub = 'font-size:11.5px;color:var(--mu);line-height:1.45;';
 const btn = 'padding:5px 9px;border:1px solid var(--bd);border-radius:7px;background:transparent;color:var(--tx);cursor:pointer;font-size:11.5px;white-space:nowrap;';
@@ -28,14 +32,15 @@ export function Pruefstand({ notify }: { notify: (t: string) => void }) {
   const [d, setD] = useState<Daten | null>(null);
   const [arbeitet, setArbeitet] = useState(false);
   const [name, setName] = useState('');
+  const [stufen, setStufen] = useState('1, 3, 5');
   const basis = '/api/pruefstand';
 
   const laden = useCallback(() => api<Daten>(basis).then(setD).catch((e) => notify(e.message)), [basis, notify]);
   useEffect(() => { laden(); }, [laden]);
   useEffect(() => {
-    if (!d?.stand.laeuft) return;
+    if (!d?.stand.laeuft && !d?.verbund?.laeuft) return;
     const t = setInterval(laden, 5000); return () => clearInterval(t);
-  }, [d?.stand.laeuft, laden]);
+  }, [d?.stand.laeuft, d?.verbund?.laeuft, laden]);
 
   const starten = async () => {
     setArbeitet(true);
@@ -51,6 +56,15 @@ export function Pruefstand({ notify }: { notify: (t: string) => void }) {
   const entfernen = async (slug: string) => {
     try { const r = await api<any>(basis + '/varianten/' + encodeURIComponent(slug) + '/entfernen', { body: {} }); notify(r.text); await laden(); }
     catch (e: any) { notify(e.message); }
+  };
+  // Die Verbundmessung starten: die große Aufgabe, mehrfach, mit anderer Zahl gleichzeitiger Umsetzer.
+  const verbundMessen = async () => {
+    setArbeitet(true);
+    try {
+      const liste = stufen.split(/[,;\s]+/).map((x) => Number(x)).filter((x) => Number.isFinite(x) && x > 0);
+      const r = await api<any>(basis + '/verbund', { body: { stufen: liste } });
+      notify(r.text); await laden();
+    } catch (e: any) { notify(e.message); } finally { setArbeitet(false); }
   };
   const schalter = async (an: boolean) => {
     try { await api(basis + '/an', { body: { an } }); await laden(); } catch (e: any) { notify(e.message); }
@@ -110,6 +124,42 @@ export function Pruefstand({ notify }: { notify: (t: string) => void }) {
         <input type="checkbox" checked={s.an} onChange={(e) => schalter(e.target.checked)} style={css('width:14px;height:14px;accent-color:var(--acc)')} />
         Im Leerlauf messen. Ohne Vorhaben und ohne Chat läuft die Aufgabe dann von selbst; niemandem wird das Modell weggenommen.
       </label>
+
+      {/* Die Verbundaufgabe: das einzige, was die Frage «wie viele Umsetzer gleichzeitig» beantworten kann. Die
+          kleinen Stufen haben ein bis drei Pakete, dort gibt es nichts zu verteilen. */}
+      <div style={css('display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--bd);padding-top:6px')}>
+        <span style={css(sub + 'color:var(--tx)')}>Verbundaufgabe: wie viele Umsetzer dürfen gleichzeitig laufen?</span>
+        <span style={css(sub)}>
+          Ein Vorhaben mit vier unabhängigen Paketen und einer Zusammenführung – der einzige Fall, in dem gleichzeitige
+          Umsetzer überhaupt etwas bringen können. Die Aufgabe läuft nicht in jedem Messlauf; hier wird sie mit
+          verschiedenen Zahlen gespielt. Je Lauf steht danach in der Messlage, wie viel Uhrzeit eine Gruppe brauchte und
+          wie viel Arbeitszeit darin steckte; daraus leitet der Hüter die Zahl der gleichzeitigen Umsetzer ab.
+        </span>
+        <div style={css('display:flex;gap:6px;align-items:center;flex-wrap:wrap')}>
+          <input value={stufen} onChange={(e) => setStufen(e.target.value)} placeholder="1, 3, 5" style={css(inp + 'flex:0 1 120px')} title="Zahlen gleichzeitiger Umsetzer, mit Komma getrennt" />
+          <button style={css(btn + 'border-color:var(--acc);color:var(--acc)')} disabled={arbeitet || !!(d.verbund && d.verbund.laeuft)} onClick={verbundMessen}>
+            {d.verbund && d.verbund.laeuft ? 'läuft …' : 'Verbund messen'}
+          </button>
+          <span style={css(sub)}>Jeder Lauf kostet ein Vielfaches einer Stufe, weil fünf Pakete durch die ganze Architektur gehen.</span>
+        </div>
+        {d.verbund && d.verbund.laeuft && <div style={css(sub + 'color:var(--acc)')}>{d.verbund.schritt || 'Vorbereitung'}</div>}
+        {d.verbund && d.verbund.zuege.length > 0 && <div style={css('display:flex;flex-direction:column;gap:2px')}>
+          {[...d.verbund.zuege].sort((a, b) => a.parallel - b.parallel).map((z, i) => (
+            <div key={i} style={css('display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:baseline;font-size:11.5px;color:var(--mu)')}>
+              <span style={css('white-space:nowrap;font-variant-numeric:tabular-nums;color:' + (z.erledigt >= 4 ? 'var(--ok)' : 'var(--err)'))}>{z.parallel}× gleichzeitig</span>
+              <span style={css('white-space:nowrap;font-variant-numeric:tabular-nums')} title="Uhrzeit der Umsetzer gegen die Summe ihrer eigenen Laufzeiten: sind beide gleich, lief alles nacheinander.">
+                {z.wandS} s Uhr für {z.summeS} s Arbeit · {z.erledigt} von 4 Paketen durch{z.konflikte ? ' · ' + z.konflikte + ' Konflikte' : ''}
+              </span>
+              <span style={css('white-space:nowrap')}>{z.ok ? 'bestanden' : 'nicht bestanden'} · {dauer(z.dauer)}</span>
+            </div>
+          ))}
+          {d.verbund.einzeln && <div style={css(sub)}>
+            Ein Agent allein auf derselben Aufgabe: {d.verbund.einzeln.ok ? 'bestanden' : 'nicht bestanden'} in {dauer(d.verbund.einzeln.dauer)}
+            {d.verbund.einzeln.tokens > 0 ? ' · ' + Math.round(d.verbund.einzeln.tokens / 1000) + 'k Tokens' : ''}. Damit lässt sich zum ersten Mal auch für große Vorhaben sagen, ob die Rollenteilung etwas bringt.
+          </div>}
+        </div>}
+        {d.verbund && d.verbund.hinweis && <div style={css(sub + 'color:var(--tx)')}>{d.verbund.hinweis}</div>}
+      </div>
 
       <div style={css('display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--bd);padding-top:6px')}>
         <span style={css(sub + 'color:var(--tx)')}>Eigene Varianten: ganze Rezeptsätze aus der Ablage</span>

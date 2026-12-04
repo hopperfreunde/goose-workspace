@@ -3,6 +3,7 @@
 // gerechnet wird in server/pruefstand/, gestartet im Leerlauf vom Takt in main.ts.
 import http from 'node:http';
 import * as pruefstand from '../pruefstand/index.ts';
+import * as verbundMessung from '../pruefstand/verbundMessung.ts';
 import * as werkstatt from '../werkstatt.ts';
 import type { Haupt } from '../main.ts';
 import { WEITER } from './weiter.ts';
@@ -32,6 +33,9 @@ export async function routenPruefstand(haupt: Haupt, req: http.IncomingMessage, 
       ablage: pruefstand.ablagePfad(),
       // Das Archiv der Gleichstände: Fassungen mit gleicher Trefferlage, die günstiger sind. Vorlagen für den Hüter.
       front: pruefstand.frontStand(s.key || ziel),
+      // Die große Aufgabe misst, was die kleinen nicht messen können: ob gleichzeitige Umsetzer Zeit sparen und ob
+      // die Rollenteilung für große Vorhaben überhaupt etwas bringt. Sie läuft nicht in jedem Messlauf.
+      verbund: verbundMessung.stand(),
     });
   }
 
@@ -56,6 +60,15 @@ export async function routenPruefstand(haupt: Haupt, req: http.IncomingMessage, 
     const r = pruefstand.varianteEntfernen(parts[3]);
     if (!r.ok) throw haupt.httpError(409, r.text);
     return haupt.json(res, 200, { ok: true, text: r.text, varianten: pruefstand.varianten() });
+  }
+
+  // Die Verbundmessung: die große Aufgabe mit einer gewählten Zahl gleichzeitiger Umsetzer. Von Hand gestartet, weil
+  // sie ein Vielfaches eines normalen Laufs kostet und nicht in den Leerlauf gehört.
+  if (was === 'verbund' && !parts[3]) {
+    const stufen = Array.isArray(b.stufen) ? b.stufen.map((x: unknown) => Number(x)).filter((x: number) => Number.isFinite(x) && x > 0) : undefined;
+    const r = verbundMessung.starten(haupt, { stufen, wiederholungen: Number(b.wiederholungen) || 1 });
+    if (!r.ok) throw haupt.httpError(409, r.text);
+    return haupt.json(res, 200, { ok: true, text: r.text, verbund: verbundMessung.stand() });
   }
 
   // Schalter: darf der Prüfstand im Leerlauf von selbst laufen?
