@@ -5,11 +5,15 @@ import type { Item } from './plan.ts';
 import { cleanSlice } from './slices.ts';
 import type { SliceInfo } from './slices.ts';
 import { finde } from './aehnlich.ts';
+import * as vergleich from './vergleich.ts';
 
 export type Machbarkeit = 'machbar' | 'vorbehalt' | 'unklar';
 export type Step = { titel: string; rolle: string; modell: string; ein: [number, number]; aus: [number, number] };
 export type Costs = { min: number; max: number; erw: number; tokensMin: number; tokensMax: number; unbekannt: boolean; gratis: boolean; secMin?: number; secMax?: number };
-export type Estimate = { machbarkeit: Machbarkeit; rueckmeldung: string; loesungsweg?: string; problem?: string; loesung?: string; schritte: Step[]; problemrisiko: number; kosten: Costs; planer: string; at: string };
+export type Estimate = { machbarkeit: Machbarkeit; rueckmeldung: string; loesungsweg?: string; problem?: string; loesung?: string; schritte: Step[]; problemrisiko: number; kosten: Costs; planer: string; at: string;
+  // Der Weg, den der Einschätzer für dieses Vorhaben vorschlägt: ein Agent, der selbst plant, oder die Aufteilung in
+  // Rollen. Die letzte Stimme hat die Regel in server/profile.ts samt Messung (server/vergleich.ts).
+  weg?: 'direkt' | 'ablauf'; wegGrund?: string };
 // Tags: feste Liste, der Planer darf bei Bedarf «Sonstiges» nehmen oder einen eigenen Tag vorschlagen (hier nur bereinigt, nicht beschränkt)
 export const TAG_LISTE = ['UI', 'Funktion', 'Server', 'Agenten', 'Einspielen', 'Daten', 'Aufräumen', 'Sonstiges'];
 export function cleanTags(t: unknown): string[] {
@@ -49,6 +53,8 @@ export function buildMessages(text: string, items: Item[], roles: RoleInfo[], pr
   const rl = roles.map((r) => `${r.name} | Modell ${r.model || 'nicht belegt'} | ${r.desc || 'ohne Beschreibung'}`).join('\n') || '(keine Rollen bekannt)';
   const system = `Du bist der Projektplaner eines Softwareprojekts ("${project}"). Der Nutzer beschreibt in freiem Text, was er haben möchte (Feature) oder was nicht funktioniert (Fehler). Du trennst mehrere Anliegen in einzelne Einträge, bestimmst je Eintrag selbst, ob es ein Feature oder ein Fehler ist, vergibst einen kurzen Titel (höchstens 70 Zeichen, ohne Anführungszeichen), schätzt die Machbarkeit ehrlich ein und planst die Umsetzung in Schritten für die vorhandenen Rollen. Du rechnest keine Kosten, du schätzt nur Tokens je Schritt (Eingabe und Ausgabe als Spanne, Eingabe schließt den gelesenen Code und Kontext ein) und die Wahrscheinlichkeit, dass ein Schritt scheitert oder wiederholt werden muss. Schätze realistisch, eher zu hoch als zu niedrig, und benenne Unsicherheit.
 
+WAS DER PRÜFSTAND ZUM WEG GEMESSEN HAT: ${vergleich.satz()}
+
 Antworte ausschließlich mit einem JSON Objekt, ohne Text davor oder danach, in dieser Form:
 {"hinweis":"optional, ein Satz zum Ganzen",
  "eintraege":[{
@@ -65,6 +71,8 @@ Antworte ausschließlich mit einem JSON Objekt, ohne Text davor oder danach, in 
   "machbarkeit":"machbar" oder "vorbehalt" oder "unklar",
   "rueckmeldung":"zwei bis vier Sätze: was daran heikel ist, was fehlt, ob es sinnvoll ist, ob ein Versuch (Spike) vorab nötig wäre",
   "schritte":[{"titel":"...","rolle":"einer der Rollennamen","tokens_ein":[min,max],"tokens_aus":[min,max]}],
+  "weg":"direkt" oder "ablauf",
+  "wegGrund":"nur bei ablauf: ein Satz, warum hier mehrere Agenten wirklich nötig sind",
   "problemrisiko":Zahl von 0 bis 1,
   "loesungsweg":"nur bei Features: ganz kurz, höchstens zwei Sätze, wie du es umsetzen würdest; bei Fehlern leer",
   "problem":"nur bei Fehlern: ein kurzer Satz, woran der Fehler vermutlich liegt; bei Features leer",
@@ -104,7 +112,12 @@ REGELN
 5. Höchstens ${MAX_ENTRIES} Einträge in deiner Antwort. Jeder Schritt liest den Stand des vorherigen, die Eingabe wächst also mit jedem Schritt: setze tokens_ein der späteren Schritte mindestens so hoch wie tokens_aus des vorherigen Schritts. Setze die Spannen so, dass der echte Wert mit hoher Wahrscheinlichkeit hineinpasst, lieber zu breit als zu knapp. Verwende nur Rollennamen aus der Liste. Erfinde keine Kennungen.
 6. Wenn die Beschreibung zu vage ist, setze machbarkeit auf "unklar" und sage in rueckmeldung, was du wissen müsstest. Für die Sondierung gilt: was du im Code Kontext nicht belegen kannst, kennzeichnest du als ungeprüft. Erfinde keine Dateinamen und keine Funktionen.
 7. Trage in abhaengig_von nur Einträge ein, ohne deren Ergebnis der neue Eintrag im Code nicht begonnen werden kann, etwa wenn er eine Funktion desselben Moduls erweitert. Ein gemeinsames Thema, eine gemeinsame Datei oder eine bloße Ähnlichkeit genügt nicht; solche Einträge gehören in aehnlich_zu.
-8. Bevor du einen Eintrag anlegst, vergleichst du ihn mit allen vorhandenen Einträgen: meint einer dasselbe oder überschneidet er sich stark, trägst du seine Kennung in aehnlich_zu ein und sagst in rueckmeldung, worin der Unterschied besteht. Ist es wirklich dasselbe, legst du keinen neuen Eintrag an, sondern nennst in hinweis die Nummer des vorhandenen Eintrags und was daran noch fehlt.`;
+8. Bevor du einen Eintrag anlegst, vergleichst du ihn mit allen vorhandenen Einträgen: meint einer dasselbe oder überschneidet er sich stark, trägst du seine Kennung in aehnlich_zu ein und sagst in rueckmeldung, worin der Unterschied besteht. Ist es wirklich dasselbe, legst du keinen neuen Eintrag an, sondern nennst in hinweis die Nummer des vorhandenen Eintrags und was daran noch fehlt.
+9. Der Weg: setze "weg" auf "direkt" (ein Agent, der selbst plant und umsetzt) oder "ablauf" (Aufteilung in Rollen).
+Die Messung oben ist bindend: sie stammt aus dem Prüfstand, nicht aus einer Vermutung. Wähle "ablauf" nur, wenn das
+Vorhaben aus mehreren wirklich unabhängigen Paketen besteht, die gleichzeitig gebaut werden können, und zusammen
+deutlich mehr als fünf Schritte braucht; dann trage den Grund in wegGrund ein. In jedem anderen Fall "direkt", auch
+bei einem großen, aber zusammenhängenden Vorhaben.`;
   const user = `Vorhandene Einträge des Projekts (der Nutzer nennt sie mit ihrer Nummer, zum Beispiel «Nr. 3» für v-3):\n${open}\n${nahZeile}\nVerfügbare Rollen:\n${rl}\n\nTag Liste: ${TAG_LISTE.join(', ')}\n\nVorhandene Pakete:\n${pakete.map((k) => k.id + ' | ' + k.name).join('\n') || '(keine)'}\n\n${kode ? '--- Code Kontext ---\n' + kode + '\n\n' : ''}${rueck ? rueck + '\n\n' : ''}${nach ? `Das ist eine Nachbesserung zu Nr. ${nach.id.slice(2)} «${nach.titel}»: Der Nutzer ist mit dem umgesetzten Ergebnis nicht zufrieden. Lege den Eintrag als eigenen, kleinen Eintrag an (art meist "fehler", wenn etwas nicht wie gedacht funktioniert, sonst "feature"), beziehe die Abnahmekriterien des Originals ein und schätze nur die Korrektur, nicht die ursprüngliche Arbeit. Beschreibung des Originals:\n${nach.doc.slice(0, 4000) || '(leer)'}\n\n` : ''}${verlauf ? 'Bisheriger Chat-Verlauf des Projekts, älteste Nachricht zuerst. Erkenne weiterhin alle dort genannten Anliegen, behalte ihre Einschätzung bei und ergänze nur, was die neue Nachricht hinzufügt. Anliegen, die schon als Eintrag in der Liste stehen, schlägst du nicht erneut vor:\n' + verlauf + '\n\n' : ''}Beschreibung des Nutzers:\n${text}`;
   return [{ role: 'system', content: system }, { role: 'user', content: user }];
 }
@@ -173,7 +186,11 @@ export function normalizeDrafts(raw: any, roles: RoleInfo[], existing: Item[], p
       abhaengig: (Array.isArray(e?.abhaengig_von) ? e.abhaengig_von : []).map(String).filter((x: string) => ids.has(x)),
       abhaengigNeu: [...new Set<number>(neu)],
       aehnlich: [...new Set<string>((Array.isArray(e?.aehnlich_zu) ? e.aehnlich_zu : []).map(String).filter((x: string) => pruefbar.has(x)))],
-      schaetzung: { machbarkeit: mach, rueckmeldung: str(e?.rueckmeldung, 1200), loesungsweg: str(e?.loesungsweg, 400), problem: str(e?.problem, 300), loesung: str(e?.loesung, 300), schritte: steps, problemrisiko: risk, kosten: costOf(steps, risk, price), planer, at: new Date().toISOString() },
+      schaetzung: { machbarkeit: mach, rueckmeldung: str(e?.rueckmeldung, 1200), loesungsweg: str(e?.loesungsweg, 400), problem: str(e?.problem, 300), loesung: str(e?.loesung, 300), schritte: steps, problemrisiko: risk, kosten: costOf(steps, risk, price), planer, at: new Date().toISOString(),
+        // Der Weg ist ein Vorschlag des Einschätzers, keine Entscheidung: profile.effektiv() prüft ihn gegen die
+        // Messung. Fehlt das Feld, gilt der Standardweg – nie stillschweigend die Aufteilung.
+        weg: e?.weg === 'ablauf' ? 'ablauf' as const : 'direkt' as const,
+        ...(e?.weg === 'ablauf' ? { wegGrund: str(e?.wegGrund, 200) } : {}) },
     };
   });
   // Teile einer Gruppe: Wo das Modell Teilnummern geliefert hat, gelten sie, sonst die Reihenfolge der Antwort. Die Teile stehen danach
@@ -222,9 +239,11 @@ export function buildDiscussMessages(it: Item, doc: string, history: { wer: stri
 
 Antworte ausschließlich mit einem JSON Objekt in dieser Form:
 {"antwort":"zwei bis sechs Sätze, direkt an den Nutzer, auf Deutsch",
- "bewertung":null oder {"machbarkeit":"machbar" oder "vorbehalt" oder "unklar","rueckmeldung":"zwei bis vier Sätze, die neue Begründung","schritte":[{"titel":"...","rolle":"einer der Rollennamen","tokens_ein":[min,max],"tokens_aus":[min,max]}],"problemrisiko":Zahl von 0 bis 1,"loesungsweg":"Feature: ganz kurz, höchstens zwei Sätze, sonst leer","problem":"Fehler: ein kurzer Satz zur Ursache, sonst leer","loesung":"Fehler: ein kurzer Satz zur Lösung, sonst leer"}}
+ "bewertung":null oder {"machbarkeit":"machbar" oder "vorbehalt" oder "unklar","rueckmeldung":"zwei bis vier Sätze, die neue Begründung","schritte":[{"titel":"...","rolle":"einer der Rollennamen","tokens_ein":[min,max],"tokens_aus":[min,max]}],"problemrisiko":Zahl von 0 bis 1,"loesungsweg":"Feature: ganz kurz, höchstens zwei Sätze, sonst leer","problem":"Fehler: ein kurzer Satz zur Ursache, sonst leer","loesung":"Fehler: ein kurzer Satz zur Lösung, sonst leer","weg":"direkt" oder "ablauf","wegGrund":"nur bei ablauf: ein Satz, warum hier mehrere Agenten wirklich nötig sind"}}
 ${aenderung ? 'Der Nutzer trägt eine Änderung an diesem Vorhaben nach. Du lieferst deshalb immer eine neue bewertung, die die Änderung einrechnet.' : 'Setze bewertung nur dann, wenn sich deine Einschätzung ändert, sonst null.'}
-Schritte, Rollen und Tokenspannen schätzt du wie bei der ersten Einschätzung; die Kosten rechnet der Code.`;
+Schritte, Rollen und Tokenspannen schätzt du wie bei der ersten Einschätzung; die Kosten rechnet der Code.
+WAS DER PRÜFSTAND ZUM WEG GEMESSEN HAT: ${vergleich.satz()}
+Ergibt die Nachbesserung ein anderes Bild (aus einer Kleinigkeit wird ein großes Vorhaben oder umgekehrt), setzt du "weg" neu; sonst lässt du beide Felder weg, und der bisherige Weg gilt. Die letzte Stimme hat die Regel in server/profile.ts samt Messung.`;
   const hist = history.slice(-12).map((h) => `${h.wer === 'du' ? 'Nutzer' : 'Planer'}: ${h.text}`).join('\n') || '(noch kein Gespräch)';
   const user = `Vorhaben: ${it.titel}\nStatus: ${it.status}\n\nDokumentation:\n${doc.slice(0, 6000) || '(leer)'}\n\nBisherige Einschätzung: ${e.machbarkeit || 'keine'}\n${e.rueckmeldung || ''}\nSchritte: ${(e.schritte || []).map((s: any) => s.titel + ' (' + s.rolle + ')').join('; ') || 'keine'}\n\nVerfügbare Rollen:\n${rl}\n\nBisheriges Gespräch:\n${hist}\n\n${aenderung ? 'Nachgetragene Änderung' : 'Neue Nachricht des Nutzers'}:\n${text}`;
   return [{ role: 'system', content: system }, { role: 'user', content: user }];
@@ -237,6 +256,13 @@ export function reassess(prev: any, raw: any, roles: RoleInfo[], price: (role: s
   const keep = !steps.length && Array.isArray(prev?.schritte) ? prev.schritte as Step[] : steps;
   const risk = b.problemrisiko === undefined ? Math.min(0.95, Math.max(0, Number(prev?.problemrisiko) || 0)) : Math.min(0.95, Math.max(0, Number(b.problemrisiko) || 0));
   const mach: Machbarkeit = ['machbar', 'vorbehalt', 'unklar'].includes(b.machbarkeit) ? b.machbarkeit : (prev?.machbarkeit || 'unklar');
-  return { ...(prev || {}), machbarkeit: mach, rueckmeldung: str(b.rueckmeldung, 1200) || prev?.rueckmeldung || '', loesungsweg: str(b.loesungsweg, 400) || prev?.loesungsweg || '', problem: str(b.problem, 300) || prev?.problem || '', loesung: str(b.loesung, 300) || prev?.loesung || '', schritte: keep, problemrisiko: risk, kosten: costOf(keep, risk, price), planer, at: new Date().toISOString() };
+  // Der Weg gehört zur Einschätzung, nicht nur zur ersten Antwort: eine Nachbesserung kann aus einem kleinen Eingriff
+  // ein großes, teilbares Vorhaben machen (oder umgekehrt). Fehlt das Feld, bleibt der bisherige Weg erhalten.
+  const weg = b.weg === 'ablauf' ? 'ablauf' as const : b.weg === 'direkt' ? 'direkt' as const : (prev?.weg as ('direkt' | 'ablauf' | undefined));
+  const wegGrund = weg === 'ablauf' ? (str(b.wegGrund, 200) || (b.weg === 'ablauf' ? prev?.wegGrund : undefined) || undefined) : undefined;
+  const neu: Estimate = { ...(prev || {}), machbarkeit: mach, rueckmeldung: str(b.rueckmeldung, 1200) || prev?.rueckmeldung || '', loesungsweg: str(b.loesungsweg, 400) || prev?.loesungsweg || '', problem: str(b.problem, 300) || prev?.problem || '', loesung: str(b.loesung, 300) || prev?.loesung || '', schritte: keep, problemrisiko: risk, kosten: costOf(keep, risk, price), planer, at: new Date().toISOString() };
+  if (weg) neu.weg = weg; else delete neu.weg;
+  if (weg === 'ablauf' && wegGrund) neu.wegGrund = wegGrund; else delete neu.wegGrund;
+  return neu;
 }
 export const answerOf = (raw: any) => str(raw?.antwort, 3000);

@@ -13,7 +13,7 @@ export type Item = {
   kurz?: string;
   eltern: string | null; teil: number | null; gruppe: boolean; abhaengig: string[]; schwere: 'blockiert' | 'stoert' | 'kosmetisch' | null; zu: string | null; chat: string | null;
   schaetzung?: Estimate | null; weg?: 'direkt' | 'orchestrator'; laufnotizen?: Laufnotiz[];
-  profil?: ProfilId | null; profilRolle?: string | null; profilEff?: ProfilId; profilVorschlag?: ProfilId;
+  profil?: ProfilId | null; profilRolle?: string | null; profilEff?: ProfilId; profilVorschlag?: ProfilId; profilGrund?: string;
   pruefung?: { urteil: 'PASS' | 'FAIL' | 'UNGEPRUEFT'; at: string; mitPruefer: boolean; abgeschnitten?: boolean; kriterien: { k: string; text: string; erfuellt: boolean | null; beleg: 'maschine' | 'diff' | 'browser' | 'keiner'; grund?: string; fundstelle?: string }[] } | null;
   abnahme?: { k: string; text: string; at: string }[];
   parkplatz?: { id: string; text: string; at: string }[];
@@ -22,7 +22,7 @@ export type Step = { titel: string; rolle: string; modell: string; ein: [number,
 export type Costs = { min: number; max: number; erw: number; tokensMin: number; tokensMax: number; unbekannt: boolean; gratis: boolean; secMin?: number; secMax?: number; weitung?: number; kalibriert?: { n: number; zTok: number; zSec: number; usd: number; qLo?: number; qHi?: number; tok?: number } };
 export type Talk = { wer: 'du' | 'planer'; text: string; at: string };
 export type Ist = { tok: number; usd: number; netSec: number; waitSec: number; turns: number; quelle: string };
-export type Estimate = { machbarkeit: 'machbar' | 'vorbehalt' | 'unklar'; rueckmeldung: string; loesungsweg?: string; problem?: string; loesung?: string; schritte: Step[]; problemrisiko: number; kosten: Costs; planer: string; at?: string; diskussion?: Talk[]; ist?: Ist; istUnscharf?: boolean };
+export type Estimate = { machbarkeit: 'machbar' | 'vorbehalt' | 'unklar'; rueckmeldung: string; loesungsweg?: string; problem?: string; loesung?: string; schritte: Step[]; problemrisiko: number; kosten: Costs; planer: string; at?: string; weg?: 'direkt' | 'ablauf'; wegGrund?: string; diskussion?: Talk[]; ist?: Ist; istUnscharf?: boolean };
 export type Group = Item & { total: number; done: number; impl: number };
 
 export const mono = "font-family:'JetBrains Mono',monospace;";

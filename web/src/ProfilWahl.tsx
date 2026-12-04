@@ -12,7 +12,7 @@ const HILFE: Record<ProfilId, string> = {
 };
 const chip = 'height:24px;padding:0 9px;border:1px solid var(--bd);border-radius:12px;background:transparent;color:var(--tx);cursor:pointer;font-size:11.5px;';
 
-export function ProfilWahl({ profil, eff, vorschlag, offen, onChange }: { profil: ProfilId | null | undefined; eff: ProfilId | undefined; vorschlag: ProfilId | undefined; offen: boolean; onChange: (b: { profil?: ProfilId | null }) => void }) {
+export function ProfilWahl({ profil, eff, vorschlag, grund, offen, onChange }: { profil: ProfilId | null | undefined; eff: ProfilId | undefined; vorschlag: ProfilId | undefined; grund?: string; offen: boolean; onChange: (b: { profil?: ProfilId | null }) => void }) {
   if (!eff || !NAMEN[eff]) return null;
   if (!offen) return <div style={css('font-size:11.5px;color:var(--mu)')}>Teilrezept: {NAMEN[eff]}</div>;
   return (
@@ -25,7 +25,7 @@ export function ProfilWahl({ profil, eff, vorschlag, offen, onChange }: { profil
         ))}
       </div>
       <div style={css('font-size:11.5px;color:var(--mu);line-height:1.45')}>
-        {HILFE[eff]} {profil ? (vorschlag && vorschlag !== profil ? <button onClick={() => onChange({ profil: null })} style={css('border:0;background:none;color:var(--acc);cursor:pointer;padding:0;font-size:11.5px')}>Vorschlag war {NAMEN[vorschlag]}, zurücksetzen</button> : null) : 'Vorschlag aus der Einschätzung.'}
+        {HILFE[eff]} {profil ? (vorschlag && vorschlag !== profil ? <button onClick={() => onChange({ profil: null })} style={css('border:0;background:none;color:var(--acc);cursor:pointer;padding:0;font-size:11.5px')}>Vorschlag war {NAMEN[vorschlag]}, zurücksetzen</button> : null) : 'Vorschlag aus der Einschätzung.'}{!profil && grund ? <div style={css('font-size:11.5px;color:var(--mu);margin-top:2px')}>{grund}</div> : null}
       </div>
     </div>
   );
@@ -53,6 +53,9 @@ export function ProfilEinstellung({ notify }: { notify: (t: string) => void }) {
         </label>
       ))}
       <div style={css('display:flex;align-items:center;gap:8px')}><span style={css('width:110px')}>Deep Architecture</span><span style={css('color:var(--mu)')}>Ablauf mit mehreren Agenten, Rollen in seinen Teilrezepten</span></div>
+      {d.vergleich?.gemessen && <div style={css('font-size:11.5px;line-height:1.5;color:' + (d.vergleich.sieger === 'solo' ? 'var(--warn)' : 'var(--mu)') + '')}>
+        Weg gemessen: {d.vergleich.text} Danach richtet sich der Vorschlag: solange ein einzelner Agent gleich gut und billiger ist, gilt Standard; die Aufteilung wird nur vorgeschlagen, wenn eine Messung ihr einen Vorsprung belegt.
+      </div>}
       <div style={css('font-size:11.5px;color:var(--mu);line-height:1.5')}>
         Die Rolle steht im jeweiligen Teilrezept. Jede Rolle kann ein Abo mit Vorrang bekommen (Rollenreiter oder Modellauswahl); bei Limit oder fehlender Anmeldung läuft der Schritt mit den Zugängen der Rolle. Ein Abo an Quick Fix kostet Abo Guthaben, nicht nur Gratis Kontingent.{d.eingebaut ? ' Noch werden die eingebauten Rezepte benutzt; die erste Änderung legt sie in der Vorlage an.' : ''}
       </div>

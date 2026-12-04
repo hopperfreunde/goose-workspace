@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as werkstatt from './werkstatt.ts';
+import * as vergleich from './vergleich.ts';
 
 export type ProfilId = 'quick' | 'standard' | 'deep';
 export const IDS: ProfilId[] = ['quick', 'standard', 'deep'];
@@ -24,10 +25,62 @@ export function vorschlag(it: { schaetzung?: any }): ProfilId {
   if (!e || !k) return 'standard';
   const risiko = Number(e.problemrisiko) || 0; const schritte = Array.isArray(e.schritte) ? e.schritte.length : 99; const tok = Number(k.tokensMax) || 0;
   if (e.machbarkeit === 'machbar' && risiko <= 0.15 && schritte <= 2 && tok <= 80000) return 'quick';
+  // Die Messung hat Vorrang vor der Daumenregel: solange ein einzelner Agent bei gleicher Qualität billiger ist, gilt
+  // der Standardweg. Die Aufteilung wird nur vorgeschlagen, wenn eine Messung ihr für genau diese Aufgabenklasse einen
+  // Vorsprung belegt (server/vergleich.ts). Sonst trug die Regel «viele Schritte, viele Tokens» die Aufteilung in jedes
+  // große Vorhaben, obwohl der Prüfstand sie dort nie bestätigt hat.
+  const klasse = klasseVon(it);
+  if (vergleich.urteil(klasse) !== 'aufteilung') return 'standard';
+  if (klasse === 'gross') return 'deep';
   if (schritte <= 5 && tok <= 400000) return 'standard';
   return 'deep';
 }
-export function effektiv(it: { profil?: string | null; schaetzung?: any }): ProfilId { return istId(it.profil) ? it.profil : vorschlag(it); }
+// Ein Vorhaben, für das die gewöhnliche Leiter nicht gilt: mehrere unabhängige Pakete, die gleichzeitig gebaut werden
+// können. Ob die Aufteilung dafür etwas bringt, misst der Prüfstand an einer eigenen Aufgabe. Solange dafür nichts
+// gemessen ist, darf der Weg versucht werden – aber nur, wenn der Einschätzer ihn ausdrücklich verlangt.
+export function gross(it: { schaetzung?: any }): boolean {
+  const e = it.schaetzung; const k = e?.kosten?.roh || e?.kosten;
+  const schritte = Array.isArray(e?.schritte) ? e.schritte.length : 0; const tok = Number(k?.tokensMax) || 0;
+  return schritte >= 6 || tok > 600000;
+}
+// Die Aufgabenklasse, für die der Prüfstand ein eigenes Urteil hat. Kleine und große Vorhaben werden getrennt beurteilt:
+// die Aufteilung kann sich für die eine Klasse lohnen und für die andere widerlegt sein.
+export const klasseVon = (it: { schaetzung?: any }): vergleich.Klasse => (gross(it) ? 'gross' : 'klein');
+
+// Der günstigste Weg mit einem einzelnen Agenten. Die Messung spricht nur über «ein Agent oder mehrere»; welcher
+// Einzelagent es wird, richtet sich nach der Größe: ein winziger, risikoarmer Eingriff geht an Quick Fix, alles
+// andere an Standard. Wichtig ist, dass «ein Agent» nicht automatisch «Standard» heißt – sonst verlöre jede
+// Kleinigkeit den billigeren Weg, nur weil der Einschätzer «direkt» gesagt hat.
+function einzelner(it: { schaetzung?: any }): ProfilId {
+  return vorschlag(it) === 'quick' ? 'quick' : 'standard';
+}
+
+export function effektiv(it: { profil?: string | null; schaetzung?: any }): ProfilId {
+  if (istId(it.profil)) return it.profil;
+  // Der Einschätzer entscheidet den Weg mit (Feld «weg» in seiner Antwort). Sein Wort gilt, solange die Messung ihm
+  // nicht widerspricht. Hat der Prüfstand die Klasse für den Einzelgänger entschieden, ist die Aufteilung dort
+  // widerlegt – dann bleibt es beim Einzelagenten, auch bei einem großen Vorhaben (grund() sagt warum).
+  const klasse = klasseVon(it); const stand = vergleich.urteil(klasse); const w = it.schaetzung?.weg;
+  if (stand === 'solo' || w === 'direkt') return einzelner(it);
+  if (w === 'ablauf') return stand === 'aufteilung' || klasse === 'gross' ? 'deep' : 'standard';
+  return vorschlag(it);
+}
+// Warum dieses Teilrezept? Ein Satz für die Anzeige, wenn nicht der Mensch gewählt hat, sondern die Regel.
+export function grund(it: { profil?: string | null; schaetzung?: any }): string {
+  if (istId(it.profil)) return '';
+  const w = it.schaetzung?.weg; const e = effektiv(it); const klasse = klasseVon(it); const stand = vergleich.urteil(klasse);
+  if (w === 'ablauf' && e !== 'deep') return stand === 'solo'
+    ? 'Der Einschätzer wollte die Aufteilung, die Messung rät ab. ' + vergleich.kurz()
+    : 'Der Einschätzer wollte die Aufteilung, das Vorhaben ist dafür aber zu klein. ' + vergleich.kurz();
+  if (w === 'ablauf') return 'Der Einschätzer wählt die Aufteilung: ' + String(it.schaetzung?.wegGrund || 'großes Vorhaben mit unabhängigen Paketen');
+  if (e === 'deep') return stand === 'aufteilung'
+    ? 'Aufteilung, weil die Messung ihr für diese Klasse einen Vorsprung belegt. ' + vergleich.kurz()
+    : 'Aufteilung, weil noch kein Vergleich für diese Größe vorliegt. ' + vergleich.kurz();
+  if (e === 'quick') return 'Klein und risikoarm: ein Agent mit kostenlosem Modell. ' + vergleich.kurz();
+  if (stand === 'solo') return 'Ein Agent, weil die Messung für diese Klasse den Einzelgänger belegt. ' + vergleich.kurz();
+  if (stand === 'offen' && klasse === 'gross') return 'Für diese Größe liegt noch kein Vergleich vor, deshalb der Einzelagent. Verlangt der Einschätzer die Aufteilung ausdrücklich, ist sie möglich.';
+  return vergleich.kurz();
+}
 export const wegVon = (id: ProfilId) => PROFILE.find((p) => p.id === id)!.weg;
 // Runden und Zeitgrenze je Teilrezept (Obergrenze für die Kopie, das Rezept selbst kann weniger festlegen)
 export const grenzen = (id: ProfilId) => (id === 'quick' ? { maxTurns: 22, timeoutMin: 15 } : { maxTurns: 45, timeoutMin: 35 });

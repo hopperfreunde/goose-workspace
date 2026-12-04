@@ -27,7 +27,7 @@ export function Detail({ item, group, blockedBy, autoSplit, fixes, base, act, no
   const kopf = (
     <>
       {(item.status === 'umgesetzt' || item.status === 'bearbeitung') && <ZweigBox base={base} id={item.id} umgesetzt={item.status === 'umgesetzt'} nr={item.id.replace(/^v-/, '')} notify={notify} onDone={() => { window.dispatchEvent(new CustomEvent('webui-plan', { detail: base.split('/')[3] })); }} />}
-      {!item.gruppe && <ProfilWahl profil={item.profil} eff={item.profilEff} vorschlag={item.profilVorschlag} offen={item.status === 'offen'} onChange={(b) => patch(b)} />}
+      {!item.gruppe && <ProfilWahl profil={item.profil} eff={item.profilEff} vorschlag={item.profilVorschlag} grund={item.profilGrund} offen={item.status === 'offen'} onChange={(b) => patch(b)} />}
       {blockedBy && <div style={css('border:1px solid var(--err);border-radius:10px;padding:8px 10px;font-size:12px;line-height:1.5;color:var(--err)')}>Wartet: {blockedBy}. Stelle das Verworfene wieder her oder verwirf auch dieses Vorhaben (Rechtsklick auf die Nummer in der Zeitleiste oder die drei Punkte).</div>}
       {item.status === 'umgesetzt' && (
         <div style={css('border:1px solid var(--acc);border-radius:10px;padding:8px 10px;font-size:12px;line-height:1.5;display:flex;flex-direction:column;gap:6px')}>

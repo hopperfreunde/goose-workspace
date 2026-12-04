@@ -116,4 +116,4 @@ export function planTitles(pid: string | null): Set<string> {
 export const isRunChat = (c: Chat) => /^Nr\. \d+ · /.test(c.title) && (!!c.recipe || /\.wt[\\/]/.test(c.folder) || planTitles(c.project_id).has(c.title));
 export const steuerung = () => (haupt.db.getSetting('planSteuerung') === 'rezept' ? 'orchestrator' : 'ablauf') as 'orchestrator' | 'ablauf';
 export const wegOf = (it: { schaetzung?: any; profil?: string | null }) => (profile.wegVon(profile.effektiv(it)) === 'direkt' ? 'direkt' : steuerung());
-export const withWeg = (v: ReturnType<typeof plan.view>) => ({ ...v, items: v.items.map((i) => ({ ...i, weg: wegOf(i), profilEff: profile.effektiv(i), profilVorschlag: profile.vorschlag(i) })) });
+export const withWeg = (v: ReturnType<typeof plan.view>) => ({ ...v, items: v.items.map((i) => ({ ...i, weg: wegOf(i), profilEff: profile.effektiv(i), profilVorschlag: profile.vorschlag(i), profilGrund: profile.grund(i) })) });

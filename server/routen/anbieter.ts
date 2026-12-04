@@ -4,6 +4,7 @@ import * as ll from '../litellm.ts';
 import * as profile from '../profile.ts';
 import * as rollen from '../rollen.ts';
 import * as modelwahl from '../modelwahl.ts';
+import * as vergleich from '../vergleich.ts';
 import path from 'node:path';
 import fs from 'node:fs';
 import { ttsCfg, diktatRolle, elevenStt, azureStt, sttLang, bereinigeDiktat } from '../sprache.ts';
@@ -24,7 +25,7 @@ export async function routenAnbieter(req: http.IncomingMessage, res: http.Server
     if (url.pathname === '/api/profile' && m === 'GET') {
       const names = (((ll.configView(haupt.llDir(), haupt.llMeta()) as any).roles || []) as any[]).map((r) => r.name);
       const dir = profile.ordner(haupt.BASE_FOLDER, haupt.templatePath());
-      return haupt.json(res, 200, { profile: profile.PROFILE.map((x) => ({ ...x, rolle: x.weg === 'direkt' ? profile.rolleIn(dir, x.datei) : '' })), ordner: dir, eingebaut: dir === profile.EINGEBAUT, teilrezepte: profile.teilrezepte(dir), rollen: names, standardAbo: zugang.parse(haupt.db.getSetting('zugang')).standard || null });
+      return haupt.json(res, 200, { profile: profile.PROFILE.map((x) => ({ ...x, rolle: x.weg === 'direkt' ? profile.rolleIn(dir, x.datei) : '' })), ordner: dir, eingebaut: dir === profile.EINGEBAUT, teilrezepte: profile.teilrezepte(dir), rollen: names, standardAbo: zugang.parse(haupt.db.getSetting('zugang')).standard || null, vergleich: vergleich.lage() });
     }
     if (url.pathname === '/api/profile' && m === 'PUT') {
       const b = await haupt.readBody(req); const names = (((ll.configView(haupt.llDir(), haupt.llMeta()) as any).roles || []) as any[]).map((r) => r.name);
