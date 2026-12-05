@@ -11,6 +11,7 @@ export type Item = {
   uebernommen?: boolean; eingespielt?: string | null; revision?: boolean; autopruefung?: { laeuft: boolean; chat: string | null; at: string } | null; direkt?: boolean; zweig?: string | null; commit?: string | null; erstellt?: string; tags?: string[]; paket?: string | null;
   id: string; art: 'feature' | 'fehler'; titel: string; status: Status; bereich: string;
   kurz?: string;
+  leitziel?: string;
   eltern: string | null; teil: number | null; gruppe: boolean; abhaengig: string[]; schwere: 'blockiert' | 'stoert' | 'kosmetisch' | null; zu: string | null; chat: string | null;
   schaetzung?: Estimate | null; weg?: 'direkt' | 'orchestrator'; laufnotizen?: Laufnotiz[];
   profil?: ProfilId | null; profilRolle?: string | null; profilEff?: ProfilId; profilVorschlag?: ProfilId; profilGrund?: string;

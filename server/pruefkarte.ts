@@ -16,7 +16,17 @@ const s = (t: unknown, n: number) => String(t ?? '').replace(/\r/g, '').trim().s
 export const istBeleg = (x: unknown): x is Beleg => BELEGE.includes(String(x) as Beleg);
 
 // Kriterien, die man nur an der Oberfläche sieht, bekommen ohne Prüferangabe keinen Diff-Beleg
-const NUR_SICHTBAR = /oberfl|anzeig|sichtbar|zeigt|browser|klick|knopf|button|dialog|ansicht|fenster|layout|farbe/i;
+const NUR_SICHTBAR = /oberfl|anzeig|sichtbar|zeigt|browser|klick|knopf|button|dialog|ansicht|fenster|layout|farbe|sieh|erschein|öffnet|oeffnet|tipp|eingabefeld|bildschirm|formular/i;
+
+// Beschreibt das Kriterium etwas, das man am Gerät sieht oder tut? Dann entscheidet der Blick des Nutzers, nicht ein Test.
+export const sichtbarKriterium = (text: unknown): boolean => NUR_SICHTBAR.test(String(text || ''));
+
+// Was ein Beleg wirklich wert ist. Ein Test beweist Verhalten im Rechner, nicht das Bild auf dem Tablet:
+// für ein sichtbares Kriterium ist «Maschine» deshalb nur ein Hinweis (wie ein Diff) und keine Abnahme.
+// Genau daran galt Vorhaben 10 als «bestanden», während auf dem Gerät nichts zu sehen war.
+export function wirksam(text: unknown, beleg: Beleg): Beleg {
+  return beleg === 'maschine' && sichtbarKriterium(text) ? 'diff' : beleg;
+}
 
 // Ersatzregel, wenn der Prüfer keine Belegart nennt: Sichtbares nur im Browser, Unerfülltes gar nicht belegt.
 export function belegFuer(text: string, erfuellt: boolean | null): Beleg {
@@ -75,9 +85,10 @@ export function zaehlen(karte: Pruefkarte | null | undefined, selbst: Set<string
   const out = { gruen: 0, gelb: 0, grau: 0, rot: 0, von: 0 };
   for (const k of karte?.kriterien || []) {
     out.von++;
-    if (selbst.has(k.k) || (k.erfuellt !== false && (k.beleg === 'maschine' || k.beleg === 'browser'))) out.gruen++;
+    const b = wirksam(k.text, k.beleg);
+    if (selbst.has(k.k) || (k.erfuellt !== false && (b === 'maschine' || b === 'browser'))) out.gruen++;
     else if (k.erfuellt === false) out.rot++;
-    else if (k.beleg === 'diff') out.gelb++;
+    else if (b === 'diff') out.gelb++;
     else out.grau++;
   }
   return out;

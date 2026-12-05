@@ -25,7 +25,7 @@ import { Detail, type Act } from './planDetail';
 type Vertraeglich = { ok: boolean; gruende: string[]; eintraege: { id: string; nr: number; branch: string; da: boolean; dateien: string[] }[] };
 type Auftrag = { id: number; text: string; anhaenge?: DateiAnhang[]; ziel: 'neu' | 'item' | 'nachfolger' | 'revision'; itemId: string | null; art: 'frage' | 'aenderung' | 'einschaetzung' | 'unzufrieden'; chat: string | null };
 
-type Draft = { tags?: string[]; paket?: string | null; art: 'feature' | 'fehler'; titel: string; beschreibung: string; bereich: string; schwere: Item['schwere']; gruppe: string | null; teil: number | null; gruppeKurz?: string | null; abhaengig: string[]; abhaengigNeu: number[]; aehnlich?: string[]; schaetzung: Estimate; uid?: string; zu?: string | null };
+type Draft = { tags?: string[]; paket?: string | null; art: 'feature' | 'fehler'; titel: string; beschreibung: string; bereich: string; schwere: Item['schwere']; gruppe: string | null; teil: number | null; gruppeKurz?: string | null; leitziel?: string | null; abhaengig: string[]; abhaengigNeu: number[]; aehnlich?: string[]; schaetzung: Estimate; uid?: string; zu?: string | null };
 type Drafts = { drafts: Draft[]; hinweis: string; text: string; planer: { rolle: string; modell: string }; zu?: string | null };
 type Lauf = { verlauf?: string | null; active: boolean; stopAfter: boolean; stopLinie?: { an: boolean; nach: string | null; ziel: string | null }; note: string; at: number; stopOnDev: boolean; devFactor: number; cur: { itemId: string; chatId: string; start: number; netMs: number; turns: number; waiting: boolean; schritt?: string; stille?: number; wer?: { text: string; art: string; warn: string; ausweich: boolean; info: string } | null } | null };
 type Lern = { n: number; imBereich: number; abw: number; trend: { vorher: number; nachher: number } | null };
@@ -841,8 +841,8 @@ export function PlanPanel({ projectId, chatId, notify, onOpenChat, onOpenDash, o
           <span style={css(small + 'flex:0 0 auto')}>{g ? g.done + ' von ' + g.total + ' fertig' : ''}</span>
         </div>
         <div style={css('padding:0 2px 0 14px;min-width:0')}>
-          <VerbundText kurz={g?.kurz || ''} onEdit={(an) => setKurzEdit(an ? gid : null)}
-            onSave={(t) => act('/items/' + gid, 'PATCH', { kurz: t }, t ? 'Kurzbeschreibung des Verbunds gespeichert' : 'Kurzbeschreibung des Verbunds entfernt')} />
+          <VerbundText kurz={g?.kurz || ''} leitziel={g?.leitziel || ''} onEdit={(an) => setKurzEdit(an ? gid : null)}
+            onSave={(t) => act('/items/' + gid, 'PATCH', { kurz: t }, t ? 'Kurzbeschreibung des Verbunds gespeichert' : 'Kurzbeschreibung des Verbunds entfernt')} onSaveLeitziel={(t) => act('/items/' + gid, 'PATCH', { leitziel: t }, t ? 'Leitziel des Verbunds gespeichert' : 'Leitziel des Verbunds entfernt')} />
         </div>
         <div style={css('position:relative;padding-left:20px;display:flex;flex-direction:column;gap:5px')}>
           <div style={css('position:absolute;left:7px;top:12px;bottom:12px;width:2px;border-radius:1px;background:' + gc + ';opacity:.45')} />

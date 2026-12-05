@@ -125,6 +125,7 @@ export function FeatureKopf({ g, offen, onToggle }: { g: any; offen: boolean; on
       <span style={css('flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:2px')}>
         <span style={css('font-weight:700;overflow-wrap:anywhere')}>{g.titel}</span>
         {g.kurz && <span style={css('font-size:11px;color:var(--mu);line-height:1.35;overflow-wrap:anywhere')}>{g.kurz}</span>}
+        {offen && g.leitziel && <span style={css('font-size:11px;color:var(--mu);line-height:1.4;overflow-wrap:anywhere;opacity:.85')}><b style={css('font-weight:600')}>Leitziel:</b> {g.leitziel}</span>}
         <span style={css('font-size:11px;color:var(--mu)')}>Feature mit Slices · {fertig} von {n} erreicht{g.tor ? ' · Tor offen' : ''}</span>
       </span>
       <span style={css(chip(st.c) + 'flex:0 0 auto')}>{st.t}</span>

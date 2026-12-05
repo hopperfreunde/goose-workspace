@@ -30,6 +30,7 @@ export type Draft = {
   tags: string[]; paket: string | null; slice: SliceInfo | null; // slice: Happy Path, berührte Schichten, No Gos (siehe slices.ts)
   art: 'feature' | 'fehler'; titel: string; beschreibung: string; bereich: string; schwere: 'blockiert' | 'stoert' | 'kosmetisch' | null;
   gruppe: string | null; teil: number | null; gruppeKurz: string | null; // gruppeKurz: ein Satz fuers ganze Vorhaben, gilt fuer alle Scheiben der Gruppe
+  leitziel: string | null; // leitziel: das gemeinsame Ziel des Verbunds, gilt fuer alle Scheiben (siehe plan.ts Item.leitziel)
   abhaengig: string[]; abhaengigNeu: number[]; aehnlich: string[]; schaetzung: Estimate;
 };
 export type Price = { in: number; out: number; known: boolean }; // Dollar je Token
@@ -80,6 +81,7 @@ Antworte ausschließlich mit einem JSON Objekt, ohne Text davor oder danach, in 
   "gruppe":"Name des Gesamtfeatures, wenn dieser Eintrag eine Scheibe eines geteilten Vorhabens ist, sonst null",
   "teil":Teilnummer ab 1 oder null,
   "gruppeKurz":"nur bei Scheiben einer Gruppe: ein Satz von höchstens 160 Zeichen, der das ganze Vorhaben aus Nutzersicht beschreibt - was danach möglich ist, nicht die einzelne Scheibe; bei allen Scheiben derselben Gruppe gleich, sonst null",
+  "leitziel":"nur bei Scheiben einer Gruppe, sonst null: zwei bis vier Sätze, das gemeinsame Ziel des ganzen Verbunds aus Nutzersicht - wer es benutzt, was am Ende möglich ist, und in welcher Reihenfolge die Scheiben darauf zulaufen; bei allen Scheiben derselben Gruppe gleich",
   "abhaengig_von":["Kennungen vorhandener Einträge, ohne deren Ergebnis dieser nicht begonnen werden kann; ein verwandtes Thema gehört nicht hierher, sondern in aehnlich_zu"],
   "abhaengig_von_neu":[Positionen anderer Einträge dieser Antwort ab 0, von denen dieser abhängt],
   "aehnlich_zu":["Kennungen vorhandener Einträge, die dasselbe meinen oder sich stark mit diesem überschneiden, sonst leer"]
@@ -96,7 +98,7 @@ was ausdrücklich nicht geändert wird oder nicht dazugehört
 ## Randfälle
 je Zeile ein Randfall mit erwartetem Verhalten aus Nutzersicht (laden, leer, Fehler, doppelte Eingabe)
 ## Abnahmekriterien
-drei bis sieben Punkte, jede Zeile beginnt mit der Kennung K1, K2, K3 … (Form «- K1 [Server] …»), jeder am Ergebnis mit Ja oder Nein beantwortbar, Marke nach der Kennung: [Oberfläche], [Server], [Daten] oder [Durchstich]; mindestens ein [Durchstich] beschreibt den ganzen Weg von der Oberfläche bis zu den Daten. Typprüfung, Build und Tests prüft die Maschine, sie stehen hier nicht.
+drei bis sieben Punkte, jede Zeile beginnt mit der Kennung K1, K2, K3 … (Form «- K1 Du klickst …, dann siehst du …»). Jeder Punkt ist eine Handlung oder Beobachtung an der Oberfläche, die ein Nutzer ohne technisches Wissen mit Ja oder Nein beantworten kann: was er tut, was er danach sieht, was nach dem Neuladen noch da ist. Keine Marken wie [Server] oder [Daten], keine Namen von Dateien, Routen, Feldern, JSON oder Tests; technische Nachweise gehören unter Sondierung. Typprüfung, Build und Tests prüft die Maschine, sie stehen hier nicht. Mindestens ein Punkt beschreibt den ganzen Weg vom Klick bis zum sichtbaren Ergebnis nach dem Neuladen.
 ## Sondierung
 - Schichten: je Schicht (Oberfläche, Server, Daten, Agenten/Konfiguration) betroffen oder nicht betroffen, mit einem Satz
 - Schnittstelle: nur Name und grobe Form (zum Beispiel «Route zum Speichern, liefert die neue Liste»)
@@ -106,7 +108,7 @@ Bei Fehlern: ## Was passiert ist, ## Was erwartet war, ## Schritte zum Nachstell
 
 REGELN
 1. Kleinigkeit oder Fehler: genau ein Eintrag, gruppe null, teil null. happy beschreibt den sichtbaren Erfolg, nogos nennt was bewusst nicht dazugehört; passt nichts, bleiben beide leer.
-2. Großes Vorhaben: teile es in 2 bis 5 Scheiben und setze gruppe auf denselben Namen und teil fortlaufend ab 1. Scheibe 1 ist der dünnste benutzbare Durchstich, also der kleinste Weg, der vom Klick in der Oberfläche bis zur gespeicherten Wirkung reicht. Jede weitere Scheibe macht ihn breiter. Jede Scheibe ist allein benutzbar und geht von der Oberfläche bis zu den Daten: keine Scheibe ist «nur Server», «nur Oberfläche» oder «nur Datenbank». Die Teile stehen in deiner Antwort in der richtigen Reihenfolge direkt hintereinander. Setze bei jeder Scheibe gruppeKurz auf denselben Satz: er beschreibt das ganze Vorhaben aus Nutzersicht, ohne den Gruppennamen zu wiederholen, und steht als kurze Beschreibung unter dem Namen des Verbunds in der Liste. Fehlt er, zeigt die Liste ersatzweise die erste Zeile der Beschreibung.
+2. Großes Vorhaben: teile es in 2 bis 5 Scheiben und setze gruppe auf denselben Namen und teil fortlaufend ab 1. Scheibe 1 ist der dünnste benutzbare Durchstich, also der kleinste Weg, der vom Klick in der Oberfläche bis zur gespeicherten Wirkung reicht. Nach Scheibe 1 muss der Nutzer auf dem Gerät schon etwas tun und sehen können; ein Schritt, dessen Ergebnis man dort nicht sieht (nur Datei, nur Server, nur Vorbereitung), ist keine Scheibe. Jede weitere Scheibe macht den Durchstich breiter; was eine spätere Scheibe liefert, steht bei der früheren ausdrücklich unter nogos und wird nicht vorgebaut. Jede Scheibe ist allein benutzbar und geht von der Oberfläche bis zu den Daten: keine Scheibe ist «nur Server», «nur Oberfläche» oder «nur Datenbank». Die Teile stehen in deiner Antwort in der richtigen Reihenfolge direkt hintereinander. Setze bei jeder Scheibe gruppeKurz auf denselben Satz: er beschreibt das ganze Vorhaben aus Nutzersicht, ohne den Gruppennamen zu wiederholen, und steht als kurze Beschreibung unter dem Namen des Verbunds in der Liste. Fehlt er, zeigt die Liste ersatzweise die erste Zeile der Beschreibung.
 3. Karten werden nach Nutzerwert benannt, nie nach technischer Schicht: «Rechnung als PDF herunterladen», nicht «PDF Modul im Server». Das gilt für titel und für happy.
 4. Schichten sind eine Angabe dazu, was die Scheibe berührt, keine Gliederung: ein Durchstich hat in der Regel alle drei auf true, eine reine Oberflächenkorrektur nur ui.
 5. Höchstens ${MAX_ENTRIES} Einträge in deiner Antwort. Jeder Schritt liest den Stand des vorherigen, die Eingabe wächst also mit jedem Schritt: setze tokens_ein der späteren Schritte mindestens so hoch wie tokens_aus des vorherigen Schritts. Setze die Spannen so, dass der echte Wert mit hoher Wahrscheinlichkeit hineinpasst, lieber zu breit als zu knapp. Verwende nur Rollennamen aus der Liste. Erfinde keine Kennungen.
@@ -117,7 +119,8 @@ REGELN
 Die Messung oben ist bindend: sie stammt aus dem Prüfstand, nicht aus einer Vermutung. Wähle "ablauf" nur, wenn das
 Vorhaben aus mehreren wirklich unabhängigen Paketen besteht, die gleichzeitig gebaut werden können, und zusammen
 deutlich mehr als fünf Schritte braucht; dann trage den Grund in wegGrund ein. In jedem anderen Fall "direkt", auch
-bei einem großen, aber zusammenhängenden Vorhaben.`;
+bei einem großen, aber zusammenhängenden Vorhaben.
+10. Abnahmekriterien sind kein Prüfplan für Programmierer: sie beschreiben, was der Nutzer tut und sieht. Nennt ein Kriterium eine Route, eine Datei, ein Feld, eine Datenbank, JSON, einen Test oder eine Kennung aus dem Code, ist es falsch: schreibe stattdessen, was sich dadurch für den Nutzer ändert, und trage den technischen Nachweis unter Sondierung ein.`;
   const user = `Vorhandene Einträge des Projekts (der Nutzer nennt sie mit ihrer Nummer, zum Beispiel «Nr. 3» für v-3):\n${open}\n${nahZeile}\nVerfügbare Rollen:\n${rl}\n\nTag Liste: ${TAG_LISTE.join(', ')}\n\nVorhandene Pakete:\n${pakete.map((k) => k.id + ' | ' + k.name).join('\n') || '(keine)'}\n\n${kode ? '--- Code Kontext ---\n' + kode + '\n\n' : ''}${rueck ? rueck + '\n\n' : ''}${nach ? `Das ist eine Nachbesserung zu Nr. ${nach.id.slice(2)} «${nach.titel}»: Der Nutzer ist mit dem umgesetzten Ergebnis nicht zufrieden. Lege den Eintrag als eigenen, kleinen Eintrag an (art meist "fehler", wenn etwas nicht wie gedacht funktioniert, sonst "feature"), beziehe die Abnahmekriterien des Originals ein und schätze nur die Korrektur, nicht die ursprüngliche Arbeit. Beschreibung des Originals:\n${nach.doc.slice(0, 4000) || '(leer)'}\n\n` : ''}${verlauf ? 'Bisheriger Chat-Verlauf des Projekts, älteste Nachricht zuerst. Erkenne weiterhin alle dort genannten Anliegen, behalte ihre Einschätzung bei und ergänze nur, was die neue Nachricht hinzufügt. Anliegen, die schon als Eintrag in der Liste stehen, schlägst du nicht erneut vor:\n' + verlauf + '\n\n' : ''}Beschreibung des Nutzers:\n${text}`;
   return [{ role: 'system', content: system }, { role: 'user', content: user }];
 }
@@ -183,6 +186,7 @@ export function normalizeDrafts(raw: any, roles: RoleInfo[], existing: Item[], p
       schwere: art === 'fehler' ? (['blockiert', 'stoert', 'kosmetisch'].includes(e?.schwere) ? e.schwere : 'stoert') : null,
       gruppe: gruppe && art === 'feature' ? gruppe : null, teil: gruppe && art === 'feature' ? teil : null,
       gruppeKurz: gruppe && art === 'feature' ? str(e?.gruppeKurz, 200) || null : null,
+      leitziel: gruppe && art === 'feature' ? str(e?.leitziel, 600) || null : null,
       abhaengig: (Array.isArray(e?.abhaengig_von) ? e.abhaengig_von : []).map(String).filter((x: string) => ids.has(x)),
       abhaengigNeu: [...new Set<number>(neu)],
       aehnlich: [...new Set<string>((Array.isArray(e?.aehnlich_zu) ? e.aehnlich_zu : []).map(String).filter((x: string) => pruefbar.has(x)))],

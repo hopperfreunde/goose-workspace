@@ -16,6 +16,7 @@ import { RS, setStopLinie, stopZiel, lastTurnText } from '../laeufer/zustand.ts'
 import * as planner from '../planner.ts';
 import * as kontext from '../kontext.ts';
 import * as aehnlich from '../aehnlich.ts';
+import * as kriterienwache from '../kriterienwache.ts';
 import * as ablauf from '../ablauf.ts';
 import * as ziel from '../ziel.ts';
 import * as vorschau from '../vorschau.ts';
@@ -124,15 +125,40 @@ export async function routenVorhaben(req: http.IncomingMessage, res: http.Server
           haupt.einschaetzerLog(p.folder, 'Code Kontext fuer den Einschaetzer: ' + kode.length + ' Zeichen');
           const msgs = planner.buildMessages(anhang ? text + '\n\n' + anhang : text, pl.items, cx.roles.filter((r) => r.name !== 'rolle-einschaetzer'), p.name, zuIt ? { id: zuIt.id, titel: zuIt.titel, doc: plan.readDoc(p.folder, zuIt.id) } : undefined, lernen.rueckmeldung(ms), pl.pakete, verlauf.text, kode);
           const raw: any = await haupt.mitPlanerLauf(p.id, req, res, (ctl) => haupt.plannerJson(cx.key, role, msgs, ctl));
-          try {
-            const n = planner.normalizeDrafts(raw, cx.roles, pl.items, cx.price, role + ' (' + ri.model + ')');
+          // Aufbereiten eines Entwurfs: prüfen, rechnen, Ähnlichkeit ergänzen. Wird auch für den zweiten Durchgang gebraucht.
+          const aufbereiten = (roh: any) => {
+            const n = planner.normalizeDrafts(roh, cx.roles, pl.items, cx.price, role + ' (' + ri.model + ')');
             for (const d of n.drafts) {
               d.schaetzung.kosten = lernen.weiteSpanne(lernen.kalibriere(d.schaetzung.kosten, d.art, lernen.faktoren(ms, wegOf(d))));
               // Zwei Netze: das Modell nennt aehnlich_zu, die Wortrechnung ergaenzt, was es uebersieht
               const nah = aehnlich.finde(d.titel + ' ' + d.beschreibung, pl.items);
               d.aehnlich = [...new Set([...d.aehnlich, ...nah.map((x) => x.id)])].filter((id) => id !== zuIt?.id);
             }
-            return haupt.json(res, 200, { drafts: n.drafts, hinweis: n.hinweis, planer: { rolle: role, modell: ri.model } });
+            return n;
+          };
+          try {
+            let n = aufbereiten(raw); let wache = kriterienwache.maengel(n.drafts);
+            // Die Wache: Beschreibt ein Abnahmekriterium Technik statt Erlebnis, geht der Entwurf einmal zurück an den
+            // Einschätzer. Nur so bleibt das Kriterium am Gerät prüfbar; ein Test beweist das Bild auf dem Tablet nicht.
+            if (wache.length) {
+              haupt.einschaetzerLog(p.folder, 'Wache: ' + wache.length + ' technische Abnahmekriterien (' + wache.slice(0, 6).map((m) => m.k + ' ' + m.wort).join(', ') + '), Nachfrage an den Einschätzer');
+              const nachfrage = [...msgs, { role: 'assistant', content: JSON.stringify(raw).slice(0, 12000) }, { role: 'user', content: kriterienwache.zusatz(wache) }];
+              try {
+                const roh2 = await haupt.mitPlanerLauf(p.id, req, res, (ctl) => haupt.plannerJson(cx.key, role, nachfrage, ctl));
+                const n2 = aufbereiten(roh2); const rest = kriterienwache.maengel(n2.drafts);
+                if (n2.drafts.length && rest.length < wache.length) { n = n2; wache = rest; haupt.einschaetzerLog(p.folder, 'Wache: umgeschrieben, noch ' + rest.length + ' offen'); }
+                else haupt.einschaetzerLog(p.folder, 'Wache: zweiter Entwurf nicht besser (' + rest.length + ' offen), der erste bleibt');
+              }
+              catch (e: any) {
+                // «Jetzt unterbrechen» bleibt ein Abbruch und wird nicht zu einem Entwurf erklärt
+                if (e?.status === 499) throw e;
+                haupt.einschaetzerLog(p.folder, 'Wache: Nachfrage fehlgeschlagen (' + String(e?.message || e).slice(0, 160) + '), der erste Entwurf bleibt');
+              }
+            }
+            const wacheHinweis = wache.length
+              ? 'Noch technisch formuliert: ' + [...new Set(wache.map((m) => m.k))].slice(0, 4).join(', ') + '. Formuliere diese Punkte als Handlung und Beobachtung am Gerät, sonst ist das Vorhaben nicht abnehmbar.'
+              : '';
+            return haupt.json(res, 200, { drafts: n.drafts, hinweis: [wacheHinweis, n.hinweis].filter(Boolean).join(' '), planer: { rolle: role, modell: ri.model } });
           }
           catch (e: any) { throw haupt.httpError(502, e.message); }
         }
@@ -140,7 +166,7 @@ export async function routenVorhaben(req: http.IncomingMessage, res: http.Server
           const entries = Array.isArray(b.entries) ? b.entries : []; if (!entries.length || entries.length > 200) throw haupt.httpError(400, 'Es werden 1 bis 200 Einträge übernommen');
           const cx = await haupt.plannerContext();
           const raw = { eintraege: entries.map((e: any) => ({ art: e?.art, titel: e?.titel, beschreibung: e?.beschreibung, bereich: e?.bereich, schwere: e?.schwere, machbarkeit: e?.schaetzung?.machbarkeit, rueckmeldung: e?.schaetzung?.rueckmeldung,
-            schritte: (e?.schaetzung?.schritte || []).map((s: any) => ({ titel: s?.titel, rolle: s?.rolle, tokens_ein: s?.ein, tokens_aus: s?.aus })), problemrisiko: e?.schaetzung?.problemrisiko, gruppe: e?.gruppe, teil: e?.teil, gruppeKurz: e?.gruppeKurz, happy: e?.slice?.happy, schichten: e?.slice?.schichten, nogos: e?.slice?.nogos, abhaengig_von: e?.abhaengig, abhaengig_von_neu: e?.abhaengigNeu, tags: e?.tags, paket: e?.paket })) };
+            schritte: (e?.schaetzung?.schritte || []).map((s: any) => ({ titel: s?.titel, rolle: s?.rolle, tokens_ein: s?.ein, tokens_aus: s?.aus })), problemrisiko: e?.schaetzung?.problemrisiko, gruppe: e?.gruppe, teil: e?.teil, gruppeKurz: e?.gruppeKurz, leitziel: e?.leitziel, happy: e?.slice?.happy, schichten: e?.slice?.schichten, nogos: e?.slice?.nogos, abhaengig_von: e?.abhaengig, abhaengig_von_neu: e?.abhaengigNeu, tags: e?.tags, paket: e?.paket })) };
           const n = planner.normalizeDrafts(raw, cx.roles, pl.items, cx.price, String(entries[0]?.schaetzung?.planer || 'Planer').slice(0, 200), 200);
           const lm = lernen.read(p.folder); for (const d of n.drafts) d.schaetzung.kosten = lernen.weiteSpanne(lernen.kalibriere(d.schaetzung.kosten, d.art, lernen.faktoren(lm, wegOf(d))));
           const ids = plan.acceptDrafts(p.folder, pl, n.drafts, { zu: b.zu, chat: b.chat }); plan.savePlan(p.folder, pl); return out(201, { created: ids });

@@ -8,6 +8,7 @@ import { css } from './css';
 import { chip } from './SlicesKarten';
 import { Parkplatz } from './SlicesParkplatz';
 import { lesen } from '../../server/kriterien.ts';
+import { wirksam } from '../../server/pruefkarte.ts';
 import { btn, ghost, mono, nrOf, small, type Item } from './vorhabenDaten';
 
 type Beleg = 'maschine' | 'diff' | 'browser' | 'keiner';

@@ -13,6 +13,7 @@ import * as fassungen from './fassungen.ts';
 import { setPaket } from './paketliste.ts';
 import type { Laufnotiz } from './laufnotizen.ts';
 export { TAG_LISTE };
+import { kurzAusText } from './kurztext.ts';
 
 export class PlanError extends Error { status: number; constructor(status: number, msg: string) { super(msg); this.status = status; } }
 
@@ -22,6 +23,7 @@ export type Schwere = 'blockiert' | 'stoert' | 'kosmetisch';
 export type Item = {
   id: string; art: Art; titel: string; status: Status; bereich: string;
   kurz?: string; // Kurzzeile am Sammelkopf eines Verbunds: in einem Satz, worum es in allen Teilen zusammen geht
+  leitziel?: string; // Leitziel des Verbunds (nur am Sammelkopf): das gemeinsame Ziel, auf das alle Scheiben zulaufen, siehe auftrag.ts
   eltern: string | null; teil: number | null; gruppe: boolean; // gruppe: Sammelkopf eines aufgeteilten Features, steht nicht in der Reihenfolge
   abhaengig: string[]; angeheftet: boolean; niedrig?: boolean; uebernommen?: boolean;
   eingespielt?: string | null; // Zeitpunkt der Einspielung in die laufende App (leer: vorgemerkt oder noch nicht eingespielt)
@@ -84,6 +86,7 @@ export function loadPlan(folder: string): Plan {
     ...(Array.isArray(i.laufnotizen) && i.laufnotizen.length ? { laufnotizen: cleanNotizen(i.laufnotizen) } : {}),
     fassung: Math.max(1, Math.round(Number(i.fassung)) || 1),
     ...(typeof i.kurz === 'string' && i.kurz.trim() ? { kurz: i.kurz.trim().replace(/\s+/g, ' ').slice(0, 300) } : {}),
+    ...(typeof i.leitziel === 'string' && i.leitziel.trim() ? { leitziel: i.leitziel.trim().replace(/\s+/g, ' ').slice(0, 600) } : {}),
     ...(i.vorschlag && typeof i.vorschlag === 'object' ? { vorschlag: { grund: String(i.vorschlag.grund ?? '').slice(0, 600), von: String(i.vorschlag.von ?? 'hand').slice(0, 20), at: String(i.vorschlag.at ?? '') } } : {}),
     ...(i.pruefung ? { pruefung: cleanPruefkarte(i.pruefung) } : {}),
   }));
@@ -258,6 +261,7 @@ const erledigt = (s: Status) => s === 'fertig' || s === 'umgesetzt' || s === 've
 export function updateItem(p: Plan, it: Item, b: any) {
   if (typeof b?.titel === 'string') it.titel = cleanTitle(b.titel);
   if (typeof b?.kurz === 'string') { const k = b.kurz.trim().replace(/\s+/g, ' ').slice(0, 300); it.kurz = k || undefined; }
+  if (typeof b?.leitziel === 'string') { const l = b.leitziel.trim().replace(/\s+/g, ' ').slice(0, 600); it.leitziel = l || undefined; }
   if (typeof b?.bereich === 'string') it.bereich = cleanArea(b.bereich);
   if (typeof b?.angeheftet === 'boolean') it.angeheftet = b.angeheftet;
   if (typeof b?.revision === 'boolean') it.revision = b.revision;
@@ -335,12 +339,14 @@ export function acceptDrafts(folder: string, p: Plan, drafts: Draft[], opts: { z
   const t = now(); const newIds: string[] = []; const gid = new Map<string, string>(); const partNo = new Map<string, number>();
   // Kurzzeile des Verbunds: der Einschätzer schreibt sie als gruppeKurz mit, sie gilt für alle Scheiben gleich.
   const gKurz = new Map<string, string>(); drafts.forEach((d) => { if (d.gruppe && d.gruppeKurz && !gKurz.has(d.gruppe)) gKurz.set(d.gruppe, d.gruppeKurz); });
+  // Leitziel des Verbunds: derselbe Text bei allen Scheiben, die erste Fassung gilt.
+  const gLeit = new Map<string, string>(); drafts.forEach((d) => { if (d.gruppe && d.leitziel && !gLeit.has(d.gruppe)) gLeit.set(d.gruppe, d.leitziel); });
   const made: Item[] = drafts.map((d, k) => {
     let eltern: string | null = null; let teil: number | null = null;
     if (d.gruppe && (groups.get(d.gruppe) || 0) >= 2) {
       if (!gid.has(d.gruppe)) {
         const g: Item = { id: 'v-' + p.next++, art: 'feature', titel: cleanTitle(d.gruppe), status: 'offen', bereich: cleanArea(d.bereich), eltern: null, teil: null, gruppe: true, abhaengig: [], angeheftet: false, zu: null, chat: null, umgesetzt: null, schwere: null, erstellt: t, geaendert: t, fertig: null, schaetzung: null };
-        g.kurz = gKurz.get(d.gruppe) || kurzAusText(d.beschreibung || ''); g.chat = chat; if (drafts.some((x) => x.gruppe === d.gruppe && x.slice?.happy)) g.slices = true; p.items.push(g); gid.set(d.gruppe, g.id);
+        g.kurz = gKurz.get(d.gruppe) || kurzAusText(d.beschreibung || ''); const leit = gLeit.get(d.gruppe); if (leit) g.leitziel = leit; g.chat = chat; if (drafts.some((x) => x.gruppe === d.gruppe && x.slice?.happy)) g.slices = true; p.items.push(g); gid.set(d.gruppe, g.id);
       }
       eltern = gid.get(d.gruppe)!; teil = (partNo.get(d.gruppe) || 0) + 1; partNo.set(d.gruppe, teil);
     }
@@ -514,16 +520,6 @@ export function groupState(p: Plan, g: Item) {
   const done = kids.filter((k) => k.status === 'fertig').length; const impl = kids.filter((k) => k.status === 'umgesetzt').length; const dropped = kids.filter((k) => k.status === 'verworfen').length;
   const status: Status = done + impl + dropped === kids.length ? (done + impl ? (impl ? 'umgesetzt' : 'fertig') : 'verworfen') : kids.some((k) => k.status === 'bearbeitung') || done + impl ? 'bearbeitung' : 'offen';
   return { total: kids.length, done, impl, status };
-}
-
-// Erste inhaltliche Zeile eines Textes: ohne Überschrift, Aufzählungszeichen und Code. Für die Kurzzeile am Verbund.
-export function kurzAusText(text: string, max = 240): string {
-  for (const roh of String(text || '').split(/\r?\n/)) {
-    const z = roh.trim();
-    if (!z || z.startsWith('#') || z.startsWith('```') || z.startsWith('|')) continue;
-    return z.replace(/^[-*+–]\s*/, '').slice(0, max);
-  }
-  return '';
 }
 
 // Kurzzeile eines Verbunds aus seiner Dokumentation, solange niemand eine eigene Kurzzeile eingetragen hat.

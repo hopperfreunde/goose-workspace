@@ -25,13 +25,23 @@ export function sliceBlock(it: Item, pl: Plan): string {
   const teile = kinder(pl, g);
   const pos = teile.findIndex((k) => k.id === it.id) + 1;
   const zeilen: string[] = [`Das ist Slice ${pos} von ${teile.length} des Features «${g.titel}».`];
+  // Das Leitziel sagt, wohin der ganze Verbund will; daran wird der Zuschnitt gemessen, nicht an der einzelnen Scheibe.
+  if (g.leitziel) zeilen.push(`Leitziel des Verbunds, also das gemeinsame Ziel aller Scheiben: ${g.leitziel}`);
+  else if (g.kurz) zeilen.push(`Der Verbund im Ganzen: ${g.kurz}`);
   const sc = it.slice;
   if (sc?.happy) zeilen.push(`Happy Path, also das, was am Ende klickbar funktionieren muss: ${sc.happy}`);
   const an = sc ? (['daten', 'logik', 'ui'] as const).filter((k) => sc.schichten[k]).map(schichtName) : [];
   if (an.length) zeilen.push(`Diese Scheibe berührt: ${an.join(', ')}. Sie muss vom Klick in der Oberfläche bis zur gespeicherten Wirkung reichen; eine Scheibe nur in einer Schicht ist nicht fertig.`);
   if (sc?.nogos?.length) zeilen.push(`Bewusst nicht Teil dieser Scheibe (nicht mitbauen, auch nicht «nebenbei»): ${sc.nogos.join('; ')}.`);
-  const spaeter = teile.slice(pos).filter((k) => k.status === 'offen').map((k) => `Nr. ${k.id.slice(2)} ${k.titel}`);
-  if (spaeter.length) zeilen.push(`Spätere Scheiben dieses Features folgen erst nach dem Tor: ${spaeter.join(', ')}. Nimm nichts davon vorweg.`);
+  // Die ganze Leiter in Reihenfolge: der Umsetzer soll die späteren Ziele kennen (damit seine Schnitte dazu passen),
+  // aber nur seine eigene Scheibe bauen. Ohne diesen Blick entstehen halbe Vorlagen für Scheiben, die es noch nicht gibt.
+  if (teile.length > 1) {
+    const leiter = teile.map((k) => `${k.teil ?? '?'}. ${k.titel}${k.slice?.happy ? ' — ' + k.slice.happy : ''}`);
+    zeilen.push(`Alle Scheiben dieses Verbunds in Reihenfolge:\n${leiter.join('\n')}`);
+    const spaeter = teile.slice(pos).filter((k) => k.status === 'offen').map((k) => `Nr. ${k.id.slice(2)} ${k.titel}`);
+    if (spaeter.length) zeilen.push(`Spätere Scheiben folgen erst nach dem Tor: ${spaeter.join(', ')}. Nimm nichts davon vorweg und bereite nichts davon vor.`);
+    zeilen.push(`Du baust ausschließlich Slice ${pos}, vom Klick bis zum sichtbaren Ergebnis.`);
+  }
   return zeilen.join('\n');
 }
 
