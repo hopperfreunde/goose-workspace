@@ -157,7 +157,10 @@ async function durchlauf(h: Haupt, quelle: string, stufen: number[], runden: num
           schritt = 'Läuft der Einzelgänger durch die Verbundaufgabe';
           setze({ schritt });
           const ordner = path.join(daten(), 'verbund', 'solo-' + Date.now().toString(36));
-          const s = await spiele(h, solo.VARIANTE, ordner, quelle, () => !fremd(), ['verbund']);
+          // Die Zeile für den Aufbau gleich mit: derselbe teure Lauf beantwortet auch «reicht bei fünf Paketen ein
+          // Agent?» (server/aufbau.ts, Größe «gross»). Ohne diesen Zusatz müsste dieselbe Aufgabe für die Aufbaumessung
+          // ein zweites Mal gespielt werden.
+          const s = await spiele(h, solo.VARIANTE, ordner, quelle, () => !fremd(), ['verbund'], { aufbau: 'solo', pakete: 5 });
           einzeln = { ok: s.ok, dauer: s.dauer, tokens: Number(s.tokens) || 0, beleg: s.beleg };
         }
         // Die Zeile für den Vergleich gross gegen klein (server/vergleich.ts). Beide Seiten stehen darin, weil sonst

@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { css } from './css';
 import { api } from './api';
 
-type Regler = { schluessel: string; name: string; min: number; max: number; jetzt: number; zweck: string; ruht?: boolean; wert: number };
+type Regler = { schluessel: string; name: string; min: number; max: number; jetzt: number; zweck: string; ruht?: boolean; wert: number; namen?: string[] };
 type Zeile = { at: string; art: string; schluessel?: string; alt?: number; neu?: number; rezept?: string; grund?: string; quoteVorher?: number; quoteNachher?: number; versuche?: number };
 type OffenRezept = { key: string; von: number; nach: number; rolle?: string };
 type Stand = { zaehler: number; seitAenderung: number; letzterVorschlag: number; offen: { schluessel: string; alt: number; neu: number; at: string; quoteVorher: number; versucheVorher: number } | null; offenRezept?: OffenRezept | null };
@@ -58,7 +58,7 @@ export function HueterKarte({ titel, onWerkstatt }: { titel?: string; onWerkstat
             {d.werte.map((w) => (
               <span key={w.schluessel} title={w.zweck + ' (Grenzen ' + w.min + ' bis ' + w.max + ')'} style={css(sub + 'display:flex;justify-content:space-between;gap:8px')}>
                 <span style={css('overflow:hidden;text-overflow:ellipsis;white-space:nowrap')}>{w.name}</span>
-                <span style={css('color:var(--tx);font-variant-numeric:tabular-nums;white-space:nowrap')}>{w.wert}</span>
+                <span style={css('color:var(--tx);white-space:nowrap;text-align:right')} title={'Wert ' + w.wert + ' von ' + w.min + ' bis ' + w.max}>{w.namen?.[w.wert] || w.wert}</span>
               </span>
             ))}
           </div>

@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as ablauf from '../ablauf.ts';
 import * as parallel from '../parallel.ts';
+import * as aufbau from '../aufbau.ts';
 import * as usage from '../usage.ts';
 import * as aufgabe from './aufgabe.ts';
 import { punkte, zusammen, teil, type Ergebnis, type Variante } from './ergebnis.ts';
@@ -24,7 +25,10 @@ export { mittel, bestanden, keinRueckfall, zusammen } from './ergebnis.ts';
 // vergleichbar. «gleichzeitig» lässt mehrere Umsetzer zugleich arbeiten; «messen» schreibt je Startgruppe eine Zeile
 // nach data/werkstatt/parallel.jsonl – die Messung, aus der der Hüter die Zahl der gleichzeitigen Umsetzer ableitet
 // (server/parallel.ts). Beides wird nur von der Verbundmessung gesetzt, nicht von der Leiter.
-export type Gang = { gleichzeitig?: number; messen?: { projekt: string } };
+// «pruefer: false» lässt den inhaltlichen Prüfer je Paket aus. Das ist der Unterschied zwischen dem vollen Bild
+// und der Stufe davor (server/aufbau.ts): die maschinelle Abnahme (A check) läuft in jedem Fall, denn sie ist die
+// einzige Instanz, die über «erledigt» entscheidet. Weggelassen wird nur der zweite, menschlich gedachte Blick.
+export type Gang = { gleichzeitig?: number; messen?: { projekt: string }; pruefer?: boolean; aufbau?: string; pakete?: number };
 
 // Pfade in einer Variante sind relativ zum Rezeptsatz. Was aus dem Ordner herausführt oder kein Rezept/Werkzeug ist,
 // bleibt draußen: der Sandkasten soll nur Rezepte vergleichen, nicht das Dateisystem sehen.
@@ -118,6 +122,17 @@ async function spieleAufgabe(h: Haupt, v: Variante, arbeitsordner: string, rezep
   const ende = (x: Partial<Ergebnis>): Ergebnis => {
     const r = { ...roh, ...x }; r.dauer = Date.now() - t0; r.punkte = punkte(r.ok, r.versuche, r.dauer);
     r.tokens = tokensSeit(h, t0);
+    // Eine Zeile für den Aufbau (server/aufbau.ts): welcher Aufbau diese Aufgabe gespielt hat, ob sie bestand und was
+    // sie gekostet hat. Hier und nicht im Messblock weiter unten, weil erst hier feststeht, ob der Lauf bestanden ist.
+    // Abgebrochene Läufe zählen nicht: sie sagen nichts über den Aufbau, nur über die Zeit, die jemand hatte.
+    const pk = r.pakete || Math.max(0, Math.round(Number(gang.pakete) || 0));
+    if (gang.aufbau && !r.abgebrochen) {
+      aufbau.messen({
+        at: new Date().toISOString(), klasse: aufbau.klasseFuerPakete(pk), aufbau: gang.aufbau as any,
+        pakete: pk, ok: r.ok, dauer: r.dauer, tokens: Number(r.tokens) || 0,
+        umfang: Number.isFinite(Number(r.umfang)) ? Number(r.umfang) : undefined, quelle: 'pruefstand',
+      });
+    }
     return r;
   };
   // Der Prüfstand ist Gast: kommt wieder Arbeit, endet der Lauf beim nächsten Schritt, nicht mittendrin.
@@ -245,7 +260,7 @@ async function spieleAufgabe(h: Haupt, v: Variante, arbeitsordner: string, rezep
         await A(['fail', pk, '--grund', grund, '--art', artVon(ch.out)]);
         return (roh.beleg = grund);
       }
-      if (/PRUEFER=JA/.test(ch.out)) {
+      if (/PRUEFER=JA/.test(ch.out) && gang.pruefer !== false) {
         const prLauf = await R('pruefer', { repo, paket_id: pk }, 10);
         const pr = prLauf.json;
         // Ohne Urteil ist das Paket nicht geprüft: das wird vermerkt, damit ein späterer Blick sieht, wo die

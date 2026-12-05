@@ -19,7 +19,16 @@ type FrontEintrag = { name: string; herkunft: string; at: string; masse: { treff
 // die die kleinen Stufen nicht beantworten können.
 type Zug = { parallel: number; at: string; ok: boolean; dauer: number; tokens: number; versuche: number; umfang?: number; beleg?: string; gruppen: number; wandS: number; summeS: number; erledigt: number; konflikte: number };
 type Verbund = { laeuft: boolean; schritt: string; at: string; stufen: number[]; zuege: Zug[]; einzeln?: { ok: boolean; dauer: number; tokens: number; beleg?: string }; text: string; hinweis?: string };
-type Daten = { verbund?: Verbund; stand: Stand; belege: Beleg[]; leerlauf: { ruhe: boolean; stilleSek: number }; ziel: string; dateien: { key: string; name: string }[]; varianten: Ablage[]; entwuerfe?: Entwurf[]; ablehnungen?: { name: string; grund: string }[]; aufgaben?: Aufgabe[]; bewaehrung?: { jetzt: Offen | null; wartend: Offen[] }; ablage: string; front?: { key: string; eintraege: FrontEintrag[]; pfad: string } };
+// Die Aufbaumessung: Einzelagent gegen die tiefe Architektur, je Vorhabensgröße. Sie beantwortet die Frage, ab wann
+// sich mehrere Rollen überhaupt rechnen – und ob ein einzelner Agent nicht schon genügt.
+type AufbauZug = { aufbau: string; aufgabe: string; klasse: string; at: string; ok: boolean; dauer: number; tokens: number; versuche: number; umfang?: number; beleg?: string };
+type AufbauPaar = { aufgabe: string; klasse: string; pakete: number; stufe: string; stufeName: string };
+type AufbauStand = { laeuft: boolean; schritt: string; at: string; aufgaben: string[]; zuege: AufbauZug[]; text: string; hinweis?: string; plan?: AufbauPaar[] };
+type Daten = { verbund?: Verbund; aufbau?: AufbauStand; aufbauWahl?: string; aufbauGegner?: string; stand: Stand; belege: Beleg[]; leerlauf: { ruhe: boolean; stilleSek: number }; ziel: string; dateien: { key: string; name: string }[]; varianten: Ablage[]; entwuerfe?: Entwurf[]; ablehnungen?: { name: string; grund: string }[]; aufgaben?: Aufgabe[]; bewaehrung?: { jetzt: Offen | null; wartend: Offen[] }; ablage: string; front?: { key: string; eintraege: FrontEintrag[]; pfad: string } };
+
+// Die vier Aufbauten in Kurzform. Der Einzelagent ist der Vergleichsmaßstab, die anderen sind die Stufen der tiefen
+// Architektur – in der Anzeige soll stehen, welche Rollen gemeint sind, nicht nur ein Schlüsselwort.
+const AUFBAU_NAME: Record<string, string> = { solo: 'ein Agent', planer: 'Planer + 1 Umsetzer', parallel: 'Planer + mehrere Umsetzer', geprueft: 'Vollbild mit Prüfer' };
 
 const sub = 'font-size:11.5px;color:var(--mu);line-height:1.45;';
 const btn = 'padding:5px 9px;border:1px solid var(--bd);border-radius:7px;background:transparent;color:var(--tx);cursor:pointer;font-size:11.5px;white-space:nowrap;';
@@ -38,9 +47,9 @@ export function Pruefstand({ notify }: { notify: (t: string) => void }) {
   const laden = useCallback(() => api<Daten>(basis).then(setD).catch((e) => notify(e.message)), [basis, notify]);
   useEffect(() => { laden(); }, [laden]);
   useEffect(() => {
-    if (!d?.stand.laeuft && !d?.verbund?.laeuft) return;
+    if (!d?.stand.laeuft && !d?.verbund?.laeuft && !d?.aufbau?.laeuft) return;
     const t = setInterval(laden, 5000); return () => clearInterval(t);
-  }, [d?.stand.laeuft, d?.verbund?.laeuft, laden]);
+  }, [d?.stand.laeuft, d?.verbund?.laeuft, d?.aufbau?.laeuft, laden]);
 
   const starten = async () => {
     setArbeitet(true);
@@ -65,6 +74,12 @@ export function Pruefstand({ notify }: { notify: (t: string) => void }) {
       const r = await api<any>(basis + '/verbund', { body: { stufen: liste } });
       notify(r.text); await laden();
     } catch (e: any) { notify(e.message); } finally { setArbeitet(false); }
+  };
+  // Die Aufbaumessung starten: Einzelagent gegen volles Bild, auf einer mittleren und einer großen Aufgabe.
+  const aufbauMessen = async () => {
+    setArbeitet(true);
+    try { const r = await api<any>(basis + '/aufbau', { body: {} }); notify(r.text); await laden(); }
+    catch (e: any) { notify(e.message); } finally { setArbeitet(false); }
   };
   const schalter = async (an: boolean) => {
     try { await api(basis + '/an', { body: { an } }); await laden(); } catch (e: any) { notify(e.message); }
@@ -155,10 +170,46 @@ export function Pruefstand({ notify }: { notify: (t: string) => void }) {
           ))}
           {d.verbund.einzeln && <div style={css(sub)}>
             Ein Agent allein auf derselben Aufgabe: {d.verbund.einzeln.ok ? 'bestanden' : 'nicht bestanden'} in {dauer(d.verbund.einzeln.dauer)}
-            {d.verbund.einzeln.tokens > 0 ? ' · ' + Math.round(d.verbund.einzeln.tokens / 1000) + 'k Tokens' : ''}. Damit lässt sich zum ersten Mal auch für große Vorhaben sagen, ob die Rollenteilung etwas bringt.
+            {d.verbund.einzeln.tokens > 0 ? ' · ' + Math.round(d.verbund.einzeln.tokens / 1000) + 'k Tokens' : ''}. Sein Lauf zählt zugleich als Messung für große Vorhaben (siehe unten).
           </div>}
         </div>}
         {d.verbund && d.verbund.hinweis && <div style={css(sub + 'color:var(--tx)')}>{d.verbund.hinweis}</div>}
+      </div>
+
+      {/* Reicht ein Agent, oder lohnt die tiefe Architektur? Der Vergleich Einzelagent gegen volles Bild, je Größe.
+          Ein Turnier aller Aufbauten beantwortet keine Frage, die jemand gestellt hat, und kostet das Vierfache. */}
+      <div style={css('display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--bd);padding-top:6px')}>
+        <span style={css(sub + 'color:var(--tx)')}>Reicht ein Agent? Einzelagent gegen tiefe Architektur</span>
+        <span style={css(sub)}>
+          Dieselbe Aufgabe, einmal von einem einzelnen Agenten und einmal durch genau die Rollenfolge, die für diese
+          Vorhabensgröße vorgesehen ist: zwei Pakete gegen Planer und einen Umsetzer, drei gegen mehrere Umsetzer
+          zugleich, fünf gegen das volle Bild mit Prüfer. Gewinnt der Einzelagent oder hält er mit, braucht es keine
+          Aufteilung. Erst wenn sie messbar besser ist, lohnt der Blick, welche Stufe davon.
+        </span>
+        <div style={css('display:flex;gap:6px;align-items:center;flex-wrap:wrap')}>
+          <button style={css(btn + 'border-color:var(--acc);color:var(--acc)')} disabled={arbeitet || !!(d.aufbau && d.aufbau.laeuft)} onClick={aufbauMessen}>
+            {d.aufbau && d.aufbau.laeuft ? 'läuft …' : 'Einzelagent gegen Aufteilung messen'}
+          </button>
+          <span style={css(sub)}>Sechs Läufe: zwei Aufbauten auf drei Größen (2, 3 und 5 Pakete). Jeder Lauf geht durch den Prüfstand wie ein echter Lauf.</span>
+        </div>
+        {d.aufbauGegner && <div style={css(sub)}>{d.aufbauGegner}</div>}
+        {d.aufbauWahl && <div style={css(sub + 'color:var(--tx)')}>Es gilt: {d.aufbauWahl}.</div>}
+        {d.aufbau && d.aufbau.plan && d.aufbau.plan.length > 0 && <div style={css(sub)}>
+          Geplant: {d.aufbau.plan.map((x) => x.aufgabe + ' (' + x.klasse + ', ' + x.pakete + ' Pakete) gegen ' + x.stufeName).join(' · ')}.
+        </div>}
+        {d.aufbau && d.aufbau.laeuft && <div style={css(sub + 'color:var(--acc)')}>{d.aufbau.schritt || 'Vorbereitung'}</div>}
+        {d.aufbau && d.aufbau.zuege.length > 0 && <div style={css('display:flex;flex-direction:column;gap:2px')}>
+          {[...d.aufbau.zuege].map((z, i) => (
+            <div key={i} style={css('display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:baseline;font-size:11.5px;color:var(--mu)')}>
+              <span style={css('white-space:nowrap;font-variant-numeric:tabular-nums;color:' + (z.ok ? 'var(--ok)' : 'var(--err)'))}>{AUFBAU_NAME[z.aufbau] || z.aufbau}</span>
+              <span style={css('white-space:nowrap;font-variant-numeric:tabular-nums')} title="Aufgabe und Vorhabensgröße, gemessen an der Zahl der Pakete.">
+                {z.aufgabe} ({z.klasse}) · {dauer(z.dauer)}{z.tokens > 0 ? ' · ' + Math.round(z.tokens / 1000) + 'k Tokens' : ''}
+              </span>
+              <span style={css('white-space:nowrap')}>{z.ok ? 'bestanden' : 'nicht bestanden'}</span>
+            </div>
+          ))}
+          {d.aufbau.hinweis && <div style={css(sub + 'color:var(--tx)')}>{d.aufbau.hinweis}</div>}
+        </div>}
       </div>
 
       <div style={css('display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--bd);padding-top:6px')}>

@@ -16,6 +16,7 @@ import * as pruefbefehl from './pruefbefehl.ts';
 import * as erinnern from './erinnern.ts';
 import * as hueter from '../hueter.ts';
 import * as parallel from '../parallel.ts';
+import * as aufbau from '../aufbau.ts';
 import * as ausFall from '../pruefstand/ausFall.ts';
 import { verify, berichtPosten } from './pruefen.ts';
 import { post, type Pruefung } from './verlauf.ts';
@@ -48,7 +49,11 @@ export async function drive(env: Umgebung) {
   const da = leiter.vorhanden(haupt.llDir());
   try { leiter.versucheSichern(repo); } catch { /* Einstellung bleibt, wie sie ist */ }
   const log = (s: string) => { try { fs.appendFileSync(logF, '[' + new Date().toISOString() + '] ' + s + '\n', 'utf8'); } catch { /* */ } };
-  const A = async (...args: string[]) => { const x = await ablauf.exec('python', [werkzeug, ...args], repo, 15 * 60000, { GOOSE_MAX_PARALLEL: String(hueter.wert('umsetzer.parallel')) }, c.procs); log('A ' + args.join(' ') + ' -> ' + x.code + '\n' + x.out + x.err); return x; };
+  // Wie viele Umsetzer gleichzeitig dürfen. Der Hüter stellt die Zahl nach Messung (server/parallel.ts); der Aufbau
+  // (server/aufbau.ts) kann sie für dieses Vorhaben auf einen Umsetzer zurücknehmen. Beides ist eine Stellschraube für
+  // den Lauf, nicht für das Rezept – deshalb steht sie hier und nicht im Rezept.
+  let gleich = hueter.wert('umsetzer.parallel');
+  const A = async (...args: string[]) => { const x = await ablauf.exec('python', [werkzeug, ...args], repo, 15 * 60000, { GOOSE_MAX_PARALLEL: String(gleich) }, c.procs); log('A ' + args.join(' ') + ' -> ' + x.code + '\n' + x.out + x.err); return x; };
   // R fuehrt ein Rezept aus. rolle und modell erlauben eine andere Stufe der Eskalationsleiter: die Rolle bestimmt
   // Abo und Zugangskette, modell den LiteLLM Alias, den das Rezept anspricht (S15).
   const R = async (name: string, params: Record<string, string>, min: number, opts?: { vorspann?: string; maxTurns?: number; rolle?: string; modell?: string }) => {
@@ -146,6 +151,32 @@ export async function drive(env: Umgebung) {
       st = haupt.readJsonSafe(path.join(repo, 'plan', 'state.json'));
       post(pid, '✓ Plan mit ' + (st?.pakete?.length || pj?.anzahl_pakete || '?') + ' Paketen:\n' + (st?.pakete || []).map((x: any) => '- ' + x.id + ': ' + String(x.ziel || '').slice(0, 140)).join('\n'));
     }
+    // Welcher Aufbau für dieses Vorhaben gilt (server/aufbau.ts). Die Größe ist die Zahl der Pakete, denn das ist die
+    // einzige Zahl, die jetzt wirklich feststeht. Der Hüter darf eine Stufe für diese Größe festgestellt haben
+    // («aufbau.klein», «aufbau.mittel», «aufbau.gross»): dann gilt seine Wahl und nicht die Messung – er hat sie
+    // ausdrücklich gedreht und nimmt sie selbst zurück, wenn die Erfolgsquote fällt. Ohne Messung und ohne Stellung
+    // bleibt es beim vollen Bild; es wird nichts stillschweigend umgestellt. Der Aufbau entscheidet zwei Dinge: ob der
+    // Prüfer je Paket mitarbeitet und wie viele Umsetzer zugleich laufen dürfen.
+    const paketZahl = Array.isArray(st?.pakete) ? st.pakete.length : 0;
+    const klasse = aufbau.klasseFuerPakete(paketZahl);
+    const fest = aufbau.ausZahl(hueter.wert('aufbau.' + klasse));
+    const anw = aufbau.anweisung(klasse, gleich, undefined, fest);
+    if (anw.gleichzeitig != null) gleich = anw.gleichzeitig;
+    if (paketZahl > 0) {
+      const wahl = aufbau.wahl(klasse, undefined, fest);
+      if (anw.aufbau === 'solo') {
+        // Der Einzelagent gilt für diese Größe – aber der Plan liegt schon vor, und ein Agent, der einen fertigen Plan
+        // bekommt, ist kein Einzelagent. Deshalb wird hier ehrlich Planer plus ein Umsetzer daraus, ohne Prüfer je
+        // Paket; der Lauf sagt das auch, damit niemand glaubt, es liefe ein Einzelagent. Beim nächsten Vorhaben dieser
+        // Größe greift die Wahl vor dem Planen (server/laeufer/runner.ts) und es startet gar kein Ablauf mehr.
+        post(pid, '… Ein Agent allein gilt für diese Größe (' + paketZahl + ' Pakete), doch der Plan liegt schon vor: '
+          + 'es geht als Planer mit einem Umsetzer weiter, ohne Prüfer je Paket. ' + wahl.grund);
+      } else if (anw.aufbau !== 'geprueft' || fest) {
+        post(pid, (fest ? '⊳ Aufbau nach Entscheidung des Hüters: ' : '… Aufbau nach Messung: ')
+          + aufbau.aufbau(anw.aufbau).name + ' (' + paketZahl + ' Pakete). ' + wahl.grund);
+      }
+    }
+
     // Schritt 3 und 4: Schleife über A next
     // Was aus einem Paket geworden ist, für die Messung der Nebenläufigkeit: durch, gescheitert, oder am
     // Zusammenführen hängen geblieben. Letzteres ist der eigentliche Preis gleichzeitiger Arbeit und wird eigens gezählt.
@@ -167,7 +198,7 @@ export async function drive(env: Umgebung) {
           post(pid, '✕ ' + pk + ' Abnahmekommandos fehlgeschlagen: ' + grund.slice(0, 200)); return 'fehler';
         }
       }
-      if (/PRUEFER=JA/.test(ch.out)) {
+      if (/PRUEFER=JA/.test(ch.out) && anw.pruefer) {
         const pr = await R('pruefer', { repo, paket_id: pk }, 10); if (gone()) return 'fehler';
         if (pr?.urteil === 'FAIL') { const g = (pr.gruende || []).join('; ').slice(0, 300); await A('fail', pk, '--grund', 'Pruefer: ' + g, '--art', 'code'); post(pid, '✕ ' + pk + ' Prüfer: ' + g); return 'fehler'; }
       }

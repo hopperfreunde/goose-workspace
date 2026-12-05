@@ -18,6 +18,8 @@ import * as projektstand from '../projektstand.ts';
 import * as zugang from '../zugang.ts';
 import * as rollen from '../rollen.ts';
 import * as leiter from '../leiter.ts';
+import * as aufbau from '../aufbau.ts';
+import * as hueter from '../hueter.ts';
 import * as eingabe from './eingabe.ts';
 import { artVon, grundVon, type Art } from './abnahmefehler.ts';
 
@@ -180,7 +182,19 @@ export const runner = {
     // Ohne Git-Repository kann kein Lauf starten: Arbeitsordner, Zweige, Prüfung und Merge hängen daran. Statt mit einer
     // Git-Fehlermeldung abzubrechen, richtet die App den Ordner einmal selbst ein und arbeitet danach normal weiter.
     { const fehler = await repoBereit(haupt, pid, p); if (fehler) { r.active = false; setNote(pid, fehler); post(pid, '✕ ' + fehler); return; } }
-    if (profile.wegVon(profile.effektiv(it)) === 'direkt') return this.startDirect(pid, p, pl, it, n);
+    // Reicht für dieses Vorhaben ein Agent? Sagt die Aufbaumessung das (server/aufbau.ts, je Vorhabensgröße), hat der
+    // Ablauf hier nichts zu suchen: ein Planer, der einen Einzelagenten vorbereitet, wäre schon der halbe Aufbau.
+    // Die Größe kommt vor dem Planen aus der Einschätzung; im Ablauf zählt später die Zahl der Pakete.
+    const aufbauLage = (() => {
+      try {
+        const k = aufbau.klasseAusSchaetzung(it.schaetzung);
+        const fest = aufbau.ausZahl(hueter.wert('aufbau.' + k));
+        return { klasse: k, fest, w: aufbau.wahl(k, undefined, fest) };
+      } catch { return null; }
+    })();
+    const soloNachMessung = !!aufbauLage && aufbauLage.w.gemessen && aufbauLage.w.id === 'solo';
+    if (soloNachMessung) post(pid, '… Ein Agent allein: die Aufbaumessung belegt das für diese Vorhabensgröße.');
+    if (profile.wegVon(profile.effektiv(it)) === 'direkt' || soloNachMessung) return this.startDirect(pid, p, pl, it, n);
     // Je Repository führt plan/state.json genau einen Auftrag. Ein abgeschlossener früherer Auftrag wird archiviert, damit der neue Lauf
     // nicht den alten fortsetzt; ein unfertiger fremder Auftrag hält die Schleife an.
     const stFile = path.join(p.folder, 'plan', 'state.json');
@@ -207,6 +221,13 @@ export const runner = {
       }
     }
     if (steuerung() === 'ablauf') return this.startAblauf(pid, p, pl, it, n);
+    // Der Rezeptchat führt alle Rollen selbst aus; Rollen weglassen kann er nicht. Steht für diese Vorhabensgröße eine
+    // Stufe ohne Prüfer fest – vom Hüter gestellt oder gemessen –, läuft deshalb der Ablauf als Code. Sonst würde die
+    // Anzeige «Planer, mehrere Umsetzer» sagen und der Chat trotzdem das volle Bild fahren.
+    if (aufbauLage && (aufbauLage.w.id === 'planer' || aufbauLage.w.id === 'parallel')) {
+      post(pid, '… ' + aufbau.aufbau(aufbauLage.w.id).name + ' für diese Vorhabensgröße: der Ablauf führt die Rollen selbst aus, statt sie im Rezeptchat zu beschreiben. ' + aufbauLage.w.grund);
+      return this.startAblauf(pid, p, pl, it, n);
+    }
     let chat: Chat;
     try {
       plan.setStatus(pl, it, 'bearbeitung'); plan.addTalk(it, 'du', 'Lauf gestartet' + (n.vorgezogen ? ' (vorgezogen: ' + n.grund + ')' : '')); plan.savePlan(p.folder, pl);

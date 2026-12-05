@@ -20,7 +20,13 @@ import * as plan from './plan.ts';
 import * as werkstatt from './werkstatt.ts';
 import * as parallel from './parallel.ts';
 
-export type Regler = { schluessel: string; name: string; min: number; max: number; jetzt: number; zweck: string; ruht?: boolean };
+export type Regler = { schluessel: string; name: string; min: number; max: number; jetzt: number; zweck: string; ruht?: boolean; namen?: string[] };
+
+// Der Aufbau ist die einzige Stellschraube, die nicht eine Zahl in einem Text ändert, sondern die Zahl der Rollen
+// selbst: 0 lässt die Messung entscheiden, 1 bis 4 legen eine Stufe fest (server/aufbau.ts, NACH_ZAHL). Damit darf
+// der Hüter ausdrücklich ganze Rollen abschalten – nur Planer und Umsetzer ohne Prüfer, mehrere Umsetzer zugleich,
+// oder das volle Bild. Gemessen wird eine solche Änderung wie jede andere: an der Erfolgsquote danach.
+export const AUFBAU_NAMEN = ['automatisch', 'ein Agent allein', 'Planer und ein Umsetzer', 'Planer, mehrere Umsetzer', 'volles Bild mit Prüfer'];
 
 // Die erlaubten Stellschrauben. «jetzt» ist der Standardwert im Code; die Datei regler.json überschreibt ihn.
 export const REGLER: Regler[] = [
@@ -36,6 +42,13 @@ export const REGLER: Regler[] = [
   // Wie viel sinnvoll ist, entscheiden die Messungen; die echte Grenze ist ohnehin die Zahl der startbaren Pakete,
   // denn mehr Agenten als Pakete kann niemand starten.
   { schluessel: 'umsetzer.parallel', name: 'Umsetzer gleichzeitig', min: 1, max: 100, jetzt: 3, ruht: true, zweck: 'Wie viele Pakete gleichzeitig umgesetzt werden. Mehr spart Zeit bei unabhängigen Paketen, bringt aber nichts bei wenigen oder gleichartigen Paketen. Wird gemessen, nicht geschätzt.' },
+  // Aufbau je Vorhabensgröße. «Klein» sind ein bis zwei Pakete, «mittel» drei bis vier, «gross» fünf und mehr. Diese
+  // drei Schrauben sind die Antwort auf «darf der Hüter Rollen weglassen»: er darf, aber nicht heimlich, sondern als
+  // Änderung mit Messung und Rücknahme. Steht eine auf «automatisch», entscheidet die Messung des Prüfstands
+  // (server/aufbau.ts); steht sie auf einer Stufe, gilt diese, bis der Hüter sie zurücknimmt.
+  { schluessel: 'aufbau.klein', name: 'Aufbau für kleine Vorhaben', min: 0, max: 4, jetzt: 0, namen: AUFBAU_NAMEN, zweck: 'Welche Rollen bei einem bis zwei Paketen laufen. Ein Agent allein lässt Orchestrator, Planer und Prüfer ganz weg.' },
+  { schluessel: 'aufbau.mittel', name: 'Aufbau für mittlere Vorhaben', min: 0, max: 4, jetzt: 0, namen: AUFBAU_NAMEN, zweck: 'Welche Rollen bei drei bis vier Paketen laufen.' },
+  { schluessel: 'aufbau.gross', name: 'Aufbau für große Vorhaben', min: 0, max: 4, jetzt: 0, namen: AUFBAU_NAMEN, zweck: 'Welche Rollen ab fünf Paketen laufen. Hier lohnt die Aufteilung am ehesten, aber auch hier gilt: nur wenn sie gemessen gewinnt.' },
 ];
 
 // Ein Ort für alle Projekte: data/werkstatt/hueter.
@@ -83,6 +96,14 @@ export function obergrenze(schluessel: string): number {
   const r = REGLER.find((x) => x.schluessel === schluessel); return r ? r.max : 0;
 }
 
+// Ein Wert in Worten, wo es Worte gibt (Aufbau), sonst die Zahl. Damit steht in Protokoll und Anzeige «Planer, mehrere
+// Umsetzer» statt «3», ohne dass jemand die Zuordnung im Kopf haben muss.
+export function bezeichnung(schluessel: string, v: number): string {
+  const r = REGLER.find((x) => x.schluessel === schluessel);
+  const n = r?.namen?.[Math.round(Number(v) || 0)];
+  return n ? n : String(v);
+}
+
 export function werte(): (Regler & { wert: number })[] {
   return REGLER.map((r) => ({ ...r, wert: wert(r.schluessel) }));
 }
@@ -93,11 +114,11 @@ export function stellen(schluessel: string, v: number, grund: string): { ok: boo
   if (!r) return { ok: false, text: 'Unbekannte Stellschraube: ' + schluessel };
   if (!Number.isFinite(v)) return { ok: false, text: 'Kein Zahlenwert für ' + schluessel };
   const alt = wert(schluessel); const neu = Math.min(r.max, Math.max(r.min, Math.round(v)));
-  if (neu === alt) return { ok: false, text: schluessel + ' steht schon auf ' + alt };
+  if (neu === alt) return { ok: false, text: schluessel + ' steht schon auf ' + bezeichnung(schluessel, alt) };
   const j = { ...(lies(reglerDatei()) || {}), [schluessel]: neu };
   schreib(reglerDatei(), JSON.stringify(j, null, 2) + '\n');
   zeile({ at: new Date().toISOString(), art: 'aenderung', schluessel, alt, neu, grund });
-  return { ok: true, text: r.name + ': ' + alt + ' → ' + neu + ' (' + grund + ')', alt, neu };
+  return { ok: true, text: r.name + ': ' + bezeichnung(schluessel, alt) + ' → ' + bezeichnung(schluessel, neu) + ' (' + grund + ')', alt, neu };
 }
 
 export type Zeile = { at: string; art: 'aenderung' | 'behalten' | 'zurueckgenommen' | 'vorschlag' | 'verworfen'; schluessel?: string; alt?: number; neu?: number; rezept?: string; grund?: string; quoteVorher?: number; quoteNachher?: number; versuche?: number };
@@ -283,10 +304,10 @@ async function bewerten(h: Haken, st: Stand) {
   if (belegt) {
     const r = stellen(o.schluessel, o.alt, 'Rücknahme durch den Hüter, Erfolg von ' + qv + ' auf ' + qn + ' gefallen');
     zeile({ at: new Date().toISOString(), art: 'zurueckgenommen', schluessel: o.schluessel, alt: o.neu, neu: o.alt, grund: r.text, quoteVorher: qv, quoteNachher: qn, versuche: nach.length });
-    h.post('↩ Hüter: ' + (REGLER.find((x) => x.schluessel === o.schluessel)?.name || o.schluessel) + ' wieder auf ' + o.alt + ' zurückgenommen. Die Erfolgsquote fiel von ' + Math.round(qv * 100) + ' auf ' + Math.round(qn * 100) + ' Prozent (' + nach.length + ' Versuche nach der Änderung).');
+    h.post('↩ Hüter: ' + (REGLER.find((x) => x.schluessel === o.schluessel)?.name || o.schluessel) + ' wieder auf ' + bezeichnung(o.schluessel, o.alt) + ' zurückgenommen. Die Erfolgsquote fiel von ' + Math.round(qv * 100) + ' auf ' + Math.round(qn * 100) + ' Prozent (' + nach.length + ' Versuche nach der Änderung).');
   } else {
     zeile({ at: new Date().toISOString(), art: 'behalten', schluessel: o.schluessel, alt: o.alt, neu: o.neu, grund: 'Erfolg hielt oder stieg', quoteVorher: qv, quoteNachher: qn, versuche: nach.length });
-    h.post('✓ Hüter: ' + (REGLER.find((x) => x.schluessel === o.schluessel)?.name || o.schluessel) + ' bleibt auf ' + o.neu + '. Erfolgsquote ' + Math.round(qv * 100) + ' → ' + Math.round(qn * 100) + ' Prozent (' + nach.length + ' Versuche).');
+    h.post('✓ Hüter: ' + (REGLER.find((x) => x.schluessel === o.schluessel)?.name || o.schluessel) + ' bleibt auf ' + bezeichnung(o.schluessel, o.neu) + '. Erfolgsquote ' + Math.round(qv * 100) + ' → ' + Math.round(qn * 100) + ' Prozent (' + nach.length + ' Versuche).');
   }
   st.offen = null; st.seitAenderung = st.zaehler;
 }
@@ -396,8 +417,12 @@ async function vorschlagen(h: Haken, st: Stand) {
     + (rz ? '"rezept":{"key":"' + rz.key + '","anweisung":"..."} oder null,' : '')
     + '"vorschlag":"..." oder null}. '
     + 'Der Wert muss eine ganze Zahl innerhalb der Grenzen sein und sich vom jetzigen Wert unterscheiden.';
+  // Bei den Aufbau-Stufen ist die Zahl allein nicht zu verstehen: 0 heißt «die Messung entscheidet», 1 bis 4 sind
+  // Rollenfolgen. Ohne diese Übersetzung müsste der Hüter raten, was «3» bedeutet, und würde Rollen nach Gefühl
+  // abschalten statt nach Messung.
+  const stufen = (r: Regler) => (r.namen && r.namen.length ? ' Stufen: ' + r.namen.map((n, i) => i + '=' + n).join(', ') + '.' : '');
   const user = 'Erlaubte Stellschrauben (schluessel · jetzt · min · max · Zweck):\n'
-    + reg.map((r) => r.schluessel + ' · ' + r.wert + ' · ' + r.min + ' · ' + r.max + ' · ' + r.zweck).join('\n')
+    + reg.map((r) => r.schluessel + ' · ' + r.wert + ' · ' + r.min + ' · ' + r.max + ' · ' + r.zweck + stufen(r)).join('\n')
     + '\n\nErfolgsquote der Umsetzer-Stufen (Versuche, Erfolge, Runden bis Erfolg):\n'
     + (leiter.summe(es).zeilen.map((z) => z.rolle + '/' + z.modell + ': ' + z.versuche + ' Versuche, ' + z.erfolge + ' Erfolge, ' + z.rundenBisErfolg + ' Runden bis Erfolg, ' + z.tokens + ' Tokens je Runde').join('\n') || 'noch keine Messung')
     + '\n\nLetzte Urteile: ' + (l.letzte.map((x) => x.id + ' ' + x.status + ' ' + x.urteil).join('; ') || 'noch keine')

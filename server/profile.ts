@@ -7,6 +7,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as werkstatt from './werkstatt.ts';
 import * as vergleich from './vergleich.ts';
+import * as aufbau from './aufbau.ts';
+import * as hueter from './hueter.ts';
 
 export type ProfilId = 'quick' | 'standard' | 'deep';
 export const IDS: ProfilId[] = ['quick', 'standard', 'deep'];
@@ -57,6 +59,11 @@ function einzelner(it: { schaetzung?: any }): ProfilId {
 
 export function effektiv(it: { profil?: string | null; schaetzung?: any }): ProfilId {
   if (istId(it.profil)) return it.profil;
+  // Der Aufbau fragt genauer als die grobe Klasse «klein oder groß»: er misst je Vorhabensgröße und lässt den
+  // Einzelagenten gegen genau eine Aufteilung antreten (server/aufbau.ts, server/pruefstand/aufbauMessung.ts). Sagt
+  // diese Messung für die Größe «ein Agent allein», startet gar kein Ablauf – sonst zahlte jedes solche Vorhaben
+  // einen Planer für nichts. Steht die Stufe einer Größe fest (Hüter), gilt seine Entscheidung genauso.
+  if (aufbauSolo(it)) return einzelner(it);
   // Der Einschätzer entscheidet den Weg mit (Feld «weg» in seiner Antwort). Sein Wort gilt, solange die Messung ihm
   // nicht widerspricht. Hat der Prüfstand die Klasse für den Einzelgänger entschieden, ist die Aufteilung dort
   // widerlegt – dann bleibt es beim Einzelagenten, auch bei einem großen Vorhaben (grund() sagt warum).
@@ -65,18 +72,36 @@ export function effektiv(it: { profil?: string | null; schaetzung?: any }): Prof
   if (w === 'ablauf') return stand === 'aufteilung' || klasse === 'gross' ? 'deep' : 'standard';
   return vorschlag(it);
 }
+// Die Größe eines Vorhabens und die Stufe, die der Hüter dafür gestellt hat (0 = automatisch). Vor dem Planen ist
+// die Einschätzung die einzige Quelle für die Größe; im Ablauf zählt später die Zahl der Pakete.
+function aufbauLage(it: { schaetzung?: any }): { klasse: aufbau.Klasse; fest: aufbau.AufbauId | null } {
+  const klasse = aufbau.klasseAusSchaetzung(it.schaetzung);
+  let fest: aufbau.AufbauId | null = null;
+  try { fest = aufbau.ausZahl(hueter.wert('aufbau.' + klasse)); } catch { fest = null; }
+  return { klasse, fest };
+}
+// Gilt für dieses Vorhaben nach der Aufbaumessung der Einzelagent? Beides muss stimmen: die Messung (oder der Hüter)
+// sagt «ein Agent allein», und zwar für die Größe, in die dieses Vorhaben nach seiner Einschätzung fällt.
+function aufbauSolo(it: { schaetzung?: any }): boolean {
+  const { klasse, fest } = aufbauLage(it);
+  return aufbau.soloFuer(it.schaetzung, fest);
+}
 // Warum dieses Teilrezept? Ein Satz für die Anzeige, wenn nicht der Mensch gewählt hat, sondern die Regel.
 export function grund(it: { profil?: string | null; schaetzung?: any }): string {
   if (istId(it.profil)) return '';
   const w = it.schaetzung?.weg; const e = effektiv(it); const klasse = klasseVon(it); const stand = vergleich.urteil(klasse);
-  if (w === 'ablauf' && e !== 'deep') return stand === 'solo'
+  // Sagt die Aufbaumessung für diese Größe «ein Agent allein», ist das der Grund – er ist genauer als die grobe Klasse.
+  const al = aufbauLage(it);
+  const aufbauGrund = aufbauSolo(it) ? 'Die Aufbaumessung belegt für diese Größe den Einzelagenten. ' + aufbau.wahl(al.klasse, undefined, al.fest).grund : '';
+  if (w === 'ablauf' && e !== 'deep') return aufbauGrund || (stand === 'solo'
     ? 'Der Einschätzer wollte die Aufteilung, die Messung rät ab. ' + vergleich.kurz()
-    : 'Der Einschätzer wollte die Aufteilung, das Vorhaben ist dafür aber zu klein. ' + vergleich.kurz();
+    : 'Der Einschätzer wollte die Aufteilung, das Vorhaben ist dafür aber zu klein. ' + vergleich.kurz());
   if (w === 'ablauf') return 'Der Einschätzer wählt die Aufteilung: ' + String(it.schaetzung?.wegGrund || 'großes Vorhaben mit unabhängigen Paketen');
   if (e === 'deep') return stand === 'aufteilung'
     ? 'Aufteilung, weil die Messung ihr für diese Klasse einen Vorsprung belegt. ' + vergleich.kurz()
     : 'Aufteilung, weil noch kein Vergleich für diese Größe vorliegt. ' + vergleich.kurz();
   if (e === 'quick') return 'Klein und risikoarm: ein Agent mit kostenlosem Modell. ' + vergleich.kurz();
+  if (aufbauGrund) return aufbauGrund;
   if (stand === 'solo') return 'Ein Agent, weil die Messung für diese Klasse den Einzelgänger belegt. ' + vergleich.kurz();
   if (stand === 'offen' && klasse === 'gross') return 'Für diese Größe liegt noch kein Vergleich vor, deshalb der Einzelagent. Verlangt der Einschätzer die Aufteilung ausdrücklich, ist sie möglich.';
   return vergleich.kurz();
