@@ -44,6 +44,8 @@ export type TranscriptProps = {
   onWartenSofort?: (id: string) => void;
   // Eine wartende Nachricht loeschen, damit sie nie gesendet wird
   onWartenLoeschen?: (id: string) => void;
+  // Den laufenden Schritt abbrechen, damit der Agent diese Nachricht sofort liest
+  onWartenUnterbrechen?: (id: string) => void;
   error: string | null;
   running: boolean;
   actSel: string | null;
@@ -447,10 +449,15 @@ export function Transcript(p: TranscriptProps) {
             <div style={css('max-width:86%;padding:10px 14px;border-radius:14px;background:color-mix(in srgb,var(--acc) 7%,var(--pan2));border:1px dashed color-mix(in srgb,var(--acc) 34%,var(--bd));overflow-wrap:anywhere;white-space:pre-wrap;color:var(--tx)')}>{w.text}</div>
             <div style={css('display:flex;align-items:center;gap:5px;padding:0 8px;font-size:11.5px;color:var(--acc)')}>
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9" strokeDasharray="6 5"><animateTransform attributeName="transform" type="rotate" from="0 12 12" to="360 12 12" dur="2.4s" repeatCount="indefinite" /></circle></svg>
-              <span>{w.weg === 'eingefuegt' ? 'eingefügt, wird beim nächsten Schritt gelesen' : w.weg === 'durchgang' ? 'als neuer Durchgang gestartet' : 'wartet auf Verarbeitung'}</span>
+              <span>{w.weg === 'eingefuegt' ? 'eingefügt, wird beim nächsten Schritt gelesen'
+                : w.weg === 'unterbrochen' ? 'Schritt unterbrochen, der Agent liest sie jetzt'
+                : w.weg === 'durchgang' ? 'als neuer Durchgang gestartet'
+                : 'wartet auf Verarbeitung'}</span>
               {p.verlaufAnsicht && (p.wartend || []).length > 1 ? <span style={css('color:var(--mu)')}>· {(p.wartend || []).length - 1} frühere ersetzt</span> : null}
-              {p.onWartenSofort && (<button onClick={() => p.onWartenSofort?.(w.id)} title="Diese Nachricht sofort an den Agenten geben, ohne auf den naechsten Abhol-Takt zu warten" style={css('margin-left:4px;padding:2px 9px;border:1px solid var(--bd);border-radius:7px;background:var(--pan2);color:var(--tx);cursor:pointer;font-size:11px;font-family:inherit')}>{w.weg === 'eingefuegt' || w.weg === 'durchgang' ? 'Nochmals senden' : 'Direkt senden'}</button>)}
-              {/* Löschen nur solange die Nachricht wirklich noch wartet: was schon im Durchgang liegt, lässt sich nicht zurückholen */}
+              {/* Wartet die Nachricht noch, gibt es alle drei Wege: freundlich einreihen, den Schritt unterbrechen, löschen.
+                  Liegt sie schon im Durchgang, hilft nur noch unterbrechen; löschen ginge dort ins Leere. */}
+              {p.onWartenSofort && (!w.weg || w.weg === 'spaeter') && (<button onClick={() => p.onWartenSofort?.(w.id)} title="Diese Nachricht sofort an den Agenten geben, ohne auf den naechsten Abhol-Takt zu warten" style={css('padding:2px 9px;border:1px solid var(--bd);border-radius:7px;background:var(--pan2);color:var(--tx);cursor:pointer;font-size:11px;font-family:inherit')}>{"Direkt senden"}</button>)}
+              {p.onWartenUnterbrechen && (!w.weg || w.weg === 'spaeter' || w.weg === 'eingefuegt') && (<button onClick={() => p.onWartenUnterbrechen?.(w.id)} title="Bricht den laufenden Schritt ab, damit der Agent die Nachricht sofort liest. Ein halb fertiger Bau oder Schreibvorgang kann dabei abbrechen." style={css('padding:2px 9px;border:1px solid var(--bd);border-radius:7px;background:transparent;color:var(--tx);cursor:pointer;font-size:11px;font-family:inherit')}>{"Jetzt unterbrechen"}</button>)}
               {p.onWartenLoeschen && (!w.weg || w.weg === 'spaeter') && (<button onClick={() => p.onWartenLoeschen?.(w.id)} title="Diese Nachricht löschen. Sie wird dann nicht gesendet." style={css('padding:2px 9px;border:1px solid var(--bd);border-radius:7px;background:transparent;color:var(--mu);cursor:pointer;font-size:11px;font-family:inherit')}>{"Löschen"}</button>)}
             </div>
           </div>

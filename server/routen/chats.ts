@@ -154,7 +154,12 @@ export async function routenChats(req: http.IncomingMessage, res: http.ServerRes
         await haupt.ensureLoaded(c);
         const ld = haupt.L(c.id);
         if (ld.unterbrochen) { ld.unterbrochen = null; wiedervorholen.vergessen(haupt.ROOT, c.id); }
-        const erg = await nachschub.senden({ L: haupt.L, goose: haupt.goose, runPrompt: (cc: any, t: string) => haupt.runPrompt(cc, t), log: (t: string) => console.log(t) }, c, text);
+        // «Jetzt unterbrechen»: den laufenden Schritt abbrechen, damit der Agent die Nachricht sofort liest.
+        // In einem Lauf der Vorhabenliste waere das ein Eingriff in den Ablauf: dort wird nicht unterbrochen.
+        const unterbrechen = b.unterbrechen === true;
+        if (unterbrechen && isRunChat(c)) throw haupt.httpError(409, 'In einem Lauf der Vorhabenliste wird nicht unterbrochen');
+        const anschluss = { L: haupt.L, goose: haupt.goose, cancel: (sid: string) => haupt.goose.cancel(sid), runPrompt: (cc: any, t: string) => haupt.runPrompt(cc, t), log: (t: string) => console.log(t) };
+        const erg = unterbrechen ? await nachschub.unterbrechen(anschluss, c, text) : await nachschub.senden(anschluss, c, text);
         haupt.pushChat(c.id);
         return haupt.json(res, 200, erg);
       }

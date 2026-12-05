@@ -94,6 +94,7 @@ export function werteVon(v: any) {
       })() : [],
       onWartenSofort: (id: string) => { void v.wartenSofort(id); },
       onWartenLoeschen: (id: string) => { v.wartenLoeschen(id); },
+      onWartenUnterbrechen: (id: string) => { void v.wartenUnterbrechen(id); },
       items: buildTranscript(d.events).items, hasChat: !!cur, loading: !!d.loadingChat && !!(cur && cur.session_id), creating: !!(cur && cur.creating), isLoose: !!cur && !cur.project_id, isRecipe: false, folder: cur ? cur.folder : '',
       // Dieselbe Karte über der Eingabe auch am Ende des Verlaufs: Kleine Bildschirme zeigen sie dort im Chat, große wie bisher über der Eingabe (gesteuert in styles.css).
       unten: () => werte.dock,

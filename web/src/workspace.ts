@@ -364,6 +364,32 @@ export class Workspace extends Component {
     }
   }
 
+  // Den laufenden Schritt abbrechen, damit der Agent diese Nachricht sofort liest. Der Server haelt den Durchgang
+  // an, wartet, bis er wirklich zu Ende ist, und gibt die Nachricht dann mit einem kurzen Hinweis hinein. Der Agent
+  // entscheidet selbst, ob er sie nur zur Kenntnis nimmt, seine Aufgabe aendert oder sofort antwortet.
+  async wartenUnterbrechen(id: string) {
+    const d = this.data; const c = d.chats[d.current]; if (!c) return;
+    const wq = this.wqStart();
+    const queued = wq.liste(c.id).find((n) => n.id === id);
+    const karte = ((this.state.wartet || {})[c.id] || []).find((x) => x.id === id);
+    const text = String((karte && karte.text) || (queued && queued.text) || '').trim();
+    if (!text) return;
+    if (!window.confirm('Der laufende Schritt wird abgebrochen, damit der Agent deine Nachricht sofort liest.\n\nEin halb fertiger Bau oder Schreibvorgang kann dabei abbrechen. Fortfahren?')) return;
+    const grund = karte || { id, text, ts: (queued && queued.ts) || Date.now(), ab: 0 };
+    const setze = (weg: string) => this.setState({ wartet: { ...(this.state.wartet || {}), [c.id]: [...((this.state.wartet || {})[c.id] || []).filter((x) => x.id !== id), { ...grund, weg }] } });
+    wq.entfernen(c.id, id);
+    this.notify('Wird unterbrochen …');
+    try {
+      const r = await api('/api/chats/' + c.id + '/direkt', { body: { text, unterbrechen: true } });
+      setze(r.weg);
+      this.notify(r.meldung || 'Unterbrochen');
+      if (r.weg === 'spaeter' && queued) wq.zurueck(c.id, queued);
+    } catch (e: any) {
+      if (queued) wq.zurueck(c.id, queued);
+      this.notify(e.message);
+    }
+  }
+
   // Eine wartende Nachricht loeschen: sie wird nie gesendet, weder beim naechsten Abholen noch sonst.
   wartenLoeschen(id: string) {
     const d = this.data; const c = d.chats[d.current]; if (!c) return;
