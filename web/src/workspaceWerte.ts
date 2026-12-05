@@ -69,8 +69,31 @@ export function werteVon(v: any) {
       showThinking: denken(s.thinkingOn), altAnsicht: !!(cur && (cur.verlauf || cur.lauf)), verlaufAnsicht: !!(cur && cur.verlauf),
       // Ohne Goose Sitzung gibt es keinen Verlauf zu laden: dann steht dort der leere Zustand statt eines Ladehinweises
       // Abgeschickte Nachrichten, die Goose noch nicht aufgegriffen hat: Sie erscheinen unter dem Verlauf als «wartet auf Verarbeitung»
-      wartend: cur ? (((s.wartet || {})[cur.id] || []).filter((w) => { const u = buildTranscript(d.events).items.filter((i) => i.kind === 'user'); if (Date.now() - w.ts > 900000) return false; if (w.lief && !cur.running) return false; /* Abgleich über Text und Zeitstempel: Die Zahl der Nutzernachrichten sinkt, sobald der Server alte Ereignisse abschneidet (Grenze 5000), und taugt dann nicht mehr */ return !u.some((i, k) => String(i.text).trim() === w.text.trim() && ((i as any).ts ? (i as any).ts >= w.ts - 5000 : k >= w.ab)); })) : [],
+      // Wartende Nachrichten: Die Warteschlange ist hier die Wahrheit. Was dort liegt, ist noch nicht beim Agenten und
+      // steht als Karte im Verlauf, und zwar jede Nachricht einzeln. Dazu kommen Karten mit dem Stand «eingefügt»
+      // oder «Durchgang gestartet», die zeigen, dass eine Nachricht schon unterwegs ist.
+      wartend: cur ? (() => {
+        const u = buildTranscript(d.events).items.filter((i) => i.kind === 'user');
+        // Abgleich über Text und Zeitstempel: Die Zahl der Nutzernachrichten sinkt, sobald der Server alte Ereignisse
+        // abschneidet (Grenze 5000), und taugt dann nicht mehr. Nachträglich gefundene Nachrichten haben keinen
+        // Zähler, sie werden nur über den Zeitstempel zugeordnet.
+        const gelesen = (t: string, ts: number) => u.some((i, k) => String(i.text).trim() === String(t).trim() && ((i as any).ts ? (i as any).ts >= ts - 5000 : k >= 1e9));
+        const liste: any[] = []; const ids = new Set<string>();
+        for (const n of (v.warteschlange ? v.warteschlange.liste(cur.id) : [])) {
+          if (gelesen(n.text, n.ts)) continue;
+          ids.add(n.id); liste.push({ id: n.id, text: n.text, ts: n.ts, ab: 0 });
+        }
+        for (const w of ((s.wartet || {})[cur.id] || [])) {
+          if (!w.weg || ids.has(w.id) || Date.now() - w.ts > 86400000) continue;
+          /* Der Agent hat nach dem Abschicken wieder etwas getan: die Nachricht ist gelesen, die Karte kann weg */
+          if (d.events.some((e: any) => (Number(e.ts) || 0) > w.ts && (e.sessionUpdate === 'agent_message_chunk' || e.sessionUpdate === 'tool_call'))) continue;
+          if (gelesen(w.text, w.ts)) continue;
+          liste.push(w);
+        }
+        return liste.sort((a, b) => a.ts - b.ts);
+      })() : [],
       onWartenSofort: (id: string) => { void v.wartenSofort(id); },
+      onWartenLoeschen: (id: string) => { v.wartenLoeschen(id); },
       items: buildTranscript(d.events).items, hasChat: !!cur, loading: !!d.loadingChat && !!(cur && cur.session_id), creating: !!(cur && cur.creating), isLoose: !!cur && !cur.project_id, isRecipe: false, folder: cur ? cur.folder : '',
       // Dieselbe Karte über der Eingabe auch am Ende des Verlaufs: Kleine Bildschirme zeigen sie dort im Chat, große wie bisher über der Eingabe (gesteuert in styles.css).
       unten: () => werte.dock,

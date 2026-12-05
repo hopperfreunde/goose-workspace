@@ -38,9 +38,12 @@ export type TranscriptProps = {
   rueckfrage?: Rueckfrage | null;
   onRueckfrage?: (id: string, antworten: { id: string; optionId?: string; text?: string }[]) => Promise<void> | void;
   // Schon abgeschickte Nachrichten, die Goose im laufenden Durchgang noch nicht aufgegriffen hat
-  wartend?: { id: string; text: string; ts: number; ab: number }[];
+  // weg: leer = wartet, 'eingefuegt' = liegt im Durchgang, 'durchgang' = neuer Durchgang gestartet
+  wartend?: { id: string; text: string; ts: number; ab: number; weg?: string }[];
   // Eine wartende Nachricht von Hand sofort an den Agenten geben
   onWartenSofort?: (id: string) => void;
+  // Eine wartende Nachricht loeschen, damit sie nie gesendet wird
+  onWartenLoeschen?: (id: string) => void;
   error: string | null;
   running: boolean;
   actSel: string | null;
@@ -227,11 +230,13 @@ export function Transcript(p: TranscriptProps) {
     }
   }
 
-  // Mehrere Nutzernachrichten hintereinander (etwa Nachtraege waehrend eines Laufs) standen als Kette
-  // untereinander und schoben die Antwort weg. Sichtbar bleibt die letzte, sie ersetzt die frueheren.
+  // Nur im Arbeitsverlauf (ein Protokoll, das lesbar bleiben soll) bleibt von mehreren Nutzernachrichten
+  // hintereinander die letzte stehen; sie sagt dort, wie viele fruehere sie ersetzt. Im normalen Chat
+  // stehen alle Nachrichten einzeln untereinander, so wie sie geschickt wurden.
   const ersetzt = new Map<string, number>();
   const sicht: Block[] = [];
-  for (let i = 0; i < blocks.length; i++) {
+  if (!p.verlaufAnsicht) sicht.push(...blocks);
+  else for (let i = 0; i < blocks.length; i++) {
     const b = blocks[i];
     if (b.kind === 'user') {
       let j = i; while (j + 1 < blocks.length && blocks[j + 1].kind === 'user') j++;
@@ -437,14 +442,15 @@ export function Transcript(p: TranscriptProps) {
             </div>
           )
           : assistant(b.parts, bi))}
-        {(p.wartend || []).slice(-1).map((w) => (
+        {(p.verlaufAnsicht ? (p.wartend || []).slice(-1) : (p.wartend || [])).map((w) => (
           <div key={w.id} className="msg" style={css('display:flex;flex-direction:column;align-items:flex-end;gap:6px')}>
             <div style={css('max-width:86%;padding:10px 14px;border-radius:14px;background:color-mix(in srgb,var(--acc) 7%,var(--pan2));border:1px dashed color-mix(in srgb,var(--acc) 34%,var(--bd));overflow-wrap:anywhere;white-space:pre-wrap;color:var(--tx)')}>{w.text}</div>
             <div style={css('display:flex;align-items:center;gap:5px;padding:0 8px;font-size:11.5px;color:var(--acc)')}>
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9" strokeDasharray="6 5"><animateTransform attributeName="transform" type="rotate" from="0 12 12" to="360 12 12" dur="2.4s" repeatCount="indefinite" /></circle></svg>
-              <span>wartet auf Verarbeitung</span>
-              {(p.wartend || []).length > 1 ? <span style={css('color:var(--mu)')}>· {(p.wartend || []).length - 1} frühere ersetzt</span> : null}
-              {p.onWartenSofort && (<button onClick={() => p.onWartenSofort?.(w.id)} title="Diese Nachricht sofort an den Agenten geben, ohne auf den naechsten Abhol-Takt zu warten" style={css('margin-left:4px;padding:2px 9px;border:1px solid var(--bd);border-radius:7px;background:var(--pan2);color:var(--tx);cursor:pointer;font-size:11px;font-family:inherit')}>{"Direkt senden"}</button>)}
+              <span>{w.weg === 'eingefuegt' ? 'eingefügt, wird beim nächsten Schritt gelesen' : w.weg === 'durchgang' ? 'als neuer Durchgang gestartet' : 'wartet auf Verarbeitung'}</span>
+              {p.verlaufAnsicht && (p.wartend || []).length > 1 ? <span style={css('color:var(--mu)')}>· {(p.wartend || []).length - 1} frühere ersetzt</span> : null}
+              {p.onWartenSofort && (<button onClick={() => p.onWartenSofort?.(w.id)} title="Diese Nachricht sofort an den Agenten geben, ohne auf den naechsten Abhol-Takt zu warten" style={css('margin-left:4px;padding:2px 9px;border:1px solid var(--bd);border-radius:7px;background:var(--pan2);color:var(--tx);cursor:pointer;font-size:11px;font-family:inherit')}>{w.weg === 'eingefuegt' || w.weg === 'durchgang' ? 'Nochmals senden' : 'Direkt senden'}</button>)}
+              {p.onWartenLoeschen && (<button onClick={() => p.onWartenLoeschen?.(w.id)} title="Diese Nachricht löschen. Sie wird dann nicht gesendet." style={css('padding:2px 9px;border:1px solid var(--bd);border-radius:7px;background:transparent;color:var(--mu);cursor:pointer;font-size:11px;font-family:inherit')}>{"Löschen"}</button>)}
             </div>
           </div>
         ))}

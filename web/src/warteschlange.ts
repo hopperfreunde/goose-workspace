@@ -68,6 +68,13 @@ export class Warteschlange {
     return n;
   }
 
+  // Eine Nachricht wieder vorn einreihen (etwa wenn das sofortige Senden nicht geklappt hat)
+  zurueck(chatId: string, n: WartendeNachricht) {
+    if ((this.q[chatId] || []).some((x) => x.id === n.id)) return;
+    (this.q[chatId] = this.q[chatId] || []).unshift(n);
+    this.sichern(); this.aendern();
+  }
+
   entfernen(chatId: string, id: string) {
     this.q[chatId] = (this.q[chatId] || []).filter((n) => n.id !== id);
     if (!this.q[chatId].length) delete this.q[chatId];

@@ -318,19 +318,20 @@ export class Workspace extends Component {
     // Die Eingabe bleibt während des Laufs offen: Die Nachricht gilt für den laufenden Durchgang und steht so lange
     // im Verlauf als «wartet auf Verarbeitung», bis Goose sie aufgegriffen hat (erkennbar an der neuen Nutzernachricht).
     const ab = buildTranscript(d.events).items.filter((i) => i.kind === 'user').length;
-    const eintrag = text ? { id: 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), text, ts: Date.now(), ab, lief: !!c.running } : null;
+    // Wartekarte und Warteschlange tragen dieselbe Kennung. Nur damit laesst sich genau diese Nachricht
+    // spaeter sofort senden oder loeschen, ohne eine andere zu treffen.
+    const wq = this.wqStart();
+    const n = wq.hinzufuegen(c.id, text, anh);
+    const eintrag = text ? { id: n.id, text, ts: n.ts, ab, lief: !!c.running } : null;
     if (eintrag) this.setState({ wartet: { ...(this.state.wartet || {}), [c.id]: [...((this.state.wartet || {})[c.id] || []), eintrag] } });
     this.setDraft(c.id, ''); if (anh.length) this.setState({ anh: { ...(this.state.anh || {}), [c.id]: [] } });
     try {
-      // Clientseitige Warteschlange: die Nachricht wird je Chat gesammelt und erst beim naechsten Abholen
-      // zugestellt. Shift+Enter stellt sofort zu, sonst wartet sie bis zum Polling-Takt.
-      const wq = this.wqStart();
-      wq.hinzufuegen(c.id, text, anh);
       const gleich = sofort || !c.running; /* Arbeitet der Agent noch nicht, geht die Nachricht gleich an ihn und loest ihn aus; nur bei laufendem Durchgang wartet sie */
       const zugestellt = gleich ? await wq.sofort(c.id) : false;
       if (gleich) this.notify(zugestellt ? 'Zugestellt' : 'Zustellung läuft, die Nachricht bleibt in der Warteschlange');
       else this.notify('In der Warteschlange (' + wq.anzahl(c.id) + ' wartend). Zustellung beim nächsten Abholen, Shift+Enter stellt sofort zu');
     } catch (e) {
+      wq.entfernen(c.id, n.id);
       this.setDraft(c.id, text); if (anh.length) this.setState({ anh: { ...(this.state.anh || {}), [c.id]: anh } });
       if (eintrag) this.setState({ wartet: { ...(this.state.wartet || {}), [c.id]: ((this.state.wartet || {})[c.id] || []).filter((w) => w.id !== eintrag.id) } });
       this.notify(e.message);
@@ -338,15 +339,37 @@ export class Workspace extends Component {
   }
 
   // Eine wartende Nachricht von Hand sofort zustellen (Knopf «Direkt senden» im Verlauf), ohne auf den
-  // Abhol-Takt zu warten. Liegt sie nicht mehr in der Warteschlange, wird sie dort wieder eingesetzt.
+  // Abhol-Takt zu warten. Der Server gibt sie innerhalb von 30 Sekunden in den laufenden Durchgang oder
+  // startet damit einen neuen; laeuft ein Werkzeug, bleibt sie in der Warteschlange.
   async wartenSofort(id: string) {
     const d = this.data; const c = d.chats[d.current]; if (!c) return;
-    const w = ((this.state.wartet || {})[c.id] || []).find((x) => x.id === id);
-    if (!w || !String(w.text || '').trim()) return;
     const wq = this.wqStart();
-    if (!wq.liste(c.id).some((n) => n.text === w.text)) wq.hinzufuegen(c.id, w.text);
-    const ok = await wq.sofort(c.id);
-    this.notify(ok ? 'Sofort zugestellt' : 'Zustellung laeuft, die Nachricht bleibt in der Warteschlange');
+    // Die Nachricht kann aus dieser Sitzung stammen (Karte im Zustand) oder aus einer frueheren, dann steht sie nur
+    // noch in der Warteschlange. Beides muss sich sofort senden lassen.
+    const queued = wq.liste(c.id).find((n) => n.id === id);
+    const karte = ((this.state.wartet || {})[c.id] || []).find((x) => x.id === id);
+    const text = String((karte && karte.text) || (queued && queued.text) || '').trim();
+    if (!text) return;
+    const grund = karte || { id, text, ts: (queued && queued.ts) || Date.now(), ab: 0 };
+    const setze = (weg: string) => this.setState({ wartet: { ...(this.state.wartet || {}), [c.id]: [...((this.state.wartet || {})[c.id] || []).filter((x) => x.id !== id), { ...grund, weg }] } });
+    wq.entfernen(c.id, id);
+    try {
+      const r = await api('/api/chats/' + c.id + '/direkt', { body: { text } });
+      setze(r.weg);
+      this.notify(r.meldung || 'Gesendet');
+      if (r.weg === 'spaeter' && queued) wq.zurueck(c.id, queued);
+    } catch (e: any) {
+      if (queued) wq.zurueck(c.id, queued);
+      this.notify(e.message);
+    }
+  }
+
+  // Eine wartende Nachricht loeschen: sie wird nie gesendet, weder beim naechsten Abholen noch sonst.
+  wartenLoeschen(id: string) {
+    const d = this.data; const c = d.chats[d.current]; if (!c) return;
+    this.wqStart().entfernen(c.id, id);
+    this.setState({ wartet: { ...(this.state.wartet || {}), [c.id]: ((this.state.wartet || {})[c.id] || []).filter((w) => w.id !== id) } });
+    this.notify('Nachricht aus der Warteschlange gelöscht');
   }
 
   // Warteschlange anlegen und das Polling starten. Auch ohne neue Nachricht werden damit gespeicherte
@@ -358,6 +381,9 @@ export class Workspace extends Component {
       (t) => this.notify(t),
       () => this.setState({ wqRev: Date.now() }));
     this.warteschlange.start();
+    // Gespeicherte Nachrichten aus einer frueheren Sitzung stehen jetzt in der Warteschlange und sollen sofort
+    // als Karte im Verlauf erscheinen, damit sie sich senden oder loeschen lassen.
+    this.setState({ wqRev: Date.now() });
     return this.warteschlange;
   }
 

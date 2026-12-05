@@ -2,6 +2,7 @@
 import { ablaufChats, isRunChat, zielFragen, post as verlaufPost } from '../laeufer/verlauf.ts';
 import { runner } from '../laeufer/runner.ts';
 import * as wiedervorholen from '../wiedervorholen.ts';
+import * as nachschub from '../nachschub.ts';
 import * as plan from '../plan.ts';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -141,6 +142,21 @@ export async function routenChats(req: http.IncomingMessage, res: http.ServerRes
         }
         haupt.runPrompt(c, text, extra);
         return haupt.json(res, 202, { started: true });
+      }
+      // «Direkt senden»: eine Nachricht aus der Warteschlange ohne Umweg zustellen. Der Server versucht es
+      // hoechstens 30 Sekunden lang und bricht dabei keinen laufenden Werkzeugaufruf ab (siehe nachschub.ts).
+      if (m === 'POST' && action === 'direkt') {
+        const b = await haupt.readBody(req);
+        const text = String(b.text || '').trim();
+        if (!text) throw haupt.httpError(400, 'Leere Nachricht');
+        if (ablaufChats.has(c.id)) { await haupt.ensureLoaded(c); runner.answer(ablaufChats.get(c.id)!, text); return haupt.json(res, 200, { weg: 'eingefuegt', ms: 0, meldung: 'An den Ablauf übergeben' }); }
+        if (!c.session_id) throw haupt.httpError(409, 'Der Chat wird noch angelegt. Bitte kurz warten.');
+        await haupt.ensureLoaded(c);
+        const ld = haupt.L(c.id);
+        if (ld.unterbrochen) { ld.unterbrochen = null; wiedervorholen.vergessen(haupt.ROOT, c.id); }
+        const erg = await nachschub.senden({ L: haupt.L, goose: haupt.goose, runPrompt: (cc: any, t: string) => haupt.runPrompt(cc, t), log: (t: string) => console.log(t) }, c, text);
+        haupt.pushChat(c.id);
+        return haupt.json(res, 200, erg);
       }
       if (m === 'POST' && action === 'rewind') {
         // Bearbeiten und Wiederholen: Verlauf ab einer Nutzernachricht abschneiden und neu senden.
