@@ -450,7 +450,8 @@ export function Transcript(p: TranscriptProps) {
               <span>{w.weg === 'eingefuegt' ? 'eingefügt, wird beim nächsten Schritt gelesen' : w.weg === 'durchgang' ? 'als neuer Durchgang gestartet' : 'wartet auf Verarbeitung'}</span>
               {p.verlaufAnsicht && (p.wartend || []).length > 1 ? <span style={css('color:var(--mu)')}>· {(p.wartend || []).length - 1} frühere ersetzt</span> : null}
               {p.onWartenSofort && (<button onClick={() => p.onWartenSofort?.(w.id)} title="Diese Nachricht sofort an den Agenten geben, ohne auf den naechsten Abhol-Takt zu warten" style={css('margin-left:4px;padding:2px 9px;border:1px solid var(--bd);border-radius:7px;background:var(--pan2);color:var(--tx);cursor:pointer;font-size:11px;font-family:inherit')}>{w.weg === 'eingefuegt' || w.weg === 'durchgang' ? 'Nochmals senden' : 'Direkt senden'}</button>)}
-              {p.onWartenLoeschen && (<button onClick={() => p.onWartenLoeschen?.(w.id)} title="Diese Nachricht löschen. Sie wird dann nicht gesendet." style={css('padding:2px 9px;border:1px solid var(--bd);border-radius:7px;background:transparent;color:var(--mu);cursor:pointer;font-size:11px;font-family:inherit')}>{"Löschen"}</button>)}
+              {/* Löschen nur solange die Nachricht wirklich noch wartet: was schon im Durchgang liegt, lässt sich nicht zurückholen */}
+              {p.onWartenLoeschen && (!w.weg || w.weg === 'spaeter') && (<button onClick={() => p.onWartenLoeschen?.(w.id)} title="Diese Nachricht löschen. Sie wird dann nicht gesendet." style={css('padding:2px 9px;border:1px solid var(--bd);border-radius:7px;background:transparent;color:var(--mu);cursor:pointer;font-size:11px;font-family:inherit')}>{"Löschen"}</button>)}
             </div>
           </div>
         ))}
