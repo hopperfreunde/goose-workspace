@@ -76,8 +76,11 @@ export function werteVon(v: any) {
         const u = buildTranscript(d.events).items.filter((i) => i.kind === 'user');
         // Abgleich über Text und Zeitstempel: Die Zahl der Nutzernachrichten sinkt, sobald der Server alte Ereignisse
         // abschneidet (Grenze 5000), und taugt dann nicht mehr. Nachträglich gefundene Nachrichten haben keinen
-        // Zähler, sie werden nur über den Zeitstempel zugeordnet.
-        const gelesen = (t: string, ts: number) => u.some((i, k) => String(i.text).trim() === String(t).trim() && ((i as any).ts ? (i as any).ts >= ts - 5000 : k >= 1e9));
+        // Zähler, sie werden nur über den Zeitstempel zugeordnet. Die Toleranz ist absichtlich klein (1,5 s):
+        // eine wartende Nachricht gilt nur dann als gelesen, wenn der Verlaufseintrag NACH ihr entstanden ist.
+        // Sonst verschluckt eine zweite gleiche Nachricht («ok», «weiter») die erste Fundstelle und die Karte
+        // der noch wartenden Nachricht bliebe unsichtbar.
+        const gelesen = (t: string, ts: number) => u.some((i, k) => String(i.text).trim() === String(t).trim() && ((i as any).ts ? (i as any).ts >= ts - 1500 : k >= 1e9));
         const liste: any[] = []; const ids = new Set<string>();
         for (const n of (v.warteschlange ? v.warteschlange.liste(cur.id) : [])) {
           if (gelesen(n.text, n.ts)) continue;

@@ -128,6 +128,7 @@ const haupt = {
   get llSaveMeta() { return llSaveMeta; },
   get llView() { return llView; },
   get login() { return login; }, set login(v: typeof login) { login = v; },
+  get merkeSteuerung() { return merkeSteuerung; },
   get mitPlanerLauf() { return mitPlanerLauf; },
   get needChat() { return needChat; },
   get needSession() { return needSession; },
@@ -1163,6 +1164,25 @@ async function runPrompt(c: Chat, text: string, extra?: { blocks: any[]; label: 
   return res;
 }
 
+
+// Eine Nachricht, die waehrend eines Durchgangs nachgeschoben wurde (steer), meldet Goose live nicht zurueck;
+// das tut es bei Nutzernachrichten grundsaetzlich nicht (siehe runPrompt). Sie wird deshalb hier genauso als
+// Nutzernachricht eingefuegt. Ohne das verschwindet sie scheinbar: aus der Warteschlange ist sie raus, im
+// Verlauf taucht sie nie auf. Beim Neuladen ersetzt Gooses eigener Verlauf diese Ereignisse.
+function merkeSteuerung(c: Chat, text: string) {
+  const l = L(c.id);
+  // Falls Goose die Nachricht doch selbst zurueckmeldet (wenige Sekunden zuvor), nicht doppelt eintragen.
+  const gleich = String(text || '').trim();
+  const schonDa = gleich && l.events.slice(-40).some((e: any) => e?.sessionUpdate === 'user_message_chunk'
+    && e?.content?.type === 'text' && String(e.content.text || '').trim() === gleich
+    && Number(e.ts) > 0 && Date.now() - Number(e.ts) < 5000);
+  if (schonDa) return;
+  const ev = { sessionUpdate: 'user_message_chunk', content: { type: 'text', text }, messageId: 'local-' + crypto.randomUUID(), ts: Date.now() };
+  l.events.push(ev);
+  trimEvents(l.events);
+  broadcast({ type: 'event', chatId: c.id, ev });
+  pushChat(c.id);
+}
 
 // LiteLLM wurde waehrend eines Durchgangs neu gestartet (meist vom Agenten selbst): Sobald der Dienst wieder
 // antwortet, wird der Chat mit einem kurzen Hinweis erneut angestossen. Der Agent entscheidet dann selbst,

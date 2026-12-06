@@ -321,20 +321,20 @@ export class Workspace extends Component {
     // Wartekarte und Warteschlange tragen dieselbe Kennung. Nur damit laesst sich genau diese Nachricht
     // spaeter sofort senden oder loeschen, ohne eine andere zu treffen.
     const wq = this.wqStart();
-    const n = wq.hinzufuegen(c.id, text, anh);
-    const eintrag = text ? { id: n.id, text, ts: n.ts, ab, lief: !!c.running } : null;
-    if (eintrag) this.setState({ wartet: { ...(this.state.wartet || {}), [c.id]: [...((this.state.wartet || {})[c.id] || []), eintrag] } });
+    // Auch eine Nachricht mit nur einem Bild braucht Text: der Server macht daraus «Siehe Anhang.».
+    // Damit steht sie in der Warteschlange vollstaendig und laesst sich auch nach einem Neuladen zustellen.
+    const n = wq.hinzufuegen(c.id, text || (anh.length ? 'Siehe Anhang.' : ''), anh);
+    const eintrag = { id: n.id, text: n.text, ts: n.ts, ab, lief: !!c.running };
+    this.setState({ wartet: { ...(this.state.wartet || {}), [c.id]: [...((this.state.wartet || {})[c.id] || []), eintrag] } });
     this.setDraft(c.id, ''); if (anh.length) this.setState({ anh: { ...(this.state.anh || {}), [c.id]: [] } });
     try {
       const gleich = sofort || !c.running; /* Arbeitet der Agent noch nicht, geht die Nachricht gleich an ihn und loest ihn aus; nur bei laufendem Durchgang wartet sie */
       const zugestellt = gleich ? await wq.sofort(c.id) : false;
       if (gleich) this.notify(zugestellt ? 'Zugestellt' : 'Zustellung läuft, die Nachricht bleibt in der Warteschlange');
       else this.notify('In der Warteschlange (' + wq.anzahl(c.id) + ' wartend). Zustellung beim nächsten Abholen, Shift+Enter stellt sofort zu');
-    } catch (e) {
-      wq.entfernen(c.id, n.id);
-      this.setDraft(c.id, text); if (anh.length) this.setState({ anh: { ...(this.state.anh || {}), [c.id]: anh } });
-      if (eintrag) this.setState({ wartet: { ...(this.state.wartet || {}), [c.id]: ((this.state.wartet || {})[c.id] || []).filter((w) => w.id !== eintrag.id) } });
-      this.notify(e.message);
+    } catch (e: any) {
+      // Nicht zustellbar heisst nicht verloren: die Nachricht bleibt in der Warteschlange stehen.
+      this.notify('Nicht zugestellt, die Nachricht bleibt in der Warteschlange: ' + (e && e.message ? e.message : 'unbekannter Fehler'));
     }
   }
 
@@ -348,19 +348,28 @@ export class Workspace extends Component {
     // noch in der Warteschlange. Beides muss sich sofort senden lassen.
     const queued = wq.liste(c.id).find((n) => n.id === id);
     const karte = ((this.state.wartet || {})[c.id] || []).find((x) => x.id === id);
-    const text = String((karte && karte.text) || (queued && queued.text) || '').trim();
-    if (!text) return;
+    const text = String((queued && queued.text) || (karte && karte.text) || '').trim();
+    const hatAnhang = !!(queued && queued.anhaenge && queued.anhaenge.length);
+    if (!text && !hatAnhang) return;
     const grund = karte || { id, text, ts: (queued && queued.ts) || Date.now(), ab: 0 };
+    // Der Takt stellt dieselbe Nachricht vielleicht gerade zu. Dann nicht ein zweites Mal schicken.
+    if (wq.laeuftGerade(id)) { this.notify('Diese Nachricht wird gerade zugestellt, bitte einen Moment'); return; }
     const setze = (weg: string) => this.setState({ wartet: { ...(this.state.wartet || {}), [c.id]: [...((this.state.wartet || {})[c.id] || []).filter((x) => x.id !== id), { ...grund, weg }] } });
-    wq.entfernen(c.id, id);
+    // Erst belegen, dann senden. Die Nachricht wird aus der Warteschlange erst entfernt, wenn die Zustellung
+    // wirklich geklappt hat; der Takt laesst sie waehrenddessen in Ruhe.
+    wq.belegen(id);
     try {
-      const r = await api('/api/chats/' + c.id + '/direkt', { body: { text } });
-      setze(r.weg);
-      this.notify(r.meldung || 'Gesendet');
-      if (r.weg === 'spaeter' && queued) wq.zurueck(c.id, queued);
+      // Mit Anhang geht derselbe Weg wie beim Abholen, damit das Bild mitkommt und nicht verloren geht.
+      const r = hatAnhang
+        ? await api('/api/chats/' + c.id + '/prompt', { body: { text, anhaenge: queued!.anhaenge!.map((a: any) => ({ name: a.name, mime: a.mime, data: a.data })) } })
+        : await api('/api/chats/' + c.id + '/direkt', { body: { text } });
+      const weg = String(r.weg || (r.steered ? 'eingefuegt' : 'durchgang'));
+      setze(weg);
+      this.notify(r.meldung || (weg === 'spaeter' ? 'Die Nachricht bleibt in der Warteschlange' : 'Gesendet'));
+      if (weg === 'spaeter') wq.freigeben(id); else wq.entfernen(c.id, id);
     } catch (e: any) {
-      if (queued) wq.zurueck(c.id, queued);
-      this.notify(e.message);
+      wq.freigeben(id);
+      this.notify('Nicht zugestellt, die Nachricht bleibt in der Warteschlange: ' + (e && e.message ? e.message : 'unbekannter Fehler'));
     }
   }
 
@@ -372,21 +381,24 @@ export class Workspace extends Component {
     const wq = this.wqStart();
     const queued = wq.liste(c.id).find((n) => n.id === id);
     const karte = ((this.state.wartet || {})[c.id] || []).find((x) => x.id === id);
-    const text = String((karte && karte.text) || (queued && queued.text) || '').trim();
+    const text = String((queued && queued.text) || (karte && karte.text) || '').trim();
     if (!text) return;
     if (!window.confirm('Der laufende Schritt wird abgebrochen, damit der Agent deine Nachricht sofort liest.\n\nEin halb fertiger Bau oder Schreibvorgang kann dabei abbrechen. Fortfahren?')) return;
     const grund = karte || { id, text, ts: (queued && queued.ts) || Date.now(), ab: 0 };
+    if (wq.laeuftGerade(id)) { this.notify('Diese Nachricht wird gerade zugestellt, bitte einen Moment'); return; }
     const setze = (weg: string) => this.setState({ wartet: { ...(this.state.wartet || {}), [c.id]: [...((this.state.wartet || {})[c.id] || []).filter((x) => x.id !== id), { ...grund, weg }] } });
-    wq.entfernen(c.id, id);
+    // Auch hier gilt: erst belegen, dann senden, und erst nach der Zusage aus der Warteschlange nehmen.
+    wq.belegen(id);
     this.notify('Wird unterbrochen …');
     try {
       const r = await api('/api/chats/' + c.id + '/direkt', { body: { text, unterbrechen: true } });
-      setze(r.weg);
+      const weg = String(r.weg || 'durchgang');
+      setze(weg);
       this.notify(r.meldung || 'Unterbrochen');
-      if (r.weg === 'spaeter' && queued) wq.zurueck(c.id, queued);
+      if (weg === 'spaeter') wq.freigeben(id); else wq.entfernen(c.id, id);
     } catch (e: any) {
-      if (queued) wq.zurueck(c.id, queued);
-      this.notify(e.message);
+      wq.freigeben(id);
+      this.notify('Nicht zugestellt, die Nachricht bleibt in der Warteschlange: ' + (e && e.message ? e.message : 'unbekannter Fehler'));
     }
   }
 

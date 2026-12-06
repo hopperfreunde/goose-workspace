@@ -138,6 +138,9 @@ export async function routenChats(req: http.IncomingMessage, res: http.ServerRes
           if (!l.runId) throw haupt.httpError(409, 'Der Lauf startet gerade, bitte kurz warten');
           if (extra) throw haupt.httpError(409, 'Während eines laufenden Durchgangs gehen nur Textnachrichten. Anhänge nach dem Durchgang senden.');
           const r = await haupt.goose.steer(sid, l.runId, text);
+          // Nachgeschobene Nachrichten meldet Goose live nicht zurueck: selbst eintragen, damit sie im Verlauf steht.
+          haupt.merkeSteuerung(c, text);
+          haupt.pushChat(c.id);
           return haupt.json(res, 200, { steered: true, ...r });
         }
         haupt.runPrompt(c, text, extra);
@@ -160,6 +163,9 @@ export async function routenChats(req: http.IncomingMessage, res: http.ServerRes
         if (unterbrechen && isRunChat(c)) throw haupt.httpError(409, 'In einem Lauf der Vorhabenliste wird nicht unterbrochen');
         const anschluss = { L: haupt.L, goose: haupt.goose, cancel: (sid: string) => haupt.goose.cancel(sid), runPrompt: (cc: any, t: string) => haupt.runPrompt(cc, t), log: (t: string) => console.log(t) };
         const erg = unterbrechen ? await nachschub.unterbrechen(anschluss, c, text) : await nachschub.senden(anschluss, c, text);
+        // «eingefuegt» heisst: die Nachricht liegt im laufenden Durchgang. Goose zeigt sie nicht von selbst an.
+        // Bei «durchgang» und «unterbrochen» traegt runPrompt sie bereits selbst ein.
+        if (erg.weg === 'eingefuegt') haupt.merkeSteuerung(c, text);
         haupt.pushChat(c.id);
         return haupt.json(res, 200, erg);
       }
