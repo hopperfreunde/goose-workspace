@@ -11,6 +11,25 @@ const mono = "font-family:'JetBrains Mono',monospace;";
 const btn = 'flex:0 0 auto;height:28px;padding:0 10px;border:1px solid var(--bd);border-radius:7px;background:transparent;color:var(--tx);cursor:pointer;font-size:12px;';
 const chip = (an: boolean) => 'flex:0 0 auto;height:24px;min-width:38px;padding:0 8px;border:1px solid ' + (an ? 'var(--acc)' : 'var(--bd)') + ';border-radius:999px;background:' + (an ? 'var(--acc)' : 'transparent') + ';color:' + (an ? 'var(--onacc)' : 'var(--mu)') + ';cursor:pointer;font-size:11.5px;' + mono;
 
+// Bausteine für die leere Ansicht: ein Klick legt einen fertigen Auftrag in die Eingabe des Chats.
+const VORSCHLAEGE: { knopf: string; text: string }[] = [
+  {
+    knopf: 'Webseite',
+    text: 'Baue mir eine Startseite für das Café „Kornblume“: Speisekarte, Öffnungszeiten, ein Knopf zum Reservieren, auf Deutsch und mit erfundenen Beispieldaten. '
+      + 'Schreib sie als Artefakt (```artefakt titel="Café Kornblume") damit ich sie hier anklicken und ausprobieren kann.',
+  },
+  {
+    knopf: 'Formular',
+    text: 'Baue mir ein Anmeldeformular mit Prüfung der Eingaben: leere Felder und ein zu kurzes Passwort werden gemeldet, nach dem Absenden erscheint eine Bestätigung. '
+      + 'Schreib es als Artefakt (```artefakt titel="Anmeldung") damit ich es hier ausprobieren kann.',
+  },
+  {
+    knopf: 'Dashboard',
+    text: 'Baue mir ein Dashboard mit drei Kennzahlen, einem Balkendiagramm und einem Umschalter zwischen Tag und Woche, mit erfundenen Beispieldaten. '
+      + 'Schreib es als Artefakt (```artefakt titel="Dashboard") damit ich es hier anklicken kann.',
+  },
+];
+
 type Fehler = { art: string; text: string } | null;
 export type ArtefaktPanelProps = {
   chatId: string | null;
@@ -95,11 +114,30 @@ export function ArtefaktPanel({ chatId, projektId, events, want, notify, setDraf
   };
 
   if (!chatId) return <div style={css('padding:16px;font-size:13px;color:var(--mu)')}>Die Vorschau gehört zu einem Chat. Wähle links einen Chat.</div>;
+  const vorschlag = (t: string) => {
+    if (!setDraft) { notify('Bitte im Chat darum bitten, dann erscheint die Vorschau hier.'); return; }
+    setDraft(t); notify('Der Auftrag liegt in der Eingabe, du kannst ihn losschicken');
+  };
+
   if (!artefakte.length) {
     return (
-      <div style={css('padding:16px;display:flex;flex-direction:column;gap:8px;font-size:13px;color:var(--mu)')}>
-        <div style={css('font-weight:600;color:var(--tx)')}>Noch kein Artefakt in diesem Chat</div>
-        <div>Bittet man im Chat um eine Oberfläche, eine Seite oder ein Prototyp, schreibt Goose einen Block mit dem Kennzeichen „artefakt“. Er erscheint dann hier als lebendige Vorschau: man kann klicken, tippen und blättern.</div>
+      <div style={css('padding:16px;display:flex;flex-direction:column;gap:12px;font-size:13px;color:var(--mu)')}>
+        <div style={css('display:flex;flex-direction:column;gap:8px')}>
+          <div style={css('font-weight:600;color:var(--tx)')}>Hier entstehen die Vorschauen aus diesem Chat</div>
+          <div>Diese Fläche ist immer da, auch wenn noch nichts gebaut ist. Bittet man im Chat um eine Oberfläche, eine Seite oder einen Prototyp, schreibt Goose einen Block mit dem Kennzeichen „artefakt“. Er erscheint dann hier als lebendige Seite, in der man klicken, tippen und blättern kann.</div>
+        </div>
+        <div style={css('display:flex;flex-direction:column;gap:6px')}>
+          <div style={css('font-size:12px;font-weight:600;color:var(--tx)')}>Oder gleich einen Vorschlag in die Eingabe legen</div>
+          <div style={css('display:flex;flex-wrap:wrap;gap:6px')}>
+            {VORSCHLAEGE.map((w) => (
+              <button key={w.knopf} onClick={() => vorschlag(w.text)} title="Setzt einen fertigen Auftrag in das Eingabefeld des Chats"
+                style={css('height:28px;padding:0 12px;border:1px solid var(--bd);border-radius:8px;background:transparent;color:var(--tx);cursor:pointer;font-size:12px')}>
+                {w.knopf}
+              </button>
+            ))}
+          </div>
+          <div style={css('font-size:11.5px;color:var(--mu)')}>Der Vorschlag landet nur in der Eingabe. Abschicken entscheidest du.</div>
+        </div>
       </div>
     );
   }
