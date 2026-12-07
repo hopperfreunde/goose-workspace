@@ -19,6 +19,10 @@ import { WEITER } from './weiter.ts';
 let haupt: Haupt;
 export function init(h: Haupt) { haupt = h; }
 
+// Ein abgelehnter ElevenLabs-Schlüssel (401) wird zehn Minuten lang nicht mehr gefragt.
+// Vorher lief jede Diktatstück in den Fehler und kostete Zeit, obwohl der Schlüssel tot war.
+let elevenSperreBis = 0;
+
 export async function routenAnbieter(req: http.IncomingMessage, res: http.ServerResponse, url: URL, m: string, parts: string[]) {
     // ---- LiteLLM: Rollen und Modelle ----
     if (url.pathname === '/api/rollen' && m === 'GET') { const v: any = await haupt.llView(false); return haupt.json(res, 200, { rollen: v.ok ? v.roles.filter((r: any) => !r.empty || zugang.parse(haupt.db.getSetting('zugang'))[String(r.name).replace(/^rolle-/, '')]).map((r: any) => ({ name: r.name, anzeige: r.anzeige, art: r.art, desc: r.desc || '' })) : [] }); }
@@ -144,7 +148,7 @@ export async function routenAnbieter(req: http.IncomingMessage, res: http.Server
     if (url.pathname === '/api/dictation' && m === 'GET') {
       const ml = await haupt.goose.request('_goose/unstable/dictation/models/list', {}, 20000);
       const val = async (k: string) => { try { return (await haupt.goose.configRead(k))?.value ?? ''; } catch { return ''; } };
-      return haupt.json(res, 200, { models: ml.models, model: await val('LOCAL_WHISPER_MODEL'), language: await val('LOCAL_WHISPER_LANGUAGE'), azure: !!ttsCfg().key, eleven: !!haupt.db.getSetting('ttsElevenKey'), sttEngine: haupt.db.getSetting('sttEngine') || 'auto', cleanRole: diktatRolle(), roles: ((await haupt.llView().catch(() => null))?.roles || []).map((r: any) => r.name) });
+      return haupt.json(res, 200, { models: ml.models, model: await val('LOCAL_WHISPER_MODEL'), language: await val('LOCAL_WHISPER_LANGUAGE'), azure: !!ttsCfg().key, eleven: !!haupt.db.getSetting('ttsElevenKey'), elevenAbgelehnt: Date.now() < elevenSperreBis, sttEngine: haupt.db.getSetting('sttEngine') || 'auto', cleanRole: diktatRolle(), roles: ((await haupt.llView().catch(() => null))?.roles || []).map((r: any) => r.name) });
     }
     if (url.pathname === '/api/dictation/download' && m === 'POST') {
       const b = await haupt.readBody(req); if (!/^(tiny|base|small|medium)$/.test(String(b.modelId))) throw haupt.httpError(400, 'Unbekanntes Modell');
@@ -165,13 +169,18 @@ export async function routenAnbieter(req: http.IncomingMessage, res: http.Server
       const mime = String(b.mimeType || 'audio/wav'); if (!/^audio\/[\w.+-]+$/.test(mime)) throw haupt.httpError(400, 'Ungültiger Audiotyp');
       const lang = String((await haupt.goose.configRead('LOCAL_WHISPER_LANGUAGE').catch(() => null))?.value || 'de');
       const eng = haupt.db.getSetting('sttEngine') || 'auto'; let roh: string | null = null; let quelle = 'whisper';
+      // Der noch offene Satz des vorigen Blocks, damit der Übergang zwischen zwei Aufnahmen sauber anschließt.
+      const rest = String(b.rest || '').slice(0, 600);
       const wav = mime === 'audio/wav' ? Buffer.from(audio, 'base64') : null;
-      if (eng === 'eleven' && haupt.db.getSetting('ttsElevenKey')) { try { roh = await elevenStt(Buffer.from(audio, 'base64'), mime, lang); quelle = 'elevenlabs'; } catch (e: any) { console.warn('ElevenLabs Diktat:', e.message); } }
+      if (eng === 'eleven' && haupt.db.getSetting('ttsElevenKey') && Date.now() > elevenSperreBis) {
+        try { roh = await elevenStt(Buffer.from(audio, 'base64'), mime, lang); quelle = 'elevenlabs'; }
+        catch (e: any) { console.warn('ElevenLabs Diktat:', e.message); if (/401/.test(String(e.message))) { elevenSperreBis = Date.now() + 10 * 60 * 1000; console.warn('ElevenLabs Diktat: Schlüssel wird abgelehnt, zehn Minuten lang nicht mehr gefragt. Es übernimmt Azure oder das lokale Whisper.'); } }
+      }
       if (roh === null && ttsCfg().key && eng !== 'whisper' && wav && wav.length < 1_900_000) { // bis etwa 60 Sekunden, darüber nimmt das lokale Whisper
         try { roh = await azureStt(wav, sttLang(lang)); quelle = 'azure'; } catch (e: any) { console.warn('Azure Diktat:', e.message); }
       }
       if (roh === null) { const r = await haupt.goose.request('_goose/unstable/dictation/transcribe', { audio, mimeType: mime, provider: 'local' }, 120000); roh = String(r?.text || ''); quelle = 'whisper'; }
-      return haupt.json(res, 200, { text: await bereinigeDiktat(roh), roh, quelle });
+      return haupt.json(res, 200, { text: await bereinigeDiktat(roh, rest), roh, quelle });
     }
     // ---- GitHub (gh) und Git Identität ----
     if (url.pathname === '/api/github' && m === 'GET') {

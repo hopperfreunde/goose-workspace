@@ -46,6 +46,19 @@ export function anhaengen(bisher: string, neu: string): string {
   return /\s$/.test(a) ? a + b : a + ' ' + b;
 }
 
+// Zerlegt einen Text in vollständige Sätze und den noch offenen Rest.
+// Der offene Rest bleibt außerhalb des Eingabefelds und wird beim nächsten Block als Anschluss mitgeschickt,
+// damit ein Satz über die Blockgrenze hinweg als ein Satz bereinigt wird und nicht in zwei zerfällt.
+export function teileSatz(text: string): { fertig: string; rest: string } {
+  const t = String(text || '').trim();
+  if (!t) return { fertig: '', rest: '' };
+  const re = /[.!?…]["'»)\]]*(\s|$)/g;
+  let ende = 0; let m: RegExpExecArray | null;
+  while ((m = re.exec(t))) ende = m.index + m[0].length;
+  if (ende <= 0) return { fertig: '', rest: t };
+  return { fertig: t.slice(0, ende).trim(), rest: t.slice(ende).trim() };
+}
+
 // Aufnahme starten. Der Mikrofonzugriff wird hier erbeten, damit der Aufrufer nur stop oder abbrechen braucht.
 export async function stueckelStarten(opts: StueckelOptionen = {}): Promise<Stueckel> {
   const MR = (window as any).MediaRecorder;

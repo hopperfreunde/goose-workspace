@@ -22,9 +22,29 @@ Der Server brauchte keine Änderung. Jedes Stück ist eine vollständige, für s
 Sekunden, also etwa 960 KB WAV; das liegt weit unter der Grenze von 8 MB je Anfrage, und der Azure-Weg greift
 weiterhin für Stücke unter 1,9 MB.
 
+## Stand seit dem 7. Dezember 2026: Nahtstelle und Frist der Textbereinigung
+
+Zwei Ursachen für schlecht zusammengesetzte Sätze sind behoben:
+
+- **Nahtstelle.** Bisher bekam die Textbereinigung jedes Stück allein zu sehen. Ein Satz, der über eine
+  Stückgrenze lief, wurde zweimal bereinigt und zerfiel in zwei Sätze; an der Nahtstelle standen doppelte
+  Wörter. Jetzt bleibt der noch offene Satz am Ende eines Stücks außerhalb des Eingabefelds, geht als Feld
+  `rest` an den Server und wird zusammen mit dem nächsten Stück bereinigt. Der Server gibt immer den ganzen
+  Text aus `rest` und neuem Stück zurück; die Oberfläche setzt nur die vollständigen Sätze ein und behält den
+  Rest zurück. Wächst der Rest über 320 Zeichen, wird er doch eingesetzt, damit beim Sprechen nichts hängt.
+  Die Zerlegung macht `teileSatz` in `web/src/diktatStueckel.ts`.
+- **Frist.** Die Bereinigung hatte eine Frist von drei Sekunden und fiel bei Überschreitung still auf den
+  Rohtext zurück. Gemessen braucht das Modell für ein 30-Sekunden-Stück 2,5 bis 3 Sekunden, beim ersten
+  Aufruf länger; ein erheblicher Teil der Stücke kam deshalb unbereinigt mit Stotterern und Versprechern an.
+  Die Frist ist jetzt `DIKTAT_FRIST_MS` = 12 Sekunden in `server/sprache.ts`, und jeder Rückfall steht mit
+  Grund im Serverprotokoll.
+
+Dazu wird ein abgelehnter ElevenLabs-Schlüssel (Antwort 401) zehn Minuten lang nicht mehr gefragt; die
+Erkennung geht dann sofort an Azure und die Einstellungsseite sagt, dass der Schlüssel abgelehnt wird.
+
 Bewusste Kompromisse:
 
-- An den Stückgrenzen kann ein Satz zerschnitten werden. Die Textbereinigung arbeitet je Stück, deshalb stehen dort gegebenenfalls Satzzeichen und Absätze, die nicht zum ganzen Diktat passen.
+- An den Stückgrenzen bleibt der offene Satz bis zu einen Block lang unsichtbar. Dafür passen die Sätze danach zusammen.
 - Je Stück fallen ein Erkennungsaufruf und ein Aufruf der Textbereinigung an. Bei 30 Sekunden Stücken ist das unauffällig, bei sehr kurzen Stücken wäre es Verschwendung.
 - Die Umwandlung bei ElevenLabs hat in `server/sprache.ts` ein Zeitlimit von 60 Sekunden je Anfrage. Für 30-Sekunden-Stücke genügt das mit Abstand; würde man die Stücke deutlich vergrößern, müsste dieses Limit mitwachsen.
 - Scheitert ein Stück, meldet die Oberfläche es und macht mit dem nächsten weiter. Das Diktat ist dann an dieser Stelle lückenhaft, aber nicht verloren.

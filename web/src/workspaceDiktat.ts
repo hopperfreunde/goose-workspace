@@ -2,7 +2,8 @@
    Pegel für die Wellenlinie, fortlaufendes Anhängen in den Entwurf und die Zustände rec und transcribing.
    Aus workspace.ts herausgelöst, damit die Altdatei nicht weiter wächst. */
 
-import { stueckelStarten, anhaengen, type Stueckel } from './diktatStueckel.ts';
+import { stueckelStarten, anhaengen, teileSatz, type Stueckel } from './diktatStueckel.ts';
+import { serverSender } from './diktatAufnahme.ts';
 import { micLevels } from './Diktat';
 
 // Was der Hauptchat dem Diktat zur Verfügung stellt.
@@ -31,15 +32,29 @@ function pegelAn(stream: MediaStream) {
 
 export async function diktatStarten(u: DiktatUmgebung): Promise<DiktatGriff> {
   let verworfen = false;
+  // Der noch offene Satz am Ende des letzten Blocks. Er bleibt außerhalb des Eingabefelds und wird beim
+  // nächsten Block mitgeschickt, damit der Übergang zwischen zwei Aufnahmen als ein Satz bereinigt wird.
+  let rest = '';
+  // Jede Anfrage nimmt den offenen Satz mit; der Server gibt ihn bereinigt mit zurück.
+  const senden = (pfad: string, body: any) => serverSender(pfad, rest ? { ...body, rest } : body);
   const a: Stueckel = await stueckelStarten({
-    // Jedes Stück landet sofort im Eingabefeld, damit man beim Sprechen mitlesen kann.
-    beiText: (t) => { if (!verworfen) u.setzen(anhaengen(u.entwerfen(), t)); },
+    senden,
+    beiText: (t) => {
+      if (verworfen) return;
+      const teile = teileSatz(String(t || ''));
+      if (teile.fertig) u.setzen(anhaengen(u.entwerfen(), teile.fertig));
+      rest = teile.rest;
+      // Wächst der offene Satz zu weit, wird er doch eingesetzt, damit beim Sprechen nichts hängt.
+      if (rest.length > 320) { u.setzen(anhaengen(u.entwerfen(), rest)); rest = ''; }
+    },
     beiFehler: (e) => { if (!verworfen) u.notify(e.message || 'Ein Stück des Diktats ist fehlgeschlagen'); }
   });
   const pegelAus = pegelAn(a.stream);
   u.zustand({ rec: true, recStart: Date.now() });
 
   a.fertig.then((r) => {
+    // Der letzte offene Satz gehört noch in den Entwurf, sonst fehlt das Ende des Diktats.
+    if (!verworfen && rest) { u.setzen(anhaengen(u.entwerfen(), rest)); rest = ''; }
     pegelAus();
     u.zustand({ rec: false, transcribing: false });
     u.beiEnde?.();

@@ -32,7 +32,7 @@ Object.defineProperty(globalThis, 'navigator', {
 });
 globalThis.window = { MediaRecorder: FakeRecorder };
 
-const { stueckelStarten, anhaengen } = await import('../web/src/diktatStueckel.ts');
+const { stueckelStarten, anhaengen, teileSatz } = await import('../web/src/diktatStueckel.ts');
 const { DIKTAT_PFAD } = await import('../web/src/diktatAufnahme.ts');
 
 let fails = 0; const t = (n, f) => { try { f(); console.log('ok   ', n); } catch (e) { fails++; console.log('FAIL ', n, '\n     ', e.message); } };
@@ -141,6 +141,35 @@ await ta('Nach dem Beenden ist das Mikrofon frei und das Ergebnis steht', async 
 await ta('Ohne Mikrofonzugriff kommt ein klarer Hinweis', async () => {
   neu(0); mikroFehler = new Error('verweigert');
   await assert.rejects(() => stueckelStarten({ senden: async () => ({ text: 'x' }) }), /Kein Zugriff auf das Mikrofon/);
+});
+
+// --- Offener Satz an der Blockgrenze ---
+t('teileSatz trennt den letzten vollstaendigen Satz vom offenen Rest', () => {
+  assert.deepEqual(teileSatz('Erster Satz. Zweiter Satz'), { fertig: 'Erster Satz.', rest: 'Zweiter Satz' });
+});
+
+t('teileSatz laesst einen Text ohne Satzende ganz als Rest stehen', () => {
+  assert.deepEqual(teileSatz('und dann wollte ich noch sagen'), { fertig: '', rest: 'und dann wollte ich noch sagen' });
+});
+
+t('teileSatz nimmt ein Satzende am Textende mit', () => {
+  assert.deepEqual(teileSatz('Alles gesagt.'), { fertig: 'Alles gesagt.', rest: '' });
+});
+
+t('teileSatz zerlegt keine Zahlen mit Punkt und keine Abkuerzung mitten im Text', () => {
+  assert.deepEqual(teileSatz('Es kostet 3.50 Euro und mehr'), { fertig: '', rest: 'Es kostet 3.50 Euro und mehr' });
+  assert.deepEqual(teileSatz('Das ist z. B. so. Und weiter'), { fertig: 'Das ist z. B. so.', rest: 'Und weiter' });
+});
+
+t('teileSatz gibt bei leerem Text zwei leere Teile', () => {
+  assert.deepEqual(teileSatz(''), { fertig: '', rest: '' });
+  assert.deepEqual(teileSatz('   '), { fertig: '', rest: '' });
+});
+
+t('Aus zwei Teilen laesst sich der Text lueckenlos wiederherstellen', () => {
+  const text = 'Erster Satz. Zweiter Satz mit Frage? Dritter Teil';
+  const teile = teileSatz(text);
+  assert.equal(anhaengen(teile.fertig, teile.rest), text);
 });
 
 console.log(fails ? '\n' + fails + ' Test(s) fehlgeschlagen' : '\nAlle Tests bestanden');

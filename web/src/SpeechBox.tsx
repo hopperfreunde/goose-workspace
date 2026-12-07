@@ -94,7 +94,7 @@ export function Speech({ notify }: { notify: (t: string) => void }) {
         <div style={css('display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap')}>
           <span style={css('font-size:13px')}>Erkennung</span>
           <select value={d.sttEngine || 'auto'} onChange={(e) => set({ sttEngine: e.target.value })} style={css(inp)}><option value="auto">Azure, wenn Schlüssel vorhanden (sonst lokal)</option><option value="eleven">ElevenLabs (Scribe), sonst Azure oder lokal</option><option value="whisper">Nur lokales Whisper</option></select>
-          <span style={css(mu)}>{d.sttEngine === 'eleven' ? (d.eleven ? 'Das Diktat geht an ElevenLabs, bei einem Fehler an Azure oder das lokale Whisper' : 'Es ist noch kein ElevenLabs Schlüssel hinterlegt (bei der Sprachausgabe eintragen), bis dahin läuft die Erkennung wie bei Auto') : d.azure ? (d.sttEngine === 'whisper' ? 'Azure Schlüssel vorhanden, wird für das Diktat nicht benutzt' : 'Aufnahmen bis etwa 60 Sekunden gehen an Azure, längere an das lokale Whisper') : 'Ohne Azure Schlüssel läuft die Erkennung lokal'}</span>
+          <span style={css(mu)}>{d.sttEngine === 'eleven' ? (!d.eleven ? 'Es ist noch kein ElevenLabs Schlüssel hinterlegt (bei der Sprachausgabe eintragen), bis dahin läuft die Erkennung wie bei Auto' : d.elevenAbgelehnt ? 'Der ElevenLabs Schlüssel wird abgelehnt. Bis ein gültiger hinterlegt ist, erkennt Azure, längere Aufnahmen das lokale Whisper.' : 'Das Diktat geht an ElevenLabs, bei einem Fehler an Azure oder das lokale Whisper') : d.azure ? (d.sttEngine === 'whisper' ? 'Azure Schlüssel vorhanden, wird für das Diktat nicht benutzt' : 'Aufnahmen bis etwa 60 Sekunden gehen an Azure, längere an das lokale Whisper') : 'Ohne Azure Schlüssel läuft die Erkennung lokal'}</span>
         </div>
         <div style={css('display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap')}>
           <span style={css('font-size:13px')}>Textbereinigung</span>
@@ -102,7 +102,7 @@ export function Speech({ notify }: { notify: (t: string) => void }) {
             <option value="aus">Aus (Rohtext übernehmen)</option>
             {[...new Set([...(d.roles || []), d.cleanRole || 'rolle-diktat'])].map((r: string) => <option key={r} value={r}>{r}</option>)}
           </select>
-          <span style={css(mu)}>Eine Modellrolle räumt den erkannten Text auf (Füllwörter, Satzzeichen, Absätze). Dauert das länger als drei Sekunden oder schlägt fehl, bleibt der Rohtext.</span>
+          <span style={css(mu)}>Eine Modellrolle räumt den erkannten Text auf (Füllwörter, Satzzeichen, Absätze). Dauert das länger als zwölf Sekunden oder schlägt fehl, bleibt der Rohtext. Der offene Satz am Ende eines Aufnahmeblocks bleibt zurück und geht in den nächsten Block mit, damit Sätze über die Blockgrenze hinweg zusammenpassen.</span>
         </div>
         <div style={css(mu + 'margin-bottom:10px')}>Die Spracherkennung läuft vollständig auf dem Rechner. Größere Modelle erkennen besser, brauchen aber mehr Platz und Zeit. Im Test brauchte base für fünf Sekunden Sprache 0,34 Sekunden.</div>
         {models.map((m) => {
