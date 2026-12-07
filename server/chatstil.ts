@@ -30,23 +30,13 @@ export function hinweis(fach: number, laenge: number): string {
   return MARKE_AUF + ' ' + teile.join(' ') + ' ' + MARKE_ZU;
 }
 
+// Die Artefakt-Regel hängt an jeder Nachricht, weil sie auch in losen Chats ohne Projektordner und ohne .goosehints gilt.
+// Sie steht in denselben Markierungen und wird darum im Verlauf nicht angezeigt.
+const ARTEFAKT = 'Will der Nutzer eine Oberfläche, eine Seite oder einen Prototyp sehen, schreib sie als Artefakt: einen Codeblock mit der Sprachangabe artefakt und einem Titel, also ```artefakt titel="Kasse", darunter der vollständige Quelltext (HTML mit Tailwind, bei React JSX ohne Importe), dann ```. Die Oberfläche zeigt ihn im Reiter Artefakte als lebendige Vorschau. Nimm Beispieldaten statt Platzhaltern, höchstens ein Artefakt je Antwort, und bei einer Überarbeitung denselben Titel.';
+
 export function anhaengen(text: string, db: { getSetting: (k: string) => string | null | undefined }): string {
   const { fach, laenge } = lesen(db);
-  const h = hinweis(fach, laenge);
-  return h ? text + '\n\n' + h : text;
+  const h = hinweis(fach, laenge) + ' ' + MARKE_AUF + ' ' + ARTEFAKT + ' ' + MARKE_ZU;
+  return text + '\n\n' + h.trim().replace(/\s+/g, ' ');
 }
 
-// Nutzernachrichten aus dem geladenen Verlauf, je messageId zusammengefasst, mit Goose Zeitstempel (Sekunden).
-// Der Stilhintergrund wird dabei entfernt, er gehoert nicht zur Nachricht des Nutzers.
-export function nutzernachrichten(events: any[]): { text: string; created: number | null }[] {
-  const out: { id: string; text: string; created: number | null }[] = [];
-  for (const ev of events) {
-    if (ev?.sessionUpdate !== 'user_message_chunk') continue;
-    const id = ev.messageId || 'x' + out.length;
-    let m = out[out.length - 1];
-    if (!m || m.id !== id) { m = { id, text: '', created: ev._meta?.goose?.created ?? null }; out.push(m); }
-    if (ev.content?.type === 'text') m.text += ev.content.text;
-  }
-  for (const m of out) m.text = ohneHinweis(m.text);
-  return out;
-}

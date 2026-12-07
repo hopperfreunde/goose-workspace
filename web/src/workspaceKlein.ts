@@ -41,7 +41,7 @@ export const mmss = (ms: number) => { const s = Math.max(0, Math.floor(ms / 1000
 
 export const EMPTY_LIVE = { permission: null, recipeParams: null, configOptions: [], modes: null, usage: null, error: null, promptStart: 0 };
 // Was Goose gerade tut, in einem Satz und ohne technische Angaben. Grundlage ist das letzte Stück des Verlaufs.
-export const RAIL = ['act', 'br', 'git', 'plan', 'lauf', 'files', 'netz'];
+export const RAIL = ['act', 'br', 'ak', 'git', 'plan', 'lauf', 'files', 'netz'];
 export function railReihenfolge(cur?: string[]): string[] {
   let l = cur; if (!l) { try { l = JSON.parse(localStorage.getItem('railOrder') || '[]'); } catch { l = []; } }
   const ok = (l || []).filter((x) => RAIL.includes(x)); return [...ok, ...RAIL.filter((x) => !ok.includes(x))];

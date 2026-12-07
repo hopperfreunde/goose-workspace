@@ -1,0 +1,108 @@
+// Prüft das Lesen der Artefakt-Blöcke aus dem Chat und das Bauen der Vorschauseite: node tools/artefakt.test.mjs
+// Der Rahmen selbst (iframe) wird hier nicht geprüft, nur der Text, der in ihm landet.
+import assert from 'node:assert/strict';
+
+const { sammle, baueSeite, attribut, schluessel, istJsx, vorhabenText } = await import('../web/src/artefaktModell.ts');
+
+// K1: Ein Block wird gelesen, Titel und Art kommen aus dem Kopf, der Code bleibt vollständig.
+{
+  const text = 'Schau:\n```artefakt titel="Kasse" art="html"\n<div class="p-4">Hallo</div>\n```\nFertig.';
+  const a = sammle([{ kind: 'agent', text }]);
+  assert.equal(a.length, 1);
+  assert.equal(a[0].titel, 'Kasse');
+  assert.equal(a[0].art, 'html');
+  assert.equal(a[0].key, 'kasse');
+  assert.equal(a[0].fassungen[0].code, '<div class="p-4">Hallo</div>');
+}
+
+// K2: Derselbe Titel in einer späteren Antwort ergibt eine neue Fassung, keine zweite Karte.
+{
+  const a = sammle([
+    { kind: 'agent', text: '```artefakt titel="Kasse"\n<div>eins</div>\n```' },
+    { kind: 'user', text: 'größer bitte' },
+    { kind: 'agent', text: '```artefakt titel="Kasse"\n<div>zwei</div>\n```' },
+  ]);
+  assert.equal(a.length, 1);
+  assert.deepEqual(a[0].fassungen.map((f) => f.nr), [1, 2]);
+  assert.equal(a[0].fassungen[1].code, '<div>zwei</div>');
+  assert.equal(a[0].fassungen[1].nachricht, 1);
+}
+
+// K3: Ohne Titel wird ein Name vergeben, damit die Karte nicht ohne Beschriftung dasteht.
+{
+  const a = sammle([{ kind: 'agent', text: '```artefakt\n<p>x</p>\n```' }]);
+  assert.equal(a.length, 1);
+  assert.match(a[0].titel, /^Artefakt /);
+}
+
+// K4: Angaben im Kopf dürfen in Anführungszeichen stehen oder nicht.
+{
+  assert.equal(attribut(' titel="Kasse"', 'titel'), 'Kasse');
+  assert.equal(attribut(" art='react'", 'art'), 'react');
+  assert.equal(attribut(' titel=Kasse art=html', 'titel'), 'Kasse');
+  assert.equal(attribut('', 'titel'), '');
+}
+
+// K5: JSX wird erkannt, volle HTML Seiten aber nicht.
+{
+  assert.equal(istJsx('const App = () => <div>x</div>;'), true);
+  assert.equal(istJsx('<div class="p-4">x</div>'), false);
+  assert.equal(istJsx('<!doctype html><html><body><App /></body></html>'), false);
+  assert.equal(istJsx('<script type="text/babel">x</script>'), true);
+}
+
+// K6: Die gebaute Seite enthält den Code, die Fehlerwache und bei Bedarf Tailwind.
+{
+  const seite = baueSeite('<div class="p-4">Hallo</div>', 'html');
+  assert.match(seite, /^<!doctype html>/);
+  assert.match(seite, /<div class="p-4">Hallo<\/div>/);
+  assert.ok(seite.includes('gooseArtefakt'), 'die Fehlerwache fehlt');
+  assert.ok(seite.includes('cdn.tailwindcss.com'), 'Tailwind fehlt bei Klassen ohne eigenes Aussehen');
+  assert.ok(!baueSeite('<style>.a{}</style><div class="a">x</div>', 'html').includes('cdn.tailwindcss.com'), 'mit eigenem Aussehen kein Tailwind');
+}
+
+// K7: Eine volle HTML Seite bleibt erhalten; Wache und Kopf werden in den head gesetzt, nichts wird verdoppelt.
+{
+  const seite = baueSeite('<!doctype html><html><head><title>Kasse</title></head><body><p>x</p></body></html>', 'html');
+  assert.ok(seite.includes('<title>Kasse</title>'));
+  assert.equal(seite.match(/<meta charset/g)?.length, 1);
+  assert.ok(seite.indexOf('gooseArtefakt') < seite.indexOf('<body>'));
+}
+
+// K8: JSX bekommt React, ReactDOM und Babel, der Code steht als text/babel darin.
+{
+  const seite = baueSeite('const App = () => <div>x</div>;\nReactDOM.createRoot(document.getElementById("root")).render(<App />);', '');
+  assert.ok(seite.includes('react.production.min.js'));
+  assert.ok(seite.includes('react-dom.production.min.js'));
+  assert.ok(seite.includes('babel.min.js'));
+  assert.ok(seite.includes('type="text/babel"'));
+  assert.ok(seite.includes('<div id="root"></div>'));
+}
+
+// K9: Der Text für die Vorhabenliste nennt Ziel, Abnahmekriterien und den Quelltext.
+{
+  const a = sammle([{ kind: 'agent', text: '```artefakt titel="Kasse"\n<div>x</div>\n```' }]);
+  const t = vorhabenText(a[0], a[0].fassungen[0]);
+  assert.match(t, /## Ziel/);
+  assert.match(t, /## Abnahmekriterien/);
+  assert.match(t, /```html/);
+  assert.match(t, /v1/);
+}
+
+// K10: Der Schlüssel ist stabil und verträgt Umlaute.
+{
+  assert.equal(schluessel('Kassen-Übersicht'), 'kassen-uebersicht');
+  assert.equal(schluessel('  A b  '), 'a-b');
+}
+
+// K11: Die Artefakt-Regel hängt an jeder Nachricht und verschwindet wieder aus dem angezeigten Text.
+{
+  const cs = await import('../server/chatstil.ts');
+  const db = { getSetting: () => null };
+  const mit = cs.anhaengen('Baue mir eine Kasse', db);
+  assert.ok(mit.includes('Baue mir eine Kasse'), 'die Nachricht selbst bleibt vorn');
+  assert.ok(mit.includes('artefakt titel='), 'die Regel fehlt');
+  assert.equal(cs.ohneHinweis(mit).trim(), 'Baue mir eine Kasse', 'die Regel muss im Verlauf unsichtbar sein');
+}
+
+console.log('artefakt.test.mjs: alle Prüfungen bestanden');

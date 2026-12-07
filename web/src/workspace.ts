@@ -23,7 +23,6 @@ import { lesen as uiLesen, merken as uiMerken } from './uiState';
 import { ST, PRI, LBL, dot, dotT, standText, fmt, mmss, EMPTY_LIVE, RAIL, railReihenfolge, railSeiten, workVerb, workPulse, MODE, lsDenken, lsDenkenSet, denken, lsRev, lsRevSet, slug, verlaufAnchors } from './workspaceKlein';
 import { werteVon } from './workspaceWerte';
 
-
 export class Workspace extends Component {
   // Aufgeklappte Projekte und Leistenbreiten aus dem lokalen Speicher uebernehmen, damit die Ansicht ein
   // Neuladen uebersteht. Gespeichert wird nur die Ansicht, alles Inhaltliche kommt weiterhin vom Backend.
@@ -64,10 +63,7 @@ export class Workspace extends Component {
     const s = await api('/api/state');
     Object.assign(this.data, { stand: s.stand || null, update: s.update || null, goose: s.goose, projects: s.projects, recipes: s.recipes, looseFolder: s.looseFolder, baseFolder: s.baseFolder, ohneFragen: !!s.ohneFragen, stups: s.stups !== false, autoMerge: s.autoMerge !== false, hinweise: s.unterbrochen || [], chats: Object.fromEntries(s.chats.map((c) => [c.id, c])) });
     if (this.data.current && !this.data.chats[this.data.current]) this.data.current = null;
-    if (!this.data.current) {
-      const first = Object.values(this.data.chats).sort((a, b) => a.sort - b.sort)[0];
-      if (first) this.data.current = first.id;
-    }
+    if (!this.data.current) { const first = Object.values(this.data.chats).sort((a, b) => a.sort - b.sort)[0]; if (first) this.data.current = first.id; }
     this.touch();
     if (this.data.current) this.loadChat(this.data.current);
   }
@@ -100,15 +96,12 @@ export class Workspace extends Component {
     if (c && (c.status === 'done' || c.status === 'error')) this.ack(id);
     this.loadChat(id);
   }
-  async loadTrash() {
-    try { this.data.trash = await api('/api/trash'); this.touch(); } catch { /* Seite zeigt dann die alte Liste */ }
-  }
+  async loadTrash() { try { this.data.trash = await api('/api/trash'); this.touch(); } catch { /* Seite zeigt dann die alte Liste */ } }
   // S9: Beim Verschieben entscheidet der Nutzer, was mit den Commits auf dem Chatzweig geschieht.
   async doMove(id, target, zweig) {
     this.setState({ mvs: null, mvcs: null, over: null });
     const before = this.data.chats[id]; const from = before ? (before.project_id || null) : null; const title = before ? before.title : 'Chat';
-    const body = { projectId: target === 'loose' ? null : target };
-    if (zweig) body.zweig = zweig;
+    const body = { projectId: target === 'loose' ? null : target }; if (zweig) body.zweig = zweig;
     try {
       await api('/api/chats/' + id + '/move', { body });
       if (zweig) this.notify(zweig === 'uebernehmen' ? 'Chat verschoben, seine Commits stehen jetzt im Hauptzweig' : 'Chat verschoben, seine Commits bleiben im bisherigen Projekt');

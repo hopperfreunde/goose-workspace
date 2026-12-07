@@ -2,6 +2,8 @@ import React, { useEffect, useRef } from 'react';
 import { type Rueckfrage } from './Rueckfrage';
 import { parseFragen } from './Dock';
 import { EinspielKarte, parseEinspiel } from './EinspielKarte';
+import { ArtefaktKarte } from './ArtefaktKarte';
+import { sammle } from './artefaktModell';
 import { css } from './css';
 import { renderMarkdown, kleineLogs, type Item, type Tool } from './transcriptModel';
 import { Markdown } from './Markdown';
@@ -15,6 +17,8 @@ export type TranscriptProps = {
   uebergabe?: { einschaetzen: (t: string) => void; notieren: (t: string) => void } | null;
   // Einspielen: schreibt der Chat einen Block ```einspielen ```, erscheint darunter eine Karte, die erst prüft und dann einspielt
   einspielen?: { projektId: string; notify: (m: string) => void } | null;
+  // Artefakt: der Chat liefert eine Vorschau, die Karte darunter öffnet sie im Reiter Artefakte
+  artefakt?: { open: (key: string) => void } | null;
   anchors?: Anchor[] | null; jump?: string | null; onJumped?: () => void;
   // Arbeitsverlauf und fruehere Laeufe behalten die bisherige Darstellung
   altAnsicht?: boolean;
@@ -281,7 +285,7 @@ export function Transcript(p: TranscriptProps) {
         rows.push(
           <div key={it.id + bi} style={css('position:relative;font-size:14px;line-height:1.55;min-width:0;overflow-wrap:anywhere')}>
             {zeigeZeit && <span title={full(ts)} style={css(mono + 'position:absolute;right:calc(100% + 24px);top:3px;font-size:11px;line-height:1.4;color:var(--mu);white-space:nowrap')}>{min}</span>}
-            <Markdown text={it.text.replace(/^\s*\n/, '')} onCopy={p.onCopy} skipLang={parseFragen(it.text).length ? ['frage'] : []} />
+            <Markdown text={it.text.replace(/^\s*\n/, '')} onCopy={p.onCopy} skipLang={parseFragen(it.text).length ? ['frage', 'artefakt'] : ['artefakt']} />
           </div>
         );
         i++;
@@ -322,7 +326,7 @@ export function Transcript(p: TranscriptProps) {
               return <span title={full((it as any).ts)} style={css(mono + 'flex:0 0 auto;font-size:11.5px;color:var(--mu)')}>{clockS((it as any).ts)}{gap >= 1000 ? ' · +' + dur(gap) : ''}</span>;
             })() : null}
             <div style={css('font-size:15px;min-width:0;overflow-wrap:anywhere;flex:1 1 280px')}>
-              <Markdown text={multi ? it.text.replace(/^\s*\n/, '') : it.text} onCopy={p.onCopy} skipLang={parseFragen(it.text).length ? ['frage'] : []} />
+              <Markdown text={multi ? it.text.replace(/^\s*\n/, '') : it.text} onCopy={p.onCopy} skipLang={parseFragen(it.text).length ? ['frage', 'artefakt'] : ['artefakt']} />
             </div>
             {bundle(chips)}
           </div>
@@ -357,6 +361,7 @@ export function Transcript(p: TranscriptProps) {
     const raw = parts.filter((x) => x.kind === 'agent').map((x: any) => String(x.text || '')).join('\n\n').trim();
     const vorschlag = ((/```vorhaben[^\n]*\n([\s\S]*?)```/.exec(raw) || [])[1] || '').trim();
     const einspielText = parseEinspiel(raw);
+    const artefakte = p.artefakt && !live ? sammle([{ kind: 'agent', text: raw }]) : [];
     const prevUser = (() => { const ub = sicht[bi - 1]; return ub && ub.kind === 'user' ? ub.item : null; })();
     const freigabeId = String((parts.find((x) => x.kind === 'agent') as any)?.id || bi);
     return (
@@ -364,6 +369,7 @@ export function Transcript(p: TranscriptProps) {
         {rows}
         {p.uebergabe && !live && vorschlag && <Freigabe text={vorschlag} id={freigabeId} on={p.uebergabe} />}
         {p.einspielen && !live && einspielText !== null && <EinspielKarte projektId={p.einspielen.projektId} text={einspielText} notify={p.einspielen.notify} />}
+        {p.artefakt && artefakte.map((x) => <ArtefaktKarte key={x.key} a={x} onOeffnen={() => p.artefakt!.open(x.key)} />)}
         {(t0 || say) && !live && (
           <div data-tts-meta="" style={css('display:flex;align-items:center;gap:2px;color:var(--mu);font-size:12px;margin:-4px 0 0 -6px;opacity:.8')}>
             {(() => { const ti = parts.reduce((a, x: any) => a + (x.kind === 'agent' ? Number(x.tokIn) || 0 : 0), 0); const to = parts.reduce((a, x: any) => a + (x.kind === 'agent' ? Number(x.tokOut) || 0 : 0), 0); return ti + to > 0 ? <span title={'Vom Anbieter gemeldete Tokens dieser Antwort: ' + ti.toLocaleString('de-DE') + ' Eingabe, ' + to.toLocaleString('de-DE') + ' Ausgabe'} style={css('margin-left:8px')}>{(ti + to).toLocaleString('de-DE') + ' Tokens'}</span> : null; })()}

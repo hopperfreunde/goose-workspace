@@ -174,7 +174,7 @@ export class Component extends Proto {
       ...this.chatBarVals(s, set),
       tabAct: s.rightTab === 'act', tabBrowser: s.rightTab === 'browser', tabFiles: s.rightTab === 'files', tabPlan: s.rightTab === 'plan', railPlan: rail('plan'), railPlanOn: on('plan'), railPlanStyle: rs('plan'), tabLauf: s.rightTab === 'lauf', railLauf: rail('lauf'), railLaufOn: on('lauf'), railLaufStyle: rs('lauf'), laufZaehler: createElement(LaufZaehler, { onOpen: set({ actOpen: true, rightTab: 'lauf' }) }),
       railAct: rail('act'), railBr: rail('browser'), railFiles: rail('files'),
-      railActOn: on('act'), railBrOn: on('browser'), railFilesOn: on('files'),
+      railActOn: on('act'), railBrOn: on('browser'), railFilesOn: on('files'), tabArtefakt: s.rightTab === 'ak', railArtefakt: rail('ak'), railArtefaktOn: on('ak'), railArtefaktStyle: rs('ak'),
       railActStyle: rs('act'), railBrStyle: rs('browser'), railFilesStyle: rs('files'), tabNetz: s.rightTab === 'netz', railNetz: rail('netz'), railNetzOn: on('netz'), railNetzStyle: rs('netz'),
       brUrl: s.brUrl, setBrUrl: (e) => this.setState({ brUrl: e.target.value }),
       brGoose: s.brCtl === 'goose',

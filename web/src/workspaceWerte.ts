@@ -13,6 +13,7 @@ import { GitPanel } from './GitPanel';
 import { FilesPanel } from './FilesPanel';
 import { NetzPanel } from './NetzPanel';
 import { PreviewPanel } from './PreviewPanel';
+import { ArtefaktPanel } from './ArtefaktPanel';
 import { PlanPanel } from './PlanPanel';
 import { LaufPanel } from './LaufPanel';
 import { PlanSummary } from './PlanSummary';
@@ -52,6 +53,8 @@ export function werteVon(v: any) {
       onVerlauf: (nr: string) => { if (!pr) return; api('/api/projects/' + pr.id + '/verlauf', { body: {} }).then((r: any) => { const go = () => { v.select(r.chatId); v.setState({ tab: 'chat', jump: 'Nr. ' + nr }); }; if (v.data.chats[r.chatId]) go(); else v.loadState().then(go); }).catch((e: any) => v.notify(e.message)); } }),
     planPanel: React.createElement(PlanPanel, { key: 'plan-' + (pr ? pr.id : 'none'), projectId: pr ? pr.id : null, projekte: projects.map((p: any) => ({ id: p.id, name: p.name })), onOpenBrowser: () => v.setState({ actOpen: true, rightTab: 'browser' }), onOpenDash: () => { const a = cur && (d.auftraege || []).find((x) => x.chatId === cur.id); v.setState({ tab: 'dash', dashChat: cur && (a || cur.recipe || !cur.project_id) ? cur.id : null, dashProj: cur ? (cur.project_id || 'loose') : s.dashProj }); v.loadAuftraege(); }, chatId: cur && pr && cur.project_id === pr.id ? cur.id : null, notify: (m) => v.notify(m), onOpenChat: (id, anchor) => { v.select(id); if (anchor) v.setState({ jump: anchor }); }, runChats: pr ? Object.fromEntries(Object.values(d.chats).filter((c) => c.lauf && c.project_id === pr.id && !c.deleted_at).sort((a, b) => String(a.created).localeCompare(String(b.created))).map((c) => [String(c.lauf), c.id])) : {} }),
     previewPanel: React.createElement(PreviewPanel, { key: 'prev-' + (pr ? pr.id : 'none'), projectId: pr ? pr.id : null, notify: (m) => v.notify(m) }),
+    // Artefakte hängen am Chat, nicht am Projekt: sie entstehen im Gespräch und werden aus dem Verlauf gelesen.
+    artefaktPanel: React.createElement(ArtefaktPanel, { key: 'ak-' + (cur ? cur.id : 'none'), chatId: cur ? cur.id : null, projektId: cur && cur.project_id ? cur.project_id : null, events: d.events, want: s.akKey || null, notify: (m) => v.notify(m), setDraft: (t) => { if (cur) v.setDraft(cur.id, t); } }),
     netzPanel: React.createElement(NetzPanel, { key: 'netz-' + (pr ? pr.id : 'none'), projectId: pr ? pr.id : null, notify: (m) => v.notify(m) }),
     filesPanel: React.createElement(FilesPanel, { key: 'files-' + (pr ? pr.id : 'none'), projectId: pr ? pr.id : null, notify: (m) => v.notify(m) }),
     gitPanel: React.createElement(GitPanel, { key: pr ? pr.id : 'none', projectId: pr ? pr.id : null, chatId: cur && pr && cur.project_id === pr.id ? cur.id : null, notify: (m) => v.notify(m), openDash: () => { const a = cur && (d.auftraege || []).find((x) => x.chatId === cur.id); v.setState({ tab: 'dash', dashChat: cur && (a || cur.recipe || !cur.project_id) ? cur.id : null, dashProj: cur ? (cur.project_id || 'loose') : s.dashProj }); v.loadAuftraege(); } }),
@@ -66,6 +69,8 @@ export function werteVon(v: any) {
       } : null,
       // Einspielen: im Projekt-Chat fest an dessen Ordner gebunden, im losen Chat wird der Entwicklungsstand gewählt
       einspielen: cur ? { projektId: cur.project_id || '', notify: (m: string) => v.notify(m) } : null,
+      // Artefakt: der Chat liefert eine Vorschau, die Karte darunter öffnet sie im Reiter Artefakte
+      artefakt: { open: (key: string) => v.setState({ actOpen: true, rightTab: 'ak', akKey: key }) },
       showThinking: denken(s.thinkingOn), altAnsicht: !!(cur && (cur.verlauf || cur.lauf)), verlaufAnsicht: !!(cur && cur.verlauf),
       // Ohne Goose Sitzung gibt es keinen Verlauf zu laden: dann steht dort der leere Zustand statt eines Ladehinweises
       // Abgeschickte Nachrichten, die Goose noch nicht aufgegriffen hat: Sie erscheinen unter dem Verlauf als «wartet auf Verarbeitung»

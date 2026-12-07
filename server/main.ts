@@ -71,8 +71,7 @@ import { HttpError, httpError } from './httpFehler.ts';
 import * as statisch from './statisch.ts';
 import * as vurl from './vorschauurl.ts';
 import { anhaengeZuBloecken, anhaengeZuText } from './anhaenge.ts';
-// Ohne gewohnte Umgebung (etwa von einem Helfer ueber WMI gestartet) fehlt Git im Suchpfad, und Projektstand,
-// Commitwache und Groessenpruefung scheitern mit «spawn git ENOENT»: darum die ueblichen Installationsorte ergaenzen.
+// Ohne gewohnte Umgebung (etwa von einem Helfer ueber WMI gestartet) fehlt Git im Suchpfad, und Projektstand, // Commitwache und Groessenpruefung scheitern mit «spawn git ENOENT»: darum die ueblichen Installationsorte ergaenzen.
 {
   const gitName = process.platform === 'win32' ? 'git.exe' : 'git';
   const imPfad = (process.env.PATH || '').split(path.delimiter).some((d) => !!d && fs.existsSync(path.join(d, gitName)));
@@ -159,7 +158,7 @@ const haupt = {
   get templatePath() { return templatePath; },
   get tokFelder() { return tokFelder; },
   get trimEvents() { return trimEvents; },
-  get userMessages() { return chatstil.nutzernachrichten; },
+  get userMessages() { return userMessages; },
 };
 export type Haupt = typeof haupt;
 hauptInit1(haupt); hauptInit2(haupt); hauptInit3(haupt); hauptInit4(haupt); hauptInit5(haupt); hauptInit6(haupt); hauptInit7(haupt); hauptInit8(haupt); hauptInit9(haupt); hauptInit10(haupt); hauptInit11(haupt); hauptInit12(haupt); hauptInit13(haupt); hauptInit14(haupt); hauptInit15(haupt); update.init(haupt);
@@ -182,8 +181,7 @@ let LOOSE_FOLDER = db.getSetting('looseFolder') || path.join(os.homedir(), 'Goos
 fs.mkdirSync(LOOSE_FOLDER, { recursive: true });
 const DEFAULT_BASE = path.join(os.homedir(), 'GooseProjekte');
 let BASE_FOLDER = db.getSetting('baseFolder') || DEFAULT_BASE;
-// Die Vorlage liegt standardmÃ¤ÃŸig im Basisordner und wandert mit, wenn er geÃ¤ndert wird
-// OpenRouter Merkmale: einmal laden, dann aus der App Datenbank, nach 24 Stunden neu.
+// Die Vorlage liegt standardmÃ¤ÃŸig im Basisordner und wandert mit, wenn er geÃ¤ndert wird // OpenRouter Merkmale: einmal laden, dann aus der App Datenbank, nach 24 Stunden neu.
 async function orMeta(force: boolean): Promise<{ at: string; models: Record<string, ll.OrMeta> } | null> {
   let cur: any = null; try { cur = JSON.parse(db.getSetting('orMeta') || 'null'); } catch { /* leer */ }
   const old = !cur || !cur.at || Date.now() - Date.parse(cur.at) > 86400000;
@@ -212,8 +210,7 @@ function applyBilling(a: any, b: any) {
 }
 const llMeta = (): ll.Meta => { try { return JSON.parse(db.getSetting('llMeta') || '{}'); } catch { return {}; } };
 const llSaveMeta = (m: ll.Meta) => db.setSetting('llMeta', JSON.stringify(m));
-// Modellkataloge automatisch holen: wenn leer oder Ã¤lter als 24 Stunden, Fehlversuche hÃ¶chstens alle 10 Minuten.
-// Neue Modelle (nicht im vorigen Stand) gelten sieben Tage als neu.
+// Modellkataloge automatisch holen: wenn leer oder Ã¤lter als 24 Stunden, Fehlversuche hÃ¶chstens alle 10 Minuten. // Neue Modelle (nicht im vorigen Stand) gelten sieben Tage als neu.
 const CAT_MAX_AGE = 24 * 3600e3, CAT_RETRY = 10 * 60e3, NEU_MS = 7 * 86400e3;
 let catRun: Promise<void> | null = null;
 async function refreshCatalogs(targets: any[]): Promise<void> {
@@ -315,8 +312,7 @@ const lauf = async (rolle: string, f: (zug: { provider: string; model: string } 
   merk?.({ rolle, abo: aboAnzeige(zg2), rueckfall: false, nachZugang: true, t: Date.now() });
   return f(zg2);
 };
-// Markiert an jedem Zugang einer Rolle, ob das Modell Geld kostet: Abrechnungsart des Kontos und, bei OpenRouter, der zwischengespeicherte Katalog.
-// Es wird nichts nachgeladen, damit die Einstellungen schnell bleiben.
+// Markiert an jedem Zugang einer Rolle, ob das Modell Geld kostet: Abrechnungsart des Kontos und, bei OpenRouter, der zwischengespeicherte Katalog. // Es wird nichts nachgeladen, damit die Einstellungen schnell bleiben.
 function preisMerker(v: any) {
   let or: any = null; try { or = JSON.parse(db.getSetting('orMeta') || 'null'); } catch { or = null; }
   const models: Record<string, any> = or?.models || {};
@@ -334,8 +330,7 @@ function preisMerker(v: any) {
   }
   return v;
 }
-// Guthaben automatisch abfragen: je Konto mit bezahltem SchlÃ¼ssel hÃ¶chstens ein Abruf alle 300 Sekunden.
-// Der SchlÃ¼ssel wird nur gelesen und geht ausschlieÃŸlich an den Anbieter; Fehler bleiben still.
+// Guthaben automatisch abfragen: je Konto mit bezahltem SchlÃ¼ssel hÃ¶chstens ein Abruf alle 300 Sekunden. // Der SchlÃ¼ssel wird nur gelesen und geht ausschlieÃŸlich an den Anbieter; Fehler bleiben still.
 const LIVE_TAKT = 300_000;
 let liveRun: Promise<void> | null = null;
 const liveVersuche = new Map<string, number>();
@@ -413,8 +408,7 @@ const goose = new GooseAdapter({ bin: GOOSE_BIN, cwd: LOOSE_FOLDER, clientName: 
 export type Rueckfrage = { id: string; fragen: { id: string; frage: string; warum: string; optionen: { id: string; text: string; empfohlen: boolean }[] }[] };
 // Grafische Rückfrage im Arbeitsverlauf: eine Karte mit Knöpfen statt einer Aufforderung, es einzutippen.
 export type Aktion = { id: string; titel: string; text: string; optionen: { id: 'weiter' | 'neu' | 'anhalten'; text: string; empfohlen?: boolean }[]; frei?: boolean; platzhalter?: string };
-// Die letzte eigene Nachricht im Arbeitsverlauf: was der Nutzer zuletzt geschrieben hat, wann es kam, an welches
-// Vorhaben es geheftet wurde und ob der Ablauf es aufgreift. Nur Anzeige über dem Eingabefeld, kein Verlauf.
+// Die letzte eigene Nachricht im Arbeitsverlauf: was der Nutzer zuletzt geschrieben hat, wann es kam, an welches // Vorhaben es geheftet wurde und ob der Ablauf es aufgreift. Nur Anzeige über dem Eingabefeld, kein Verlauf.
 export type LetzteEingabe = {
   text: string; ts: number; vorhaben: string | null;
   status: 'aufgenommen' | 'notiert' | 'antwort' | 'revision' | 'wartet' | 'unbekannt';
@@ -443,8 +437,7 @@ type KontextStand = {
 };
 const live = new Map<string, Live>();
 
-// Ohne Rueckfragen: der Agent entscheidet alle Fragen selbst, statt anzuhalten. Der fruehere Schalter
-// «Rueckfragen als Karte» (karten) wird weiter gelesen, damit eine bestehende Einstellung erhalten bleibt.
+// Ohne Rueckfragen: der Agent entscheidet alle Fragen selbst, statt anzuhalten. Der fruehere Schalter // «Rueckfragen als Karte» (karten) wird weiter gelesen, damit eine bestehende Einstellung erhalten bleibt.
 const ohneFragenAn = () => { const n = db.getSetting('ohneRueckfragen'); return n !== null ? n === 'on' : db.getSetting('karten') === 'off'; };
 // Anstupshelfer: nach einem Verbindungsverlust oder Neustart den Chat von selbst wieder anstossen. Das war frueher
 // der halbe Automodus; der Hauptschalter entfaellt, weil jeder Punkt einzeln einstellbar ist.
@@ -521,8 +514,7 @@ function liveView(chatId: string) {
   };
 }
 
-// Kontextstand eines Chats bei Goose abfragen (kein Modellaufruf, nur eine Auskunft): Gesamtgroesse des
-// Kontexts, Fenstergroesse und wie gross die Zusammenfassung nach einer Komprimierung ist.
+// Kontextstand eines Chats bei Goose abfragen (kein Modellaufruf, nur eine Auskunft): Gesamtgroesse des // Kontexts, Fenstergroesse und wie gross die Zusammenfassung nach einer Komprimierung ist.
 async function kontextAuffrischen(chatId: string) {
   const c = db.chat(chatId);
   if (!c || !c.session_id || String(goose.status) !== 'ready') return;
@@ -538,8 +530,7 @@ async function kontextAuffrischen(chatId: string) {
     if (!laeuft) { kompPhase.delete(chatId); phase = undefined; }
     else if (!phase) { phase = { seit: Date.now(), gedeckelt: false }; kompPhase.set(chatId, phase); }
     else {
-      // Bewegt sich der Kontextstand, arbeitet Goose noch (grosse Verlaeufe werden in Abschnitten
-      // zusammengefasst). Dann beginnt die 90-Sekunden-Frist von vorn, statt die Anzeige abzuschalten.
+      // Bewegt sich der Kontextstand, arbeitet Goose noch (grosse Verlaeufe werden in Abschnitten // zusammengefasst). Dann beginnt die 90-Sekunden-Frist von vorn, statt die Anzeige abzuschalten.
       const jetztUsed = Number(r?.totalTokens) || 0;
       const bewegt = phase.letzteUsed != null && Math.abs(jetztUsed - phase.letzteUsed) > 1000;
       if (bewegt) phase.seit = Date.now();
@@ -566,9 +557,6 @@ async function kontextAuffrischen(chatId: string) {
 const clients = new Set<http.ServerResponse>();
 function broadcast(msg: unknown) { const s = `data: ${JSON.stringify(msg)}\n\n`; for (const r of clients) r.write(s); }
 function pushChat(chatId: string) { const c = db.chat(chatId); if (c) broadcast({ type: 'chat', chat: chatView(c), live: liveView(chatId) }); }
-// Nachgeschobene Nachrichten (steer) waehrend eines Durchgangs: eintragen und Goesses spaetere Rueckmeldung
-// abgleichen, damit sie nicht doppelt im Verlauf steht (siehe server/steuerung.ts).
-const steuerUmgebung = { events: (id: string) => L(id).events, broadcast, pushChat, trim: trimEvents };
 // Stand der laufenden Installation: die stand.json schreibt der Einspieler (Commit, Betreff, fortlaufende Nummer)
 // Zu einem Commit den Chat und das Projekt finden, in dem der Chat damals war. Chat-Zweig chat/<kurz>: der Chat mit dem Worktree .wt/chat-<kurz>;
 // Hauptzweig: der Chat, der zur Commitzeit gearbeitet hat. Die Abnahme dieses Projekts zeigt den Eintrag, nicht die des Repositories.
@@ -675,8 +663,7 @@ goose.on('update', (sessionId: string, u: any) => {
   if (k === 'current_mode_update') { if (l.modes) l.modes.currentModeId = u.currentModeId; pushChat(chatId); return; }
   if (k === 'available_commands_update') return;
   if (k === 'tool_call' || k === 'tool_call_update') registerSub(chatId, u);
-  // Eine nachgeschobene Nachricht (steer) traegt merkeSteuerung schon selbst ein; Goesses spaetere Rueckmeldung
-  // bleibt draussen, damit die Nachricht nicht doppelt im Verlauf steht (siehe server/steuerung.ts).
+  // Eine nachgeschobene Nachricht (steer) traegt merkeSteuerung schon selbst ein; Goesses spaetere Rueckmeldung // bleibt draussen, damit die Nachricht nicht doppelt im Verlauf steht (siehe server/steuerung.ts).
   if (steuerung.uebernehmen(steuerUmgebung, chatId, u)) return;
   if (!l.loading) u.ts = Date.now(); // beim Laden gilt der Goose Zeitstempel, nicht die Ladezeit
   l.events.push(u);
@@ -801,8 +788,7 @@ function run(cmd: string, args: string[], cwd: string, timeout = 30000): Promise
   return new Promise((resolve, reject) => execFile(cmd, args, { cwd, timeout, windowsHide: true, env }, (e, out, err) => {
     if (!e) return resolve(out.toString().trim());
     const fehler: any = new Error((err || e.message).toString().trim());
-    // Manche Befehle (git merge-tree) melden ihr Ergebnis auf stdout und im Rueckgabewert, nicht auf stderr.
-    // Darum bleiben Rueckgabewert und stdout am Fehler, damit die Aufrufer sie auswerten koennen.
+    // Manche Befehle (git merge-tree) melden ihr Ergebnis auf stdout und im Rueckgabewert, nicht auf stderr. // Darum bleiben Rueckgabewert und stdout am Fehler, damit die Aufrufer sie auswerten koennen.
     fehler.status = (e as any).code; fehler.stdout = out?.toString() || ''; fehler.stderr = err?.toString() || '';
     reject(fehler);
   }));
@@ -842,8 +828,7 @@ function setupAgents(folder: string): string | null {
     return null;
   } catch (e: any) { return 'Die Vorlage konnte nicht kopiert werden: ' + e.message; }
 }
-// Ordnerbrowser: Die OberflÃ¤che zeigt die Ordner dieses Rechners selbst an, es Ã¶ffnet sich kein Dialog des Betriebssystems.
-// Das funktioniert damit auch dann, wenn die App von einem anderen GerÃ¤t bedient wird.
+// Ordnerbrowser: Die OberflÃ¤che zeigt die Ordner dieses Rechners selbst an, es Ã¶ffnet sich kein Dialog des Betriebssystems. // Das funktioniert damit auch dann, wenn die App von einem anderen GerÃ¤t bedient wird.
 const FS_HIDDEN = new Set(['$Recycle.Bin', 'System Volume Information', 'node_modules']);
 function fsRoots(): string[] {
   if (process.platform !== 'win32') return ['/'];
@@ -956,8 +941,21 @@ async function refreshTitle(c: Chat) {
   } catch { /* nicht kritisch */ }
 }
 
-// Verlauf eines Chats als Text fÃ¼r den EinschÃ¤tzer: alle Nachrichten des Chats, Ã¤lteste zuerst, je Nachricht gekÃ¼rzt.
-// Der EinschÃ¤tzer soll den ganzen Verlauf sehen, damit frÃ¼her erkannte Anliegen nicht aus der Auswertung fallen.
+// Nutzernachrichten aus dem geladenen Verlauf, je messageId zusammengefasst, mit Goose Zeitstempel (Sekunden).
+function userMessages(events: any[]): { text: string; created: number | null }[] {
+  const out: { id: string; text: string; created: number | null }[] = [];
+  for (const ev of events) {
+    if (ev.sessionUpdate !== 'user_message_chunk') continue;
+    const id = ev.messageId || 'x' + out.length;
+    let m = out[out.length - 1];
+    if (!m || m.id !== id) { m = { id, text: '', created: ev._meta?.goose?.created ?? null }; out.push(m); }
+    if (ev.content?.type === 'text') m.text += ev.content.text;
+  }
+  for (const m of out) m.text = chatstil.ohneHinweis(m.text);
+  return out;
+}
+
+// Verlauf eines Chats als Text fÃ¼r den EinschÃ¤tzer: alle Nachrichten des Chats, Ã¤lteste zuerst, je Nachricht gekÃ¼rzt. // Der EinschÃ¤tzer soll den ganzen Verlauf sehen, damit frÃ¼her erkannte Anliegen nicht aus der Auswertung fallen.
 async function chatVerlauf(chatId: unknown, projectId: string, ohne: string): Promise<{ text: string; n: number }> {
   const c = chatId ? db.chat(String(chatId)) : null;
   if (!c || c.project_id !== projectId) return { text: '', n: 0 };
@@ -990,8 +988,7 @@ function einschaetzerLog(folder: string, zeile: string) {
 // Reine Laufzeit: Zeit, in der eine Freigabe auf den Nutzer wartet, zÃ¤hlt nicht mit, sie wird getrennt gefÃ¼hrt
 function endWait(l: Live) { if (l.waitSince) { l.waitMs += Date.now() - l.waitSince; l.waitSince = 0; } }
 
-// Bilder aus dem Chat dauerhaft ablegen: data/bilder/<chatId>/<zeit>-<zufall>.<endung>.
-// Die Zeile in der Datenbank merkt sich den Text der Nachricht, damit das Bild beim Neuladen wieder an seinen Platz kommt.
+// Bilder aus dem Chat dauerhaft ablegen: data/bilder/<chatId>/<zeit>-<zufall>.<endung>. // Die Zeile in der Datenbank merkt sich den Text der Nachricht, damit das Bild beim Neuladen wieder an seinen Platz kommt.
 const BILD_ENDUNG: Record<string, string> = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp' };
 function bildSchluessel(text: string) { return String(text || '').toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 160); }
 function bildAblegen(c: Chat, messageId: string, text: string, bl: any): { url: string; pfad: string } {
@@ -1158,6 +1155,9 @@ async function runPrompt(c: Chat, text: string, extra?: { blocks: any[]; label: 
 }
 
 
+// Nachgeschobene Nachrichten (steer) waehrend eines Durchgangs: eintragen und Goesses spaetere Rueckmeldung
+// abgleichen, damit sie nicht doppelt im Verlauf steht (siehe server/steuerung.ts).
+const steuerUmgebung = { events: (id: string) => L(id).events, broadcast, pushChat, trim: trimEvents };
 function merkeSteuerung(c: Chat, text: string) { steuerung.merken(steuerUmgebung, c.id, text); }
 
 // LiteLLM wurde waehrend eines Durchgangs neu gestartet (meist vom Agenten selbst): Sobald der Dienst wieder
