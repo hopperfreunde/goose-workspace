@@ -25,14 +25,51 @@ const LOCK = path.join(RT, 'einspielen.lock');
 const done = (ok, grund, extra = {}) => { try { fs.rmSync(LOCK, { force: true }); } catch { /* */ }
    try { fs.writeFileSync(path.join(RT, 'einspielen.json'), JSON.stringify({ ok, grund, ende: new Date().toISOString(), sek: Math.round((Date.now() - t0) / 1000), ...extra }, null, 2)); } catch { /* */ } log((ok ? 'FERTIG: ' : 'ABBRUCH: ') + grund); process.exit(ok ? 0 : 1); };
 
+// Laeuft schon ein Einspielen? Die Sperre nennt die Prozessnummer. Steht dort eine tote Nummer, ist sie
+// liegengeblieben (Absturz, Stromausfall) und wird entfernt; lebt sie, bricht dieser Lauf ab, statt sich
+// mit einem zweiten zu ueberschneiden.
+function pidLebt(pid) { try { process.kill(pid, 0); return true; } catch (e) { return !!(e && e.code === 'EPERM'); } }
+{
+  let alt = 0;
+  try { alt = Number(String(fs.readFileSync(LOCK, 'utf8')).split(/\s+/)[0]) || 0; } catch { /* keine Sperre */ }
+  if (alt && alt !== process.pid) {
+    if (pidLebt(alt)) done(false, 'Es laeuft schon ein Einspielen (Prozess ' + alt + '). Bitte warten, bis die App neu gestartet ist.');
+    try { fs.rmSync(LOCK, { force: true }); } catch { /* dann bleibt sie liegen */ }
+    log('Alte Sperre von Prozess ' + alt + ' entfernt, der laeuft nicht mehr');
+  }
+}
+
 async function page() { try { const r = await fetch(URL_ + '/', { signal: AbortSignal.timeout(2000) }); return r.ok ? await r.text() : null; } catch { return null; } }
 async function healthy(ms, tot) { const end = Date.now() + ms; while (Date.now() < end) { if (await page()) return true; if (tot?.ended) return false; await sleep(500); } return false; }
+// Welche Prozesse muessen weichen? Nur der Server DIESER Installation: derselbe Port oder derselbe Arbeitsordner.
+// Ein pauschales Beenden aller server/main.ts wuerde fremde Installationen auf demselben Rechner treffen.
 function pids() {
+  const nummern = (t) => String(t || '').split(/\s+/).map(Number).filter((p) => p && p !== process.pid);
+  // Windows: wer haelt den Port?
   if (process.platform === 'win32') {
+    const p = spawnSync('powershell', ['-NoProfile', '-Command', `Get-NetTCPConnection -LocalPort ${PORT} -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess`], { encoding: 'utf8' });
+    const liste = nummern(p.stdout);
+    if (liste.length) return liste;
+    // Rueckfall, falls das Cmdlet fehlt: node Prozesse mit server/main.ts (WMI nennt keinen Arbeitsordner)
     const r = spawnSync('powershell', ['-NoProfile', '-Command', `Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -like '*server*main.ts*' -and $_.CommandLine -notlike '*--aenderungsserver*' } | ForEach-Object { $_.ProcessId }`], { encoding: 'utf8' });
-    return String(r.stdout || '').split(/\s+/).map(Number).filter(Boolean);
+    return nummern(r.stdout);
   }
-  const r = spawnSync('pgrep', ['-f', 'server/main.ts'], { encoding: 'utf8' }); return String(r.stdout || '').split(/\s+/).map(Number).filter((p) => p && p !== process.pid);
+  // Linux: Prozesse mit server/main.ts, deren Arbeitsordner diese Installation ist
+  const aus = [];
+  try {
+    for (const n of fs.readdirSync('/proc')) {
+      if (!/^\d+$/.test(n)) continue;
+      let cmd = '';
+      try { cmd = fs.readFileSync('/proc/' + n + '/cmdline', 'utf8').replace(/\0/g, ' '); } catch { continue; }
+      if (!/server\/main\.ts/.test(cmd)) continue;
+      let cwd = '';
+      try { cwd = fs.readlinkSync('/proc/' + n + '/cwd'); } catch { continue; }
+      if (path.resolve(cwd) === ziel) aus.push(Number(n));
+    }
+  } catch { /* kein /proc (macOS) */ }
+  if (aus.length) return aus;
+  // Letzter Ausweg: wer haelt den Port (ohne lsof bleibt die Liste leer, dann wird nicht hart beendet)
+  return nummern(spawnSync('lsof', ['-ti', 'tcp:' + PORT, '-sTCP:LISTEN'], { encoding: 'utf8' }).stdout);
 }
 async function stop() {
   const html = await page(); if (!html) return;

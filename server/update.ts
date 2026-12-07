@@ -13,6 +13,10 @@ export function init(h: Haupt) { haupt = h; }
 // Werkseitiger Ort: absichtlich leer. Jeder traegt sein Repository in den Einstellungen ein (Form <Besitzer>/<Name>),
 // damit hier kein fremder Name steht. Wer verteilen will, kann ihn beim Veroeffentlichen eintragen.
 const WERK = '';
+
+// Adresse der GitHub Schnittstelle. Bleibt sie leer, gilt github.com. Sie laesst sich umstellen,
+// damit ein Spiegelserver oder ein Test eigener Herr der Abfrage sein kann (GOOSE_UPDATE_API).
+const API = () => (process.env.GOOSE_UPDATE_API || 'https://api.github.com').replace(/\/+$/, '');
 const TAKT = 24 * 3600 * 1000;
 const FRISCH = 10 * 60 * 1000;
 
@@ -29,12 +33,31 @@ const stand = () => lies(im('stand.json')) || {};
 export function repo(): string {
   let eigen = '';
   try { eigen = String(haupt.db.getSetting('updateRepo') || ''); } catch { /* ohne Einstellung gilt der Werkwert */ }
-  return String(process.env.GOOSE_UPDATE_REPO || eigen || WERK).trim();
+  // Ein Paket kann sein Repository mitbringen. So findet eine frische Installation den Kanal,
+  // ohne dass jemand die Adresse von Hand eintragen muss.
+  return String(process.env.GOOSE_UPDATE_REPO || eigen || stand().repo || WERK).trim();
 }
 
+// Laeuft gerade ein Einspielen? Eine liegengebliebene Sperre von einem abgestuerzten Lauf darf
+// die Update Funktion nicht dauerhaft blockieren. Steht eine Prozessnummer darin und lebt sie nicht
+// mehr, wird die Sperre entfernt.
+function pidLebt(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try { process.kill(pid, 0); return true; } catch (e: any) { return e?.code === 'EPERM'; }
+}
 
 function unterwegs(): boolean {
-  try { return fs.existsSync(im('.runtime', 'einspielen.lock')); } catch { return false; }
+  const p = im('.runtime', 'einspielen.lock');
+  try {
+    if (!fs.existsSync(p)) return false;
+    const roh = fs.readFileSync(p, 'utf8').trim();
+    const pid = Number(roh.split(/\s+/)[0]);
+    if (pid && !pidLebt(pid)) {
+      try { fs.rmSync(p, { force: true }); } catch { /* dann bleibt sie eben liegen */ }
+      return false;
+    }
+    return true;
+  } catch { return false; }
 }
 
 // Welche Version laeuft hier? Steht im stand.json ein Release (so kommt es aus einem Paket), gilt das.
@@ -51,7 +74,7 @@ export function status() {
   const rel = letzte?.release || null;
   return {
     repo: repo(), werk: WERK,
-    laeuft: st.nummer ? 'Workspace v0.' + String(st.nummer).padStart(3, '0') : '',
+    laeuft: laufende(st) ? 'Workspace ' + laufende(st) : '',
     release: String(st.release || ''), commit: String(st.commit || ''), betreff: String(st.betreff || ''),
     zeit: String(st.zeit || ''), eingespielt: String(st.eingespielt || ''),
     geprueft: letzte?.at || 0, fehler: letzte?.fehler || '',
@@ -67,7 +90,7 @@ async function hole(): Promise<Pruefung> {
   const r = repo();
   if (!/^[\w.-]+\/[\w.-]+$/.test(r)) return { at, release: null, fehler: r ? 'Die Angabe „' + r + '“ ist kein Repository der Form Besitzer/Name.' : 'Noch kein Repository hinterlegt. Bitte unten Besitzer/Name eintragen, dann kann die App nach Updates sehen.' };
   try {
-    const res = await fetch('https://api.github.com/repos/' + r + '/releases/latest', {
+    const res = await fetch(API() + '/repos/' + r + '/releases/latest', {
       headers: { accept: 'application/vnd.github+json', 'user-agent': 'goose-webui' }, signal: AbortSignal.timeout(12000)
     });
     if (res.status === 404) return { at, release: null, fehler: 'Unter github.com/' + r + ' gibt es noch kein Release, oder das Repository ist nicht oeffentlich.' };
@@ -164,7 +187,9 @@ export async function installieren(): Promise<any> {
   if (!fs.existsSync(path.join(quelle, 'web', 'dist', 'index.html'))) throw haupt.httpError(502, 'Im Paket fehlt die gebaute Oberflaeche (web/dist). Bitte mit tools/paket.mjs packen.');
   // Der Einspieler uebernimmt diese stand.json als Beschreibung des neuen Stands (Commit, Betreff, Version).
   fs.writeFileSync(path.join(quelle, 'stand.json'), JSON.stringify({ commit: '', betreff: rel.titel || rel.tag, zeit: rel.at, release: rel.tag }));
-  const weg = einspielen.starteAusserhalb([im('tools', 'einspielen-spaeter.mjs'), quelle, '20', '--ohne-pruefung']);
+  // Der Port wird ausdruecklich mitgegeben: der Helfer laeuft ausserhalb dieses Prozesses (unter Windows ueber
+  // WMI, dort wird die Umgebung nicht vererbt) und muss wissen, welchen Server er beobachten und ersetzen soll.
+  const weg = einspielen.starteAusserhalb([im('tools', 'einspielen-spaeter.mjs'), quelle, '20', '--ohne-pruefung', '--port', String(process.env.PORT || 4777)]);
   if (weg === 'nein') throw haupt.httpError(500, 'Der Einspieler konnte nicht gestartet werden.');
   return {
     gestartet: true, release: rel.tag, weg,

@@ -7,6 +7,8 @@ Diese Datei sagt dem Prüfer, wie die Goose Weboberfläche wirklich geprüft wir
 - `npx tsc -p tsconfig.json --noEmit` – Typprüfung des Backends, muss ohne Ausgabe durchlaufen.
 - `npm run build` – baut die Oberfläche aus `web/src` nach `web/dist`.
 - `node tools/groesse.mjs` – Größenwächter: keine Datei über ihrer Grenze, keine neuen Riesen.
+- `node --test tools/update-einspielen.test.mjs` – der ganze Update-Weg in einer Wegwerf-Installation: nachsehen, Zip laden, einspielen, neu starten; prüft auch, dass Chats und Datenbank dabei unberührt bleiben (Dauer etwa eine Minute).
+- `node --test tools/paket.test.mjs` – Paketregeln: was darf in ein Zip, was niemals, und stimmt die Prüfsumme.
 
 ## Was der Prüfer je Kriterium ausprobieren kann
 

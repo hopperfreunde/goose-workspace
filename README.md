@@ -37,6 +37,14 @@ Die Oberfläche ersetzt diesen Block durch eine Karte mit zwei Stufen. „Prüfe
 
 Der Server prüft dieselben Bedingungen noch einmal, bevor er irgendetwas startet: Ein Einspielen ohne bestandene Vorabprüfung ist nicht möglich, auch nicht über einen direkten Aufruf des Endpunkts. Der Reiter „Einspielen“ bleibt der zweite Weg, mit Versionsverlauf und Rückfall auf einen gesicherten Stand.
 
+## Updates für andere Installationen (Einstellungen > Updates)
+
+Wer den Stand weitergibt, gibt nicht seinen Ordner weiter, sondern ein Paket. `node tools/paket.mjs v0.048 "Was neu ist"` prüft den Stand, baut die Oberfläche in einem Zwischenordner (die laufende Installation bleibt dabei unberührt) und legt `.runtime/pakete/goose-webui-v0.048.zip` samt Prüfsumme und einer Hinweisdatei ab. Im Paket stehen nur Programmdateien; `data` (Chats, Datenbank, Schlüssel), `plan`, `.env`, `.runtime` und `.rueckfall` bleiben zurück, und der Paketbauer weist den Lauf ab, wenn doch etwas davon hineingerät.
+
+Verteilt wird über ein öffentliches GitHub-Repository: dort ein Release mit genau dem Tag anlegen (zum Beispiel `v0.048`) und die Zip als Anhang hochladen. Der Text des Releases erscheint später in den Einstellungen. In der App des Empfängers wird unter Einstellungen > Updates das Repository in der Form `Besitzer/Name` eingetragen; danach sieht die App beim Start und einmal am Tag von selbst nach. „Jetzt suchen“ fragt sofort, „Update einspielen“ lädt die Zip, übergibt sie dem vorhandenen Einspieler und startet die App neu; die Seite lädt nach dem Neustart selbst neu. Vorher wird der alte Stand gesichert, und startet der neue nicht, kehrt die App von selbst zurück.
+
+Zwei Angaben steuern den Weg ohne Eintrag in der Oberfläche: `GOOSE_UPDATE_REPO` (Repository) und `GOOSE_UPDATE_API` (andere Adresse als `https://api.github.com`, etwa ein Spiegelserver). Bringt ein Paket ein `repo` in seiner `stand.json` mit, findet eine frische Installation den Kanal von allein.
+
 ## Diktat
 
 Das Diktat nimmt im Browser auf und schickt die Abschrift an `/api/dictation/transcribe`. Es gibt keine Zeitgrenze mehr: Die Aufnahme wird während des Sprechens alle 30 Sekunden abgeschlossen, sofort neu gestartet und stückweise abgeschrieben, der Text erscheint fortlaufend im Eingabefeld. Der Weg dorthin, der frühere Stand mit einer Grenze von zwei Minuten und der Rückweg zu ihm stehen in `docs/diktat.md`.

@@ -33,6 +33,8 @@ for (let i = 0; i < roh.length; i++) {
   if (roh[i] === '--phase2') { zweite = true; continue; }
   if (roh[i] === '--anstupsen') { anstupsen = true; continue; }
   if (roh[i] === '--angehalten') { angehalten = true; continue; }
+  // Der Port der Installation. Ueber WMI gestartet erbt dieser Prozess die Umgebung nicht, darum kommt er als Angabe.
+  if (roh[i] === '--port') { process.env.PORT = String(roh[++i] || ''); continue; }
   rest.push(roh[i]);
 }
 const quelle = rest[0] ? path.resolve(rest[0]) : '';
@@ -57,7 +59,7 @@ function starterDatei(argumente) {
   const gitOrte = [path.join(process.env.ProgramFiles || 'C:\\Program Files', 'Git', 'cmd'), path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Git', 'cmd')]
     .filter((p) => p && fs.existsSync(p));
   const pfad = [process.env.PATH || '', ...gitOrte].filter(Boolean).join(';');
-  const zeilen = ['@echo off', 'set "PATH=' + pfad + '"', 'cd /d "' + ziel + '"',
+  const zeilen = ['@echo off', 'set "PATH=' + pfad + '"', 'set "PORT=' + PORT + '"', 'cd /d "' + ziel + '"',
     '"' + process.execPath + '" ' + argumente.map((a) => '"' + a + '"').join(' ')];
   fs.writeFileSync(datei, zeilen.join('\r\n') + '\r\n');
   return datei;
