@@ -35,8 +35,9 @@ jobs:
       - name: Version und Betreff bestimmen
         id: v
         run: |
-          nummer=$(printf '%03d' "${{ github.run_number }}")
-          echo "tag=v0.$nummer" >> "$GITHUB_OUTPUT"
+          # Die Hauptnummer ist bewusst 1: Installationen aus der Entwicklungszeit tragen v0.<Nummer>
+          # in ihrer stand.json, und eine hoehere Hauptnummer gilt davor sicher als neuer.
+          echo "tag=v1.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
           betreff=$(git log -1 --format=%s | head -c 120)
           echo "betreff=$betreff" >> "$GITHUB_OUTPUT"
 

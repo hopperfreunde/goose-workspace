@@ -186,7 +186,9 @@ export async function installieren(): Promise<any> {
   if (!quelle) throw haupt.httpError(502, 'Im Paket fehlt server/main.ts, das ist kein Programmstand.');
   if (!fs.existsSync(path.join(quelle, 'web', 'dist', 'index.html'))) throw haupt.httpError(502, 'Im Paket fehlt die gebaute Oberflaeche (web/dist). Bitte mit tools/paket.mjs packen.');
   // Der Einspieler uebernimmt diese stand.json als Beschreibung des neuen Stands (Commit, Betreff, Version).
-  fs.writeFileSync(path.join(quelle, 'stand.json'), JSON.stringify({ commit: '', betreff: rel.titel || rel.tag, zeit: rel.at, release: rel.tag }));
+  // Das Repository wandert mit: sonst waere der Update Kanal nach dem ersten Einspielen wieder vergessen.
+  const kanal = repo();
+  fs.writeFileSync(path.join(quelle, 'stand.json'), JSON.stringify({ commit: '', betreff: rel.titel || rel.tag, zeit: rel.at, release: rel.tag, ...(kanal ? { repo: kanal } : {}) }));
   // Der Port wird ausdruecklich mitgegeben: der Helfer laeuft ausserhalb dieses Prozesses (unter Windows ueber
   // WMI, dort wird die Umgebung nicht vererbt) und muss wissen, welchen Server er beobachten und ersetzen soll.
   const weg = einspielen.starteAusserhalb([im('tools', 'einspielen-spaeter.mjs'), quelle, '20', '--ohne-pruefung', '--port', String(process.env.PORT || 4777)]);

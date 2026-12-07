@@ -161,6 +161,8 @@ function workspaceTag() {
   log(r.status === 0 ? 'Tag ' + tag + ' gesetzt' : 'Tag ' + tag + ' nicht gesetzt: ' + String(r.stderr || '').trim().slice(0, 200));
 }
 const name = sichern('einspielen');
+// Der Update Kanal (Repository) ueberlebt jedes Einspielen, auch wenn das Paket keinen mitbringt.
+const alterKanal = (() => { try { return String(JSON.parse(fs.readFileSync(path.join(ziel, 'stand.json'), 'utf8')).repo || ''); } catch { return ''; } })();
 const warLaufend = !!(await page());
 fs.writeFileSync(LOCK, String(process.pid)); // start-app.mjs wartet damit auf den neuen Server, statt zu beenden
 await stop(); copySatz(quelle, ziel);
@@ -169,7 +171,8 @@ await stop(); copySatz(quelle, ziel);
   let paket = {}; try { paket = JSON.parse(fs.readFileSync(path.join(quelle, 'stand.json'), 'utf8')); } catch { /* kein Paketzettel */ }
   const gi = gitInfo(quelle);
   const stand = gi ? { ...gi } : { commit: String(paket.commit || ''), betreff: String(paket.betreff || 'Quelle ohne Git'), zeit: String(paket.zeit || ''), release: String(paket.release || '') };
-  fs.writeFileSync(path.join(ziel, 'stand.json'), JSON.stringify({ ...stand, nummer, eingespielt: new Date().toISOString() }));
+  const kanal = String(paket.repo || alterKanal || '');
+  fs.writeFileSync(path.join(ziel, 'stand.json'), JSON.stringify({ ...stand, ...(kanal ? { repo: kanal } : {}), nummer, eingespielt: new Date().toISOString() }));
 }
 log('Dateien ersetzt');
 const ok = await neuStartenMitPruefung();
