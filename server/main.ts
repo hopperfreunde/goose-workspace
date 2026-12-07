@@ -17,6 +17,7 @@ import * as files from './files.ts';
 import * as plan from './plan.ts';
 import * as tor from './tor.ts';
 import * as aehnlich from './aehnlich.ts';
+import * as steuerung from './steuerung.ts';
 import * as planner from './planner.ts';
 import * as lernen from './lernen.ts';
 import * as ideen from './ideen.ts';
@@ -158,7 +159,7 @@ const haupt = {
   get templatePath() { return templatePath; },
   get tokFelder() { return tokFelder; },
   get trimEvents() { return trimEvents; },
-  get userMessages() { return userMessages; },
+  get userMessages() { return chatstil.nutzernachrichten; },
 };
 export type Haupt = typeof haupt;
 hauptInit1(haupt); hauptInit2(haupt); hauptInit3(haupt); hauptInit4(haupt); hauptInit5(haupt); hauptInit6(haupt); hauptInit7(haupt); hauptInit8(haupt); hauptInit9(haupt); hauptInit10(haupt); hauptInit11(haupt); hauptInit12(haupt); hauptInit13(haupt); hauptInit14(haupt); hauptInit15(haupt); update.init(haupt);
@@ -565,6 +566,9 @@ async function kontextAuffrischen(chatId: string) {
 const clients = new Set<http.ServerResponse>();
 function broadcast(msg: unknown) { const s = `data: ${JSON.stringify(msg)}\n\n`; for (const r of clients) r.write(s); }
 function pushChat(chatId: string) { const c = db.chat(chatId); if (c) broadcast({ type: 'chat', chat: chatView(c), live: liveView(chatId) }); }
+// Nachgeschobene Nachrichten (steer) waehrend eines Durchgangs: eintragen und Goesses spaetere Rueckmeldung
+// abgleichen, damit sie nicht doppelt im Verlauf steht (siehe server/steuerung.ts).
+const steuerUmgebung = { events: (id: string) => L(id).events, broadcast, pushChat, trim: trimEvents };
 // Stand der laufenden Installation: die stand.json schreibt der Einspieler (Commit, Betreff, fortlaufende Nummer)
 // Zu einem Commit den Chat und das Projekt finden, in dem der Chat damals war. Chat-Zweig chat/<kurz>: der Chat mit dem Worktree .wt/chat-<kurz>;
 // Hauptzweig: der Chat, der zur Commitzeit gearbeitet hat. Die Abnahme dieses Projekts zeigt den Eintrag, nicht die des Repositories.
@@ -671,6 +675,9 @@ goose.on('update', (sessionId: string, u: any) => {
   if (k === 'current_mode_update') { if (l.modes) l.modes.currentModeId = u.currentModeId; pushChat(chatId); return; }
   if (k === 'available_commands_update') return;
   if (k === 'tool_call' || k === 'tool_call_update') registerSub(chatId, u);
+  // Eine nachgeschobene Nachricht (steer) traegt merkeSteuerung schon selbst ein; Goesses spaetere Rueckmeldung
+  // bleibt draussen, damit die Nachricht nicht doppelt im Verlauf steht (siehe server/steuerung.ts).
+  if (steuerung.uebernehmen(steuerUmgebung, chatId, u)) return;
   if (!l.loading) u.ts = Date.now(); // beim Laden gilt der Goose Zeitstempel, nicht die Ladezeit
   l.events.push(u);
   trimEvents(l.events);
@@ -949,20 +956,6 @@ async function refreshTitle(c: Chat) {
   } catch { /* nicht kritisch */ }
 }
 
-// Nutzernachrichten aus dem geladenen Verlauf, je messageId zusammengefasst, mit Goose Zeitstempel (Sekunden).
-function userMessages(events: any[]): { text: string; created: number | null }[] {
-  const out: { id: string; text: string; created: number | null }[] = [];
-  for (const ev of events) {
-    if (ev.sessionUpdate !== 'user_message_chunk') continue;
-    const id = ev.messageId || 'x' + out.length;
-    let m = out[out.length - 1];
-    if (!m || m.id !== id) { m = { id, text: '', created: ev._meta?.goose?.created ?? null }; out.push(m); }
-    if (ev.content?.type === 'text') m.text += ev.content.text;
-  }
-  for (const m of out) m.text = chatstil.ohneHinweis(m.text);
-  return out;
-}
-
 // Verlauf eines Chats als Text fÃ¼r den EinschÃ¤tzer: alle Nachrichten des Chats, Ã¤lteste zuerst, je Nachricht gekÃ¼rzt.
 // Der EinschÃ¤tzer soll den ganzen Verlauf sehen, damit frÃ¼her erkannte Anliegen nicht aus der Auswertung fallen.
 async function chatVerlauf(chatId: unknown, projectId: string, ohne: string): Promise<{ text: string; n: number }> {
@@ -1165,24 +1158,7 @@ async function runPrompt(c: Chat, text: string, extra?: { blocks: any[]; label: 
 }
 
 
-// Eine Nachricht, die waehrend eines Durchgangs nachgeschoben wurde (steer), meldet Goose live nicht zurueck;
-// das tut es bei Nutzernachrichten grundsaetzlich nicht (siehe runPrompt). Sie wird deshalb hier genauso als
-// Nutzernachricht eingefuegt. Ohne das verschwindet sie scheinbar: aus der Warteschlange ist sie raus, im
-// Verlauf taucht sie nie auf. Beim Neuladen ersetzt Gooses eigener Verlauf diese Ereignisse.
-function merkeSteuerung(c: Chat, text: string) {
-  const l = L(c.id);
-  // Falls Goose die Nachricht doch selbst zurueckmeldet (wenige Sekunden zuvor), nicht doppelt eintragen.
-  const gleich = String(text || '').trim();
-  const schonDa = gleich && l.events.slice(-40).some((e: any) => e?.sessionUpdate === 'user_message_chunk'
-    && e?.content?.type === 'text' && String(e.content.text || '').trim() === gleich
-    && Number(e.ts) > 0 && Date.now() - Number(e.ts) < 5000);
-  if (schonDa) return;
-  const ev = { sessionUpdate: 'user_message_chunk', content: { type: 'text', text }, messageId: 'local-' + crypto.randomUUID(), ts: Date.now() };
-  l.events.push(ev);
-  trimEvents(l.events);
-  broadcast({ type: 'event', chatId: c.id, ev });
-  pushChat(c.id);
-}
+function merkeSteuerung(c: Chat, text: string) { steuerung.merken(steuerUmgebung, c.id, text); }
 
 // LiteLLM wurde waehrend eines Durchgangs neu gestartet (meist vom Agenten selbst): Sobald der Dienst wieder
 // antwortet, wird der Chat mit einem kurzen Hinweis erneut angestossen. Der Agent entscheidet dann selbst,

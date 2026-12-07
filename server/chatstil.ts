@@ -36,3 +36,17 @@ export function anhaengen(text: string, db: { getSetting: (k: string) => string 
   return h ? text + '\n\n' + h : text;
 }
 
+// Nutzernachrichten aus dem geladenen Verlauf, je messageId zusammengefasst, mit Goose Zeitstempel (Sekunden).
+// Der Stilhintergrund wird dabei entfernt, er gehoert nicht zur Nachricht des Nutzers.
+export function nutzernachrichten(events: any[]): { text: string; created: number | null }[] {
+  const out: { id: string; text: string; created: number | null }[] = [];
+  for (const ev of events) {
+    if (ev?.sessionUpdate !== 'user_message_chunk') continue;
+    const id = ev.messageId || 'x' + out.length;
+    let m = out[out.length - 1];
+    if (!m || m.id !== id) { m = { id, text: '', created: ev._meta?.goose?.created ?? null }; out.push(m); }
+    if (ev.content?.type === 'text') m.text += ev.content.text;
+  }
+  for (const m of out) m.text = ohneHinweis(m.text);
+  return out;
+}
