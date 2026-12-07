@@ -1,0 +1,59 @@
+# Baut bei jedem Push auf master ein Update Paket und stellt es als Release bereit.
+# Damit muss niemand mehr von Hand packen oder hochladen: der Bruder oeffnet in seiner App
+# Einstellungen > Updates und findet dort den neuen Stand.
+name: Release bauen
+
+on:
+  push:
+    branches: [master, main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  paket:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Das Backend laeuft direkt als TypeScript, dafuer braucht es Node 23.6 oder neuer.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Abhaengigkeiten
+        run: npm ci
+
+      - name: Version und Betreff bestimmen
+        id: v
+        run: |
+          nummer=$(printf '%03d' "${{ github.run_number }}")
+          echo "tag=v0.$nummer" >> "$GITHUB_OUTPUT"
+          betreff=$(git log -1 --format=%s | head -c 120)
+          echo "betreff=$betreff" >> "$GITHUB_OUTPUT"
+
+      # Prueft, baut in einem Zwischenordner, sammelt nur Programmdateien und legt das Zip ab.
+      # Angaben kommen ueber die Umgebung, damit ein Betreff mit Anfuehrungszeichen nichts anrichtet.
+      - name: Paket bauen
+        env:
+          TAG: ${{ steps.v.outputs.tag }}
+          BETREFF: ${{ steps.v.outputs.betreff }}
+          REPO: ${{ github.repository }}
+        run: node tools/paket.mjs "$TAG" "$BETREFF" --repo "$REPO"
+
+      - name: Release anlegen
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.v.outputs.tag }}
+          BETREFF: ${{ steps.v.outputs.betreff }}
+        run: |
+          zip=$(ls .runtime/pakete/goose-webui-*.zip | head -1)
+          gh release create "$TAG" "$zip" --title "Goose Workspace $TAG" --notes "$BETREFF"
