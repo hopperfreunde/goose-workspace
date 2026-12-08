@@ -6,7 +6,7 @@ import * as plan from '../plan.ts';
 import * as eingabe from './eingabe.ts';
 import * as auftrag from '../auftrag.ts';
 import { RS, setNote, direktInfo } from './zustand.ts';
-import { ablaufChat, post } from './verlauf.ts';
+import { post, setzeEingabe } from './verlauf.ts';
 import type { Haupt } from '../main.ts';
 
 // Was der Lauf von hier aus anstoßen darf (die Methoden aus runner.ts, damit kein Ringbezug entsteht).
@@ -20,22 +20,20 @@ export type Lauf = {
 
 export function verarbeiten(haupt: Haupt, lauf: Lauf, pid: string, text: string) {
   lauf.aktionWeg(pid);
-  const ac = ablaufChat(pid);
   const r = RS(pid); const c = r.cur; const p = haupt.db.project(pid);
   const pl = (() => { try { return p ? plan.loadPlan(p.folder) : null; } catch { return null; } })();
   const lbl = (id: string) => { const it = pl ? pl.items.find((x) => x.id === id) : null; return it ? eingabe.titelVon(it) : 'Nr. ' + id.slice(2); };
+  // Die Nachricht selbst geht nie in den Verlauf: nur diese Angaben erscheinen in der Leiste über dem Eingabefeld.
   const merken = (vorhaben: string | null, status: 'aufgenommen' | 'notiert' | 'antwort' | 'revision' | 'wartet', hinweis: string) => {
-    haupt.L(ac).letzteEingabe = { text: String(text).slice(0, 4000), ts: Date.now(), vorhaben, status, hinweis };
-    haupt.pushChat(ac);
+    setzeEingabe(pid, { text: String(text).slice(0, 4000), ts: Date.now(), vorhaben, status, hinweis });
   };
   const nr = eingabe.verweisNummer(text);
   const ziel = eingabe.itemZu(pl, nr);
   const zusatz = nr !== null && pl && !ziel ? ' Den Verweis auf Nr. ' + nr + ' gibt es in der Vorhabenliste nicht.' : '';
-  post(pid, text, 'user');
   // Ausdrücklicher Verweis auf ein anderes Vorhaben: als Notiz dort ablegen, statt den laufenden Lauf zu stören.
   if (ziel && (!c || c.itemId !== ziel.id)) {
     if (p && pl) { plan.addTalk(ziel, 'du', text); try { plan.savePlan(p.folder, pl); } catch { /* die Liste bleibt, wie sie ist */ } }
-    merken(eingabe.titelVon(ziel), 'notiert', 'Ausdrücklich an dieses Vorhaben geheftet; gilt, sobald es bearbeitet wird. Im Verlauf steht die Nachricht wie sonst.');
+    merken(eingabe.titelVon(ziel), 'notiert', 'Ausdrücklich an dieses Vorhaben geheftet; gilt, sobald es bearbeitet wird.');
     return;
   }
   if (c && c.modus === 'direkt' && p) {
@@ -55,7 +53,7 @@ export function verarbeiten(haupt: Haupt, lauf: Lauf, pid: string, text: string)
       lauf.drive(pid).catch((e) => lauf.halt(pid, String(e?.message || e))); return;
     }
     post(pid, 'Gerade läuft kein Ablauf. Starte die Abarbeitung in der Vorhabenliste.');
-    merken(null, 'wartet', 'Kein Lauf offen: die Nachricht steht nur im Verlauf und wird nicht verarbeitet.' + zusatz);
+    merken(null, 'wartet', 'Kein Lauf offen: die Nachricht steht nur über dem Eingabefeld und wird nicht verarbeitet.' + zusatz);
     return;
   }
   if (c.driving) {

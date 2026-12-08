@@ -90,18 +90,31 @@ export function deuten(pid: string, text: string): VerlaufMeta {
   return meta;
 }
 
-export function post(pid: string, text: string, wer: 'agent' | 'user' = 'agent', felder?: VerlaufMeta) {
+// In den Verlauf schreibt nur der Ablauf. Eigene Nachrichten gehören in die Leiste über dem Eingabefeld
+// (letzteEingabe) und nicht als Sprechblase in den Verlauf; darum nimmt post() keinen Nutzertext mehr an.
+export function post(pid: string, text: string, felder?: VerlaufMeta) {
   const p0 = haupt.db.project(pid);
-  const meta = wer === 'agent' && p0 ? { ...deuten(pid, text), ...(felder || {}) } : null;
+  const meta = p0 ? { ...deuten(pid, text), ...(felder || {}) } : null;
   const p = haupt.db.project(pid); if (!p) return; const chatId = ablaufChat(pid);
-  const ev = { sessionUpdate: wer === 'user' ? 'user_message_chunk' : 'agent_message_chunk', content: { type: 'text', text: wer === 'agent' ? '\n\n' + text : text }, messageId: 'abl-' + crypto.randomUUID(), ts: Date.now(), ...(meta ? { meta } : {}), ...haupt.tokFelder(pid, wer) }; // Absatz davor, damit Überschriften als solche erscheinen, auch wenn die Anzeige Antworten zusammenfasst
+  const ev = { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '\n\n' + text }, messageId: 'abl-' + crypto.randomUUID(), ts: Date.now(), ...(meta ? { meta } : {}), ...haupt.tokFelder(pid, 'agent') }; // Absatz davor, damit Überschriften als solche erscheinen, auch wenn die Anzeige Antworten zusammenfasst
   const l = haupt.L(chatId); l.events.push(ev); haupt.trimEvents(l.events);
   haupt.broadcast({ type: 'event', chatId, ev });
   try { fs.mkdirSync(path.dirname(verlaufFile(p.folder)), { recursive: true }); fs.appendFileSync(verlaufFile(p.folder), JSON.stringify(ev) + '\n', 'utf8'); } catch { /* Anzeige reicht */ }
 }
+// Die letzte eigene Nachricht liegt neben dem Verlauf: sie ist nur Anzeige über dem Eingabefeld und
+// übersteht so einen Neustart, ohne dass eine Sprechblase in den Verlauf geschrieben wird.
+export const eingabeFile = (folder: string) => path.join(folder, 'plan', 'lauf', 'eingabe.json');
+export function setzeEingabe(pid: string, eintrag: any) {
+  const p = haupt.db.project(pid); if (!p) return;
+  const chatId = ablaufChat(pid); haupt.L(chatId).letzteEingabe = eintrag;
+  try { fs.mkdirSync(path.dirname(eingabeFile(p.folder)), { recursive: true }); fs.writeFileSync(eingabeFile(p.folder), JSON.stringify(eintrag), 'utf8'); } catch { /* Anzeige reicht */ }
+  haupt.pushChat(chatId);
+}
 export function loadVerlauf(chatId: string) {
   const pid = ablaufChats.get(chatId); const p = pid ? haupt.db.project(pid) : null; const l = haupt.L(chatId); if (!p || l.loaded) return;
-  l.events = []; try { for (const ln of fs.readFileSync(verlaufFile(p.folder), 'utf8').split(/\r?\n/).slice(-800)) { if (ln.trim()) { try { const ev = JSON.parse(ln); if (ev.sessionUpdate === 'agent_message_chunk' && ev.content?.text) { let t = String(ev.content.text).replace(/^\s*### /, ''); if (!t.startsWith('\n\n')) t = '\n\n' + t; ev.content.text = t; } l.events.push(ev); } catch { /* */ } } } } catch { /* noch leer */ }
+  l.events = []; try { for (const ln of fs.readFileSync(verlaufFile(p.folder), 'utf8').split(/\r?\n/).slice(-800)) { if (ln.trim()) { try { const ev = JSON.parse(ln); if (ev.sessionUpdate === 'user_message_chunk') continue; // alte Einträge: eigene Nachrichten gehören nicht in den Verlauf
+    if (ev.sessionUpdate === 'agent_message_chunk' && ev.content?.text) { let t = String(ev.content.text).replace(/^\s*### /, ''); if (!t.startsWith('\n\n')) t = '\n\n' + t; ev.content.text = t; } l.events.push(ev); } catch { /* */ } } } } catch { /* noch leer */ }
+  if (!l.letzteEingabe) { try { const e = JSON.parse(fs.readFileSync(eingabeFile(p.folder), 'utf8')); if (e && String(e.text || '')) l.letzteEingabe = e; } catch { /* noch keine Nachricht */ } }
   l.loaded = true;
 }
 // Frühere Läufe der Vorhabenliste als eigener Chat (Orchestratorchat oder Direktlauf vor dem Arbeitsverlauf): Titel «Nr. N · …» mit Rezept oder Worktree

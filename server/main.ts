@@ -411,7 +411,7 @@ export type Aktion = { id: string; titel: string; text: string; optionen: { id: 
 // Die letzte eigene Nachricht im Arbeitsverlauf: was der Nutzer zuletzt geschrieben hat, wann es kam, an welches // Vorhaben es geheftet wurde und ob der Ablauf es aufgreift. Nur Anzeige über dem Eingabefeld, kein Verlauf.
 export type LetzteEingabe = {
   text: string; ts: number; vorhaben: string | null;
-  status: 'aufgenommen' | 'notiert' | 'antwort' | 'revision' | 'wartet' | 'unbekannt';
+  status: 'aufgenommen' | 'notiert' | 'antwort' | 'revision' | 'wartet' | 'unterwegs' | 'unbekannt';
   hinweis: string;
 };
 type Live = {

@@ -172,9 +172,13 @@ export function werteVon(v: any) {
       let e = le ? { text: String(le.text || ''), ts: Number(le.ts) || 0, vorhaben: le.vorhaben || null, status: le.status, hinweis: le.hinweis || '' } : null;
       if (!e) {
         const u: any = buildTranscript(d.events).items.filter((i: any) => i.kind === 'user' && i.text).pop();
-        if (!u) return null;
-        e = { text: String(u.text), ts: Number(u.ts) || 0, vorhaben: null, status: 'unbekannt', hinweis: 'Aus dem Protokoll gelesen. Wie sie verarbeitet wurde, hält die App erst für Nachrichten seit dem letzten Start fest.' };
+        if (!u) e = null;
+        else e = { text: String(u.text), ts: Number(u.ts) || 0, vorhaben: null, status: 'unbekannt', hinweis: 'Aus dem Protokoll gelesen. Wie sie verarbeitet wurde, hält die App erst für Nachrichten seit dem letzten Start fest.' };
       }
+      // Steckt die Nachricht noch in der Warteschlange, steht sie hier, nicht im Verlauf.
+      const wq: any = ((s.wartet || {})[cur.id] || []).slice(-1)[0];
+      if (wq && (!e || Number(wq.ts) > Number(e.ts))) e = { text: String(wq.text || ''), ts: Number(wq.ts) || 0, vorhaben: e ? e.vorhaben : null, status: 'unterwegs', hinweis: 'Noch in der Warteschlange. Sie wird beim nächsten Abholen an den Ablauf gegeben und erscheint danach hier mit dem Vermerk, wie sie aufgenommen wurde.' };
+      if (!e) return null;
       return React.createElement(LetzteEingabe, { key: 'le-' + e.ts, eintrag: e, jetzt: d.now || Date.now() });
     })(),
     draft: cur ? v.getDraft(cur.id) : '', setDraft: (e) => { if (cur) v.setDraft(cur.id, e.target.value); },

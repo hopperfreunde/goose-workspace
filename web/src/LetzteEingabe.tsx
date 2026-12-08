@@ -8,6 +8,7 @@ import { css } from './css';
 const STATUS: Record<string, { l: string; c: string }> = {
   aufgenommen: { l: 'aufgenommen', c: 'var(--ok)' },
   notiert: { l: 'notiert', c: 'var(--acc)' },
+  unterwegs: { l: 'wird zugestellt', c: 'var(--acc)' },
   antwort: { l: 'als Antwort übernommen', c: 'var(--ok)' },
   revision: { l: 'als Überarbeitung', c: 'var(--warn)' },
   wartet: { l: 'nicht verarbeitet', c: 'var(--err)' },

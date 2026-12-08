@@ -52,7 +52,7 @@ export type Project = { id: string; name: string; folder: string; recipe_id: str
 // Die letzte eigene Nachricht im Arbeitsverlauf (Leiste über dem Eingabefeld): Text, Zeitpunkt, Vorhaben, Status.
 export type LetzteEingabe = {
   text: string; ts: number; vorhaben: string | null;
-  status: 'aufgenommen' | 'notiert' | 'antwort' | 'revision' | 'wartet' | 'unbekannt';
+  status: 'aufgenommen' | 'notiert' | 'antwort' | 'revision' | 'wartet' | 'unterwegs' | 'unbekannt';
   hinweis: string;
 };
 export type Live = {

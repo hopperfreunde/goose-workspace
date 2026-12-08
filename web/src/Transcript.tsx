@@ -227,7 +227,9 @@ export function Transcript(p: TranscriptProps) {
   const userIdx = new Map<string, number>();
   p.items.forEach((it) => { if (it.kind === 'user') userIdx.set(it.id, userIdx.size); });
   const logs = p.altAnsicht ? new Set<string>() : kleineLogs(p.items);
-  const shown = (p.showThinking ? p.items : p.items.filter((i) => i.kind !== 'think' && !logs.has(i.id))).filter((i: any) => !(i.kind === 'agent' && /^Ran into this error/.test(String(i.text || '').trim())));
+  // Im Arbeitsverlauf stehen eigene Nachrichten nie im Verlauf: sie gehören in die Leiste über dem Eingabefeld (LetzteEingabe).
+  const ohneEigene = p.verlaufAnsicht ? p.items.filter((i) => i.kind !== 'user') : p.items;
+  const shown = (p.showThinking ? ohneEigene : ohneEigene.filter((i) => i.kind !== 'think' && !logs.has(i.id))).filter((i: any) => !(i.kind === 'agent' && /^Ran into this error/.test(String(i.text || '').trim())));
   for (const it of shown) {
     if (it.kind === 'user') blocks.push({ kind: 'user', item: it });
     else {
@@ -450,7 +452,8 @@ export function Transcript(p: TranscriptProps) {
             </div>
           )
           : assistant(b.parts, bi))}
-        {(p.verlaufAnsicht ? (p.wartend || []).slice(-1) : (p.wartend || [])).map((w) => (
+        {/* Im Arbeitsverlauf erscheint eine wartende Nachricht nicht als Sprechblase, sondern in der Leiste über dem Eingabefeld. */}
+        {(p.verlaufAnsicht ? [] : (p.wartend || [])).map((w) => (
           <div key={w.id} className="msg" style={css('display:flex;flex-direction:column;align-items:flex-end;gap:6px')}>
             <div style={css('max-width:86%;padding:10px 14px;border-radius:14px;background:color-mix(in srgb,var(--acc) 7%,var(--pan2));border:1px dashed color-mix(in srgb,var(--acc) 34%,var(--bd));overflow-wrap:anywhere;white-space:pre-wrap;color:var(--tx)')}>{w.text}</div>
             <div style={css('display:flex;align-items:center;gap:5px;padding:0 8px;font-size:11.5px;color:var(--acc)')}>
