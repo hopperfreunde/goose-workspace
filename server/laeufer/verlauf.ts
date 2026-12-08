@@ -30,7 +30,7 @@ export function ablaufChat(pid: string): string {
 }
 // Drei Urteile statt zwei: PASS nur mit Maschinenbeleg, UNGEPRUEFT wenn nichts bewiesen werden konnte (blockiert nicht,
 // kennzeichnet aber ehrlich), FAIL wenn ein Kriterium widerlegt ist. Siehe laeufer/urteil.ts.
-export type Pruefung = { urteil: Urteil; text: string; info?: bericht.PruefInfo };
+export type Pruefung = { urteil: Urteil; text: string; info?: bericht.PruefInfo; einwand?: boolean };
 // Regler für Prüferberichte: Schalter «Regler auch für Prüferberichte» (Standard an), sonst die mittlere Stufe
 export function berichtRegler() { return haupt.db.getSetting('berichtRegler') === 'off' ? { fach: 50, laenge: 50 } : chatstil.lesen(haupt.db); }
 export const verlaufFile = (folder: string) => path.join(folder, 'plan', 'lauf', 'verlauf.jsonl');

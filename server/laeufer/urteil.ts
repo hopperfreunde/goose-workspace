@@ -16,6 +16,7 @@ export type Lage = {
   erfuellt: boolean | null;
   beleg?: string; // maschine, diff, browser oder keiner (siehe pruefkarte.ts)
   gegenprobe?: Gegenprobe | null;
+  einwand?: boolean; // der Prüfer widerspricht, ohne dass ein fester Befehl es belegt
   art?: 'neu' | 'bestand'; // neu: der Befehl muss die Änderung treffen; bestand: er prüft, dass Altes weiter läuft
 };
 
@@ -42,6 +43,7 @@ export function entscheide(ks: Lage[], opts: { vorhanden?: boolean } = {}): Ents
   if (!offen.length) return { urteil: 'PASS', grund: 'jedes Kriterium von der Maschine belegt' };
   // Was fehlt, wird benannt: nicht beantwortet, nur im Diff gelesen, oder der Beweis lief an der Änderung vorbei.
   const teile = offen.slice(0, 4).map((k) => {
+    if (k.einwand) return k.k + ' Einwand des Prüfers ohne Beweis';
     if (k.erfuellt === null || k.erfuellt === undefined) return k.k + ' nicht beantwortet';
     if (k.gegenprobe === 'schwach') return k.k + ' Beweis lief an der Änderung vorbei';
     if (k.beleg === 'diff') return k.k + ' nur im Diff gesehen';
@@ -101,3 +103,14 @@ export const artVon = (text: string): 'neu' | 'bestand' => (BESTAND.test(String(
 
 // Für die Anzeige: ein kurzes Wort statt des Rohwerts.
 export const NAME: Record<Urteil, string> = { PASS: 'bestanden', FAIL: 'nicht bestanden', UNGEPRUEFT: 'ungeprüft' };
+
+// Was am laufenden Vorhaben vom Urteil hängen bleibt, damit der Abschluss es ehrlich benennen kann.
+export function nimmUrteil(c: object, v: { urteil: Urteil; einwand?: boolean }) { Object.assign(c, { urteil: v.urteil, einwand: !!v.einwand }); }
+
+// Nur ein PASS darf «bestätigt» heissen. Ungeprüft Übernommenes muss am Vorhaben stehen, sonst hält es am Morgen
+// niemand für geprüft.
+export function abschlussSatz(c: { prueferAus?: { grund?: string }; urteil?: Urteil; einwand?: boolean }): string {
+  if (c.prueferAus) return 'Umgesetzt, aber ungeprüft übernommen: der Überwacher hat den Prüfer für dieses Vorhaben abgeschaltet. ' + c.prueferAus.grund;
+  if (c.urteil === 'PASS') return 'Umgesetzt, Abnahmekriterien bestätigt';
+  return c.einwand ? 'Umgesetzt, aber mit Einwand des Prüfers: bitte selbst entscheiden' : 'Umgesetzt, aber nicht vollständig geprüft';
+}

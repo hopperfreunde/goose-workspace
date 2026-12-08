@@ -318,18 +318,20 @@ export async function drive(env: Umgebung) {
     // Ungeprüft heißt: durchlassen, aber deutlich sagen. Kein Grund zum Anhalten, aber niemand darf es für geprüft halten.
     if (v.urteil === 'UNGEPRUEFT') {
       erinnern.unbewiesen(repo, id, v);
-      post(pid, '◻ Nr. ' + id.slice(2) + ' ist ungeprüft: ' + String(v.text || '').slice(0, 200) + '\nDie Arbeit ist übernommen, aber niemand hat bisher nachgewiesen, dass die Abnahmekriterien wirklich funktionieren. Zum Nachprüfen steht die Prüfkarte am Vorhaben.');
+      post(pid, '◻ Nr. ' + id.slice(2) + ' ist ungeprüft: ' + String(v.text || '').slice(0, 200) + '\n' + (v.einwand ? 'Wegen eines Einwands wird nicht zusammengeführt. ' : 'Die Arbeit ist übernommen. ') + 'Aber niemand hat bisher nachgewiesen, dass die Abnahmekriterien wirklich funktionieren. Zum Nachprüfen steht die Prüfkarte am Vorhaben.');
     }
     let merged = '';
     const br = String(st?.integrations_branch || 'agent/' + id); const base = String(st?.basis_branch || 'master');
     const ident = ['-c', 'user.name=Goose WebUI', '-c', 'user.email=goose-webui@localhost'];
     try {
       const head = (await haupt.git(repo, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim(); const dirty = (await haupt.git(repo, ['status', '--porcelain', '--untracked-files=no', '--', '.', ':(exclude)plan'])).trim();
-      if (head === base && !dirty && env.mergeErlaubt()) { await haupt.git(repo, [...ident, 'merge', '--no-ff', '-m', 'Merge ' + br + ' (Goose Weboberfläche)', br], 120000); const sn = await projektstand.setzen(haupt.git, repo, [id], 'Deep Architecture'); merged = ' In ' + base + ' zusammengeführt' + (sn ? ', Projekt Stand ' + sn : '') + '.'; }
-      else merged = ' Zweig ' + br + ' wartet auf Übernahme (' + (head !== base ? 'anderer Zweig ausgecheckt' : dirty ? 'ungesicherte Änderungen' : env.mergeAus()) + ').';
+      if (head === base && !dirty && env.mergeErlaubt() && !v.einwand) { await haupt.git(repo, [...ident, 'merge', '--no-ff', '-m', 'Merge ' + br + ' (Goose Weboberfläche)', br], 120000); const sn = await projektstand.setzen(haupt.git, repo, [id], 'Deep Architecture'); merged = ' In ' + base + ' zusammengeführt' + (sn ? ', Projekt Stand ' + sn : '') + '.'; }
+      else merged = ' Zweig ' + br + ' wartet auf Übernahme (' + (v.einwand ? 'Einwand des Prüfers, du entscheidest' : head !== base ? 'anderer Zweig ausgecheckt' : dirty ? 'ungesicherte Änderungen' : env.mergeAus()) + ').';
     } catch (e: any) { try { await haupt.git(repo, ['merge', '--abort']); } catch { /* */ } merged = ' Merge fehlgeschlagen: ' + String(e.message).slice(0, 120); }
     env.pause(c);
     await berichtPosten(pid, repo, id, v, String(st?.basis_commit || ''), br, 'Nr. ' + id.slice(2) + ' umgesetzt.' + merged);
+    (c as any).urteil = v.urteil; (c as any).einwand = !!v.einwand;
+    if (v.einwand) r.active = false;
     env.finish(pid, c, v.text + '.' + merged);
   } finally { c.driving = false; if (r.cur === c && !c.wait) { /* läuft weiter oder wurde beendet */ } if (r.cur !== c) env.pause(c); if ((c as any).nachbessern && r.cur === c) { (c as any).nachbessern = false; setTimeout(() => drive(env).catch((e) => env.halt(pid, String(e?.message || e))), 50); } }
 }

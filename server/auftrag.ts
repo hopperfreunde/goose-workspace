@@ -10,6 +10,7 @@ import * as plan from './plan.ts';
 import { kinder } from './slices.ts';
 import { auftragsZeile } from './gedaechtnis.ts';
 import * as laufnotizen from './laufnotizen.ts';
+import * as pruefweg from './pruefweg.ts';
 import type { NotizArt } from './laufnotizen.ts';
 
 export type Modus = 'orchestrator' | 'ablauf' | 'direkt';
@@ -88,6 +89,8 @@ export function erneuern(folder: string, id: string, modus: Modus, o: { start?: 
   if (o.notiz) laufnotizen.add(it, o.notiz.art, o.notiz.text);
   if (o.start || o.notiz) plan.savePlan(folder, pl);
   let inhalt = text(it, pl, modus, modus === 'direkt' ? plan.readDoc(folder, id) : '', o.direkt);
+  const fest = pruefweg.sammeln(folder, id).befehle;
+  if (fest.size) inhalt += '\n\n## Feste Abnahmebefehle\nDiese Befehle führt die Anwendung nach deinem Durchgang im Arbeitsordner aus (je höchstens 90 Sekunden), allein der Ausgangscode entscheidet:\n' + [...fest].map(([k, b]) => k + ': ' + b).join('\n');
   const nb = laufnotizen.block(it); if (nb) inhalt += '\n\n' + nb;
   return schreibe(folder, id, inhalt, modus);
 }

@@ -1,5 +1,6 @@
 // Aus server/main.ts ausgelagert (verhaltensgleich, Schritt S4). Gemeinsame Werte von main.ts kommen über haupt.
 import { RS, stopLinie, stopZiel, werLive, runs, setNote, setStopLinie, lastTurnText, type RunCur, direktInfo, waechter, STILLE_KILL, fragenErklaeren } from './zustand.ts';
+import { abschlussSatz, nimmUrteil } from './urteil.ts';
 import * as plan from '../plan.ts';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -299,6 +300,7 @@ export const runner = {
             this.halt(pid, 'Der Prüfer sieht Abnahmekriterien von Nr. ' + c.itemId.slice(2) + ' nicht erfüllt: ' + v.text.slice(0, 400));
             return;
           }
+          nimmUrteil(c, v); if (v.einwand) r.active = false; // hier ist schon zusammengeführt, die Reihe hält an
           berichtPosten(pid, p.folder, c.itemId, v, String((mine ? st : null)?.basis_commit || ''), String((mine ? st : null)?.integrations_branch || ''), 'Nr. ' + c.itemId.slice(2) + ' umgesetzt.').catch(() => {}).finally(() => this.finish(pid, c, v.text));
         }).catch((e) => { (c as any).verified = false; setNote(pid, 'Prüfung der Abnahmekriterien fehlgeschlagen: ' + String(e?.message || e).slice(0, 200) + '. Antworte im Lauf oder halte an.'); });
         return;
@@ -313,11 +315,7 @@ export const runner = {
       const pl = plan.loadPlan(p.folder); const it = pl.items.find((x) => x.id === c.itemId);
       if (it && it.status === 'bearbeitung') {
         plan.setStatus(pl, it, 'umgesetzt');
-        // Ungeprüft übernommen ist nicht dasselbe wie bestätigt: das muss am Vorhaben stehen, sonst hält es am Morgen
-        // niemand für geprüft. Der Grund der Abschaltung steht im selben Eintrag.
-        plan.addTalk(it, 'du', c.prueferAus
-          ? 'Umgesetzt, aber ungeprüft übernommen: der Überwacher hat den Prüfer für dieses Vorhaben abgeschaltet. ' + c.prueferAus.grund
-          : 'Umgesetzt, Abnahmekriterien vom Prüfer bestätigt');
+        plan.addTalk(it, 'du', abschlussSatz(c));
         if (pruefung) plan.addTalk(it, 'planer', 'Prüfer: ' + pruefung);
         plan.savePlan(p.folder, pl);
       }
@@ -585,12 +583,14 @@ export const runner = {
         let merged = '';
         try {
           const head = (await haupt.git(p.folder, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim(); const dirty = (await haupt.git(p.folder, ['status', '--porcelain', '--untracked-files=no', '--', '.', ':(exclude)plan'])).trim();
-          if (head === wt.base && !dirty && mergeErlaubt()) { await haupt.git(p.folder, [...ident, 'merge', '--no-ff', '-m', 'Merge ' + wt.branch + ' (Goose Weboberfläche)', wt.branch], 120000); const sn = await projektstand.setzen(haupt.git, p.folder, [id], 'Standard'); merged = ' In ' + wt.base + ' zusammengeführt' + (sn ? ', Projekt Stand ' + sn : '') + '.'; }
-          else merged = ' Zweig ' + wt.branch + ' wartet auf Übernahme (' + (head !== wt.base ? 'anderer Zweig ausgecheckt' : dirty ? 'ungesicherte Änderungen im Projektordner' : mergeAus()) + ').';
+          if (head === wt.base && !dirty && mergeErlaubt() && !v.einwand) { await haupt.git(p.folder, [...ident, 'merge', '--no-ff', '-m', 'Merge ' + wt.branch + ' (Goose Weboberfläche)', wt.branch], 120000); const sn = await projektstand.setzen(haupt.git, p.folder, [id], 'Standard'); merged = ' In ' + wt.base + ' zusammengeführt' + (sn ? ', Projekt Stand ' + sn : '') + '.'; }
+          else merged = ' Zweig ' + wt.branch + ' wartet auf Übernahme (' + (v.einwand ? 'Einwand des Prüfers, du entscheidest' : head !== wt.base ? 'anderer Zweig ausgecheckt' : dirty ? 'ungesicherte Änderungen im Projektordner' : mergeAus()) + ').';
         } catch (e: any) { try { await haupt.git(p.folder, ['merge', '--abort']); } catch { /* */ } merged = ' Merge fehlgeschlagen, Zweig ' + wt.branch + ' bleibt liegen: ' + String(e.message).slice(0, 120); }
         if (merged.startsWith(' In ')) { try { await haupt.git(p.folder, ['worktree', 'remove', '--force', wt.path], 60000); } catch { /* */ } }
         this.pause(c);
         await berichtPosten(pid, p.folder, id, v, wt.baseCommit, wt.branch, 'Nr. ' + id.slice(2) + ' umgesetzt.' + merged);
+        // Spätere Vorhaben sollen nicht auf einem Stand ohne diese Arbeit weiterbauen: die Reihe hält nach diesem an.
+        nimmUrteil(c, v); if (v.einwand) RS(pid).active = false;
         this.finish(pid, c, v.text + '.' + merged);
         return;
       }

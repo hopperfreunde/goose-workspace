@@ -78,9 +78,10 @@ function parseBefehle(text: string): Map<string, string> {
   return map;
 }
 
-export function sammeln(dir: string, id = ''): Pruefweg {
+// planDir ist der Hauptordner des Projekts: plan/ ist nicht versioniert und fehlt deshalb in jedem Worktree.
+export function sammeln(dir: string, id = '', planDir = dir): Pruefweg {
   const md = lesePruefMarkdown(dir);
-  const vorhaben = id ? leseVorhabenDatei(dir, id) : null;
+  const vorhaben = id ? leseVorhabenDatei(planDir, id) : null;
   const skripte = sammleSkripte(dir);
   // Text aus beiden Quellen, PRUEFEN.md zuerst; der Vorhabenteil ist knapper und wird hinten angehängt
   const text = [md?.text || '', vorhaben ? '\n\nBefehle je Kriterium für dieses Vorhaben (aus ' + path.basename(vorhaben.datei) + '):\n' + vorhaben.text.slice(0, 2000) : ''].join('').trim();
