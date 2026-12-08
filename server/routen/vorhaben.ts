@@ -12,7 +12,7 @@ import { runner } from '../laeufer/runner.ts';
 import * as lernen from '../lernen.ts';
 import { messungenView, worktreeOf } from '../laeufer/pruefen.ts';
 import path from 'node:path';
-import { RS, setStopLinie, stopZiel, lastTurnText } from '../laeufer/zustand.ts';
+import { RS, setStopLinie, linieWaehlen, stopZiel, lastTurnText } from '../laeufer/zustand.ts';
 import * as planner from '../planner.ts';
 import * as kontext from '../kontext.ts';
 import * as aehnlich from '../aehnlich.ts';
@@ -74,9 +74,9 @@ export async function routenVorhaben(req: http.IncomingMessage, res: http.Server
             if (typeof b.stopOnDev === 'boolean') haupt.db.setSetting('planStopOnDev', b.stopOnDev ? 'on' : 'off');
             if (b.steuerung === 'rezept' || b.steuerung === 'ablauf') haupt.db.setSetting('planSteuerung', b.steuerung);
             if (b.stopLinie && typeof b.stopLinie === 'object') {
-              const nach = b.stopLinie.nach ? String(b.stopLinie.nach) : null;
-              if (nach && !pl.items.some((x) => x.id === nach && (x.status === 'offen' || x.status === 'bearbeitung'))) throw haupt.httpError(400, 'Die Stopplinie kann nur hinter ein offenes Vorhaben');
-              setStopLinie(p.id, { an: b.stopLinie.an !== false, nach }); const rr = RS(p.id); if (rr.active) rr.stopNach = stopZiel(p.id); haupt.broadcast({ type: 'plan', projectId: p.id });
+              // Eine veraltete Linie (Ziel inzwischen erledigt oder verworfen) ist kein Fehler des Nutzers,
+              // sondern fällt still auf «automatisch» zurück. Sonst wäre der Schalter im Projekt blockiert.
+              setStopLinie(p.id, linieWaehlen(pl.items, b.stopLinie)); const rr = RS(p.id); if (rr.active) rr.stopNach = stopZiel(p.id); haupt.broadcast({ type: 'plan', projectId: p.id });
             }
             if (b.devFactor != null) { const f = Number(b.devFactor); if (!(f >= 1.1 && f <= 10)) throw haupt.httpError(400, 'Die Schwelle liegt zwischen 1,1 und 10'); haupt.db.setSetting('planDevFactor', String(f)); }
             return out();

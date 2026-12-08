@@ -74,6 +74,14 @@ export const RS = (pid: string) => { let r = runs.get(pid); if (!r) { r = { acti
 // Stopplinie: Die Abarbeitung hält an, sobald das Vorhaben «nach» erledigt ist. Ohne Angabe sitzt sie unter dem laufenden oder nächsten Vorhaben.
 export const stopLinie = (pid: string): { an: boolean; nach: string | null } => { try { const j = JSON.parse(haupt.db.getSetting('planStopLinie.' + pid) || '{}'); return { an: j.an !== false, nach: typeof j.nach === 'string' && j.nach ? j.nach : null }; } catch { return { an: true, nach: null }; } };
 export const setStopLinie = (pid: string, v: { an: boolean; nach: string | null }) => haupt.db.setSetting('planStopLinie.' + pid, JSON.stringify(v));
+// Eine Stopplinie gehört hinter ein offenes Vorhaben. Rutscht das Ziel weg (erledigt, verworfen, verschwunden),
+// fällt die Linie auf «automatisch» zurück. Früher wies der Server den Wunsch dann mit einer Fehlermeldung ab;
+// der Schalter war im ganzen Projekt nicht mehr bedienbar, auch das Abschalten nicht.
+export const linieWaehlen = (items: plan.Item[], v: { an?: unknown; nach?: unknown }): { an: boolean; nach: string | null } => {
+  const nach = v.nach ? String(v.nach) : null;
+  const passt = !!nach && items.some((x) => x.id === nach && !x.gruppe && (x.status === 'offen' || x.status === 'bearbeitung'));
+  return { an: v.an !== false, nach: passt ? nach : null };
+};
 export const stopZiel = (pid: string): string | null => {
   const p = haupt.db.project(pid); if (!p) return null; const sl = stopLinie(pid); if (!sl.an) return null;
   const pl = plan.loadPlan(p.folder); const offen = (x: plan.Item) => !x.gruppe && (x.status === 'offen' || x.status === 'bearbeitung');

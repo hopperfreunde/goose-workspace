@@ -53,7 +53,7 @@ export const runner = {
   view(pid: string) {
     const r = RS(pid); const c = r.cur;
     const vid = haupt.db.getSetting('ablaufChat.' + pid); const verlauf = vid && haupt.db.chat(vid) && !haupt.db.chat(vid)!.deleted_at ? vid : null;
-    return { verlauf, active: r.active, stopAfter: r.stopAfter, stopLinie: { ...stopLinie(pid), ziel: stopZiel(pid) }, note: r.note, at: r.at, stopOnDev: haupt.db.getSetting('planStopOnDev') === 'on', devFactor: Number(haupt.db.getSetting('planDevFactor')) || 1.5,
+    return { verlauf, active: r.active, stopAfter: r.stopAfter, stopLinie: (() => { const sl = stopLinie(pid); const ziel = stopZiel(pid); return { an: sl.an, nach: sl.nach && sl.nach === ziel ? sl.nach : null, ziel }; })(), note: r.note, at: r.at, stopOnDev: haupt.db.getSetting('planStopOnDev') === 'on', devFactor: Number(haupt.db.getSetting('planDevFactor')) || 1.5,
       cur: c && (c.modus === 'ablauf' || (c.modus === 'direkt' && !!c.procs)) ? { itemId: c.itemId, chatId: c.chatId, start: c.start, netMs: c.netMs + (c.activeSince ? Date.now() - c.activeSince : 0), turns: c.turns, waiting: !!c.wait || !c.driving, schritt: c.schritt, stille: c.stille, wer: werLive(c) } : c && { itemId: c.itemId, chatId: c.chatId, start: c.start, netMs: c.netMs + (haupt.L(c.chatId).prompting ? Date.now() - haupt.L(c.chatId).promptStart - haupt.L(c.chatId).waitMs - (haupt.L(c.chatId).waitSince ? Date.now() - haupt.L(c.chatId).waitSince : 0) : 0), turns: c.turns, waiting: !haupt.L(c.chatId).prompting, schritt: c.schritt, stille: c.stille } };
   },
   // Ordner der Vorhaben, die gerade laufen: daraus bestimmt die Leistungsrechnung, wie viel Speicher sie brauchen.
