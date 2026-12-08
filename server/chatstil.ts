@@ -34,9 +34,13 @@ export function hinweis(fach: number, laenge: number): string {
 // Sie steht in denselben Markierungen und wird darum im Verlauf nicht angezeigt.
 const ARTEFAKT = 'Will der Nutzer eine Oberfläche, eine Seite oder einen Prototyp sehen, schreib sie als Artefakt: einen Codeblock mit der Sprachangabe artefakt und einem Titel, also ```artefakt titel="Kasse", darunter der vollständige Quelltext (HTML mit Tailwind, bei React JSX ohne Importe), dann ```. Die Oberfläche zeigt ihn im Reiter Artefakte als lebendige Vorschau. Nimm Beispieldaten statt Platzhaltern, höchstens ein Artefakt je Antwort, und bei einer Überarbeitung denselben Titel.';
 
+// Der Umgang mit dem Nutzer haengt ebenfalls an jeder Nachricht: Zwischenmeldungen gehoeren in den Chat, nicht nur in den Denkprozess.
+// Rezeptruns (Planer, Umsetzer, Pruefer) bekommen ihn nicht, weil anhaengen() dort gar nicht aufgerufen wird.
+const MITTEILEN = 'Melde dich beim Nutzer von selbst, in normalen Nachrichten und nicht nur im Denkprozess: Sag vor dem ersten Werkzeugschritt in einem Satz, was du jetzt tust und in welcher Reihenfolge, zum Beispiel „Ich sehe mir zuerst die Programmdaten an, danach kann ich dir mehr sagen.“ Bei mehreren Punkten nenne sie kurz und melde den Fortschritt, wenn du weitergehst, etwa „Ich bin jetzt bei Punkt 3.“ Wenn du länger als etwa zehn Minuten ohne Meldung arbeitest, schreib ein kurzes Lebenszeichen mit dem Grund, etwa „Es dauert etwas länger, weil ich an einer Stelle hänge.“ Halte diese Zwischenmeldungen knapp, ein bis zwei Sätze, als eigene Nachricht, und wiederhole nicht, was schon gesagt wurde.';
+
 export function anhaengen(text: string, db: { getSetting: (k: string) => string | null | undefined }): string {
   const { fach, laenge } = lesen(db);
-  const h = hinweis(fach, laenge) + ' ' + MARKE_AUF + ' ' + ARTEFAKT + ' ' + MARKE_ZU;
+  const h = hinweis(fach, laenge) + ' ' + MARKE_AUF + ' ' + MITTEILEN + ' ' + ARTEFAKT + ' ' + MARKE_ZU;
   return text + '\n\n' + h.trim().replace(/\s+/g, ' ');
 }
 
