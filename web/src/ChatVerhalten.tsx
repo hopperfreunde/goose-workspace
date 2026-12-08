@@ -36,7 +36,7 @@ export function ChatVerhalten({ notify }: { notify: (t: string) => void }) {
         hinweis={stufe(w.fach, 'Einfache Sprache, kaum Fachbegriffe, Erklärungen in Alltagsworten.', 'Ausgewogen: Fachbegriffe, wo sie nützen.', 'Fachsprache und genaue Bezeichnungen, dafür komplexer.')} />
       <Regler titel="Länge" links="kurz" rechts="ausführlich" wert={w.laenge} aendern={(n) => put({ ...w, laenge: n })}
         hinweis={stufe(w.laenge, 'Ergebnis zuerst, nur das Nötigste.', 'Ausgewogen: kurz, aber mit Begründung.', 'Mit Begründung, Zusammenhängen und Beispielen.')} />
-      <div style={css(mu)}>In der Mitte schickt die App keine Stilvorgabe mit.</div>
+      <div style={css(mu)}>Jede Stellung schickt eine kurze Stilvorgabe mit, in der Mitte eine milde: verständlich, aber ohne Grundlagen zu erklären, und knapp, aber mit Begründung.</div>
       <BerichtVorschau fach={w.fach} laenge={w.laenge} an={berichtAn} notify={notify} setzen={(b) => { setBerichtAn(b); api('/api/settings', { method: 'PUT', body: { berichtRegler: b } }).catch((e) => notify(e.message)); }} />
     </div>
   );

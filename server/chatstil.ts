@@ -14,17 +14,21 @@ export function lesen(db: { getSetting: (k: string) => string | null | undefined
   return { fach: zahl(db.getSetting('chatFach'), 50), laenge: zahl(db.getSetting('chatLaenge'), 50) };
 }
 
-// 0 = Laie, 100 = Experte; 0 = kurz, 100 = ausfuehrlich. Die Mitte (35 bis 65) aendert nichts.
+// 0 = Laie, 100 = Experte; 0 = kurz, 100 = ausfuehrlich. Jede Stellung ergibt eine Vorgabe, die Mitte in zwei sanften Stufen.
 export function hinweis(fach: number, laenge: number): string {
   const teile: string[] = [];
   if (fach <= 15) teile.push('Schreibe in einfacher Alltagssprache für Nichtprogrammierer und vermeide Fachbegriffe; wenn einer unvermeidbar ist, erkläre ihn in einem Halbsatz.');
   else if (fach < 35) teile.push('Schreibe leicht verständlich und nutze Fachbegriffe sparsam.');
-  else if (fach >= 85) teile.push('Schreibe auf Expertenniveau: Fachbegriffe, genaue Bezeichner und Details sind erwünscht, Genauigkeit geht vor Einfachheit.');
-  else if (fach > 65) teile.push('Fachbegriffe und technische Genauigkeit sind in Ordnung, Grundlagen musst du nicht erklären.');
+  else if (fach <= 50) teile.push('Schreibe allgemein verständlich: Fachbegriffe sind erlaubt, wo sie der Sache dienen, und werden beim ersten Mal in einem Halbsatz erklärt.');
+  else if (fach <= 65) teile.push('Schreibe sachlich und klar: Fachbegriffe darfst du verwenden, Grundlagen musst du nur erklären, wenn sie für die Entscheidung zählen.');
+  else if (fach < 85) teile.push('Fachbegriffe und technische Genauigkeit sind in Ordnung, Grundlagen musst du nicht erklären.');
+  else teile.push('Schreibe auf Expertenniveau: Fachbegriffe, genaue Bezeichner und Details sind erwünscht, Genauigkeit geht vor Einfachheit.');
   if (laenge <= 15) teile.push('Fasse dich sehr kurz: Ergebnis zuerst, dann nur das Nötigste, ohne Aufzählungen und ohne Wiederholungen.');
   else if (laenge < 35) teile.push('Halte die Antwort kurz.');
-  else if (laenge >= 85) teile.push('Antworte ausführlich mit Begründung, Zusammenhängen und Beispielen, wo sie helfen.');
-  else if (laenge > 65) teile.push('Begründe ruhig etwas ausführlicher.');
+  else if (laenge <= 50) teile.push('Halte die Antwort knapp, aber vollständig: Ergebnis zuerst, dann die kurze Begründung.');
+  else if (laenge <= 65) teile.push('Antworte in ruhiger, mittlerer Länge: so ausführlich wie nötig, ohne Weitschweifigkeit.');
+  else if (laenge < 85) teile.push('Begründe ruhig etwas ausführlicher.');
+  else teile.push('Antworte ausführlich mit Begründung, Zusammenhängen und Beispielen, wo sie helfen.');
   if (!teile.length) return '';
   teile.push('Das ist nur eine Stilvorgabe: Verlangt die Aufgabe zwingend viel Text oder Genauigkeit, darfst du davon abweichen. Erwähne diese Vorgabe nicht.');
   return MARKE_AUF + ' ' + teile.join(' ') + ' ' + MARKE_ZU;
