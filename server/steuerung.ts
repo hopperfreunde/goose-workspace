@@ -5,6 +5,7 @@
 // selbst eingetragen. Ein paar Sekunden spaeter meldet Goose sie aber doch zurueck, mit eigener messageId und
 // dem Kennzeichen _meta.goose.steer. Diese Rueckmeldung darf den Eintrag nicht verdoppeln, darum der Abgleich.
 import crypto from 'node:crypto';
+import { ohneVorspann } from './nachschub.ts';
 
 // Nur so lange nach dem Eintragen gilt ein Treffer als dieselbe Nachricht. Danach ist es ein neuer Beitrag.
 const FENSTER_MS = 120_000;
@@ -36,7 +37,12 @@ export function lokaleNachricht(events: any[], text: string, createdMs = 0): any
 
 // Rueckmeldung von Goose zu einer nachgeschobenen Nachricht: true heisst «ist schon eingetragen, nicht anzeigen».
 export function uebernehmen(u: Umgebung, chatId: string, ev: any): boolean {
-  if (ev?.sessionUpdate !== 'user_message_chunk' || !ev?._meta?.goose?.steer || typeof ev.content?.text !== 'string') return false;
+  if (ev?.sessionUpdate !== 'user_message_chunk' || typeof ev.content?.text !== 'string') return false;
+  // Der Vorspann ist eine Anweisung an den Agenten, kein Text des Nutzers: er wird hier aus jeder
+  // Nutzernachricht entfernt, die Goose zurueckmeldet oder aus dem Verlauf nachlaedt. Erst danach wird
+  // verglichen, sonst faellt der Abgleich mit dem lokalen Eintrag aus und der Vorspann steht im Chat.
+  ev.content.text = ohneVorspann(ev.content.text);
+  if (!ev?._meta?.goose?.steer) return false;
   const lokal = lokaleNachricht(u.events(chatId), ev.content.text, Number(ev._meta.goose.created || 0) * 1000);
   if (!lokal) return false;
   bestaetigen(lokal, String(ev.messageId || ''));

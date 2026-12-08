@@ -67,6 +67,17 @@ export function vorspann(unterbrochen = false): string {
 // Rueckwaertsvertraeglich: derselbe Text wie frueher, jetzt mit der vollstaendigen Entscheidungsregel.
 export const HINWEIS = vorspann(true);
 
+// Der Vorspann ist eine Anweisung an den Agenten, kein Text des Nutzers. Meldet Goose eine nachgeschobene
+// Nachricht mitsamt Vorspann zurueck, wird er hier wieder abgeschnitten: im Verlauf steht nur, was der Nutzer
+// geschrieben hat. Ohne diese Stelle erscheint der Vorspann als Teil der eigenen Nachricht im Chat.
+const ENDE = ']\n\n';
+export function ohneVorspann(text: string): string {
+  const t = String(text || '');
+  if (!t.startsWith(KOPF)) return t;
+  const ende = t.indexOf(ENDE);
+  return ende < 0 ? t : t.slice(ende + ENDE.length).replace(/^\r?\n/, '');
+}
+
 // Freundlicher Weg: einreihen, ohne etwas abzubrechen.
 export async function senden(a: Anschluss, c: any, text: string, frist = FRIST_MS, start = Date.now()): Promise<Ergebnis> {
   const l = a.L(c.id);

@@ -2,7 +2,7 @@
 // Kommt der Vorspann mit, der den Agenten an sein laufendes Vorhaben erinnert, und bleibt der reine
 // Nutzertext fuer den Verlauf erhalten? Goose selbst ist durch Attrappen ersetzt.
 import assert from 'node:assert/strict';
-import { senden, unterbrechen, vorspann } from '../server/nachschub.ts';
+import { senden, unterbrechen, vorspann, ohneVorspann } from '../server/nachschub.ts';
 
 const c = { id: 'chat1', session_id: 'sitzung1' };
 
@@ -75,5 +75,11 @@ assert.ok(!vorspann(false).includes('abgebrochen'));
   assert.equal(erg.weg, 'spaeter');
   assert.ok(Date.now() - t0 < 2000, 'haette sofort abbrechen sollen');
 }
+
+// 6. Der Vorspann laesst sich wieder abschneiden: im Verlauf steht nur der Nutzertext.
+assert.equal(ohneVorspann(vorspann() + 'Bitte die Tests zuerst.'), 'Bitte die Tests zuerst.');
+assert.equal(ohneVorspann(vorspann(true) + 'Sofort stoppen.'), 'Sofort stoppen.');
+assert.equal(ohneVorspann('Ganz normale Nachricht.'), 'Ganz normale Nachricht.');
+assert.equal(ohneVorspann(''), '');
 
 console.log('Nachschub: alle Pruefungen bestanden');

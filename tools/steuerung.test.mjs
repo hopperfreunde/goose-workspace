@@ -1,42 +1,78 @@
-// Abgleich nachgeschobener Nachrichten (server/steuerung.ts): node tools/steuerung.test.mjs
-// Prueft, dass die Rueckmeldung von Goose den lokalen Eintrag trifft und nicht doppelt ankommt, und dass
-// gleiche Texte zu verschiedenen Zeiten nicht faelschlich zusammenfallen.
+// Prueft den Abgleich nachgeschobener Nachrichten (server/steuerung.ts) ohne Goose und ohne Server:
+// Goose meldet den Text samt Vorspann zurueck. Er darf den lokalen Eintrag trotzdem als dieselbe Nachricht
+// erkennen, und der Vorspann darf nirgends im Verlauf stehen bleiben.
 import assert from 'node:assert/strict';
-import * as st from '../server/steuerung.ts';
+import { merken, uebernehmen } from '../server/steuerung.ts';
+import { vorspann } from '../server/nachschub.ts';
 
-const jetzt = Date.now();
-const lokal = (text, ts, id = 'local-1') => ({ sessionUpdate: 'user_message_chunk', content: { type: 'text', text }, messageId: id, ts });
-const steerEv = (text, created, id = 'steer_9') => ({ sessionUpdate: 'user_message_chunk', content: { type: 'text', text }, messageId: id, _meta: { goose: { created, steer: true } } });
+function umgebung() {
+  const proChat = new Map();
+  const gesendet = [];
+  return {
+    gesendet,
+    u: {
+      events: (id) => { if (!proChat.has(id)) proChat.set(id, []); return proChat.get(id); },
+      broadcast: (n) => gesendet.push(n),
+      pushChat: () => {},
+      trim: () => {},
+    },
+  };
+}
 
-// Die Rueckmeldung findet den lokalen Eintrag, auch mit Leerraum drumherum
-const ev = [lokal('  Bitte weiter  ', jetzt)];
-const treffer = st.lokaleNachricht(ev, 'Bitte weiter', jetzt + 2000);
-assert.equal(treffer, ev[0]);
-st.bestaetigen(treffer, 'steer_9');
-assert.equal(treffer.messageId, 'local-1');
-assert.equal(treffer._bestaetigt, true);
-assert.equal(treffer._steuerId, 'steer_9');
+// 1. Der lokale Eintrag traegt den reinen Nutzertext.
+{
+  const { u, gesendet } = umgebung();
+  merken(u, 'c1', 'Bitte zuerst die Tests.');
+  const lokal = u.events('c1');
+  assert.equal(lokal.length, 1);
+  assert.equal(lokal[0].content.text, 'Bitte zuerst die Tests.');
+  assert.ok(lokal[0].messageId.startsWith('local-'));
+  assert.equal(gesendet.length, 1);
+}
 
-// Einmal bestaetigt, wird derselbe Eintrag nicht noch einmal als Treffer gemeldet
-assert.equal(st.lokaleNachricht(ev, 'Bitte weiter', jetzt + 3000), null);
+// 2. Goesses Rueckmeldung mit Vorspann gilt als dieselbe Nachricht: kein zweiter Eintrag, Vorspann weg.
+{
+  const { u } = umgebung();
+  merken(u, 'c2', 'Bitte zuerst die Tests.');
+  const rueck = {
+    sessionUpdate: 'user_message_chunk',
+    content: { type: 'text', text: vorspann() + 'Bitte zuerst die Tests.' },
+    messageId: 'goose-77',
+    _meta: { goose: { steer: true, created: Date.now() / 1000 } },
+  };
+  assert.equal(uebernehmen(u, 'c2', rueck), true);
+  assert.equal(rueck.content.text, 'Bitte zuerst die Tests.');
+  assert.equal(u.events('c2').length, 1);
+  assert.equal(u.events('c2')[0]._bestaetigt, true);
+}
 
-// Ein zweiter gleicher Text bekommt seinen eigenen Eintrag und wird nicht vom alten geschluckt
-const zwei = [lokal('weiter', jetzt, 'local-1'), lokal('weiter', jetzt + 60000, 'local-2')];
-st.bestaetigen(zwei[0], 'steer_1');
-assert.equal(st.lokaleNachricht(zwei, 'weiter', jetzt + 62000), zwei[1]);
+// 3. Ohne lokalen Eintrag wird die Rueckmeldung angezeigt, aber ohne Vorspann.
+{
+  const { u } = umgebung();
+  const rueck = {
+    sessionUpdate: 'user_message_chunk',
+    content: { type: 'text', text: vorspann(true) + 'Nachricht aus einem alten Lauf.' },
+    messageId: 'goose-88',
+    _meta: { goose: { steer: true, created: Date.now() / 1000 } },
+  };
+  assert.equal(uebernehmen(u, 'c3', rueck), false);
+  assert.equal(rueck.content.text, 'Nachricht aus einem alten Lauf.');
+}
 
-// Zu weit auseinander: kein Treffer, das ist ein neuer Beitrag
-const alt = [lokal('ok', jetzt)];
-assert.equal(st.lokaleNachricht(alt, 'ok', jetzt + 10 * 60 * 1000), null);
+// 4. Nachgeladene Nutzernachrichten ohne Steer-Kennzeichen werden ebenfalls gesaeubert.
+{
+  const { u } = umgebung();
+  const alt = { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: vorspann() + 'Alter Text.' }, messageId: 'g1' };
+  assert.equal(uebernehmen(u, 'c4', alt), false);
+  assert.equal(alt.content.text, 'Alter Text.');
+}
 
-// Fremde Ereignisse und leere Texte zaehlen nicht
-assert.equal(st.lokaleNachricht([{ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'ok' }, messageId: 'local-1' }], 'ok', jetzt), null);
-assert.equal(st.lokaleNachricht(alt, '   ', jetzt), null);
-assert.equal(st.lokaleNachricht([], 'ok', jetzt), null);
+// 5. Normale Nutzernachrichten bleiben unveraendert.
+{
+  const { u } = umgebung();
+  const normal = { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'Hallo zusammen.' }, messageId: 'g2' };
+  assert.equal(uebernehmen(u, 'c5', normal), false);
+  assert.equal(normal.content.text, 'Hallo zusammen.');
+}
 
-// Die Form der echten Rueckmeldung: Zeit in Sekunden, lokaler Eintrag in Millisekunden
-const echt = steerEv('Weiter bitte', Math.floor(jetzt / 1000));
-const gemeldet = [lokal('Weiter bitte', jetzt)];
-assert.equal(st.lokaleNachricht(gemeldet, echt.content.text, echt._meta.goose.created * 1000), gemeldet[0]);
-
-console.log('steuerung: alle Pruefungen bestanden');
+console.log('Steuerung: alle Pruefungen bestanden');
