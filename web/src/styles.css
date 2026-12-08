@@ -191,11 +191,16 @@ svg[width="15"], svg[width="16"], svg[width="17"] { width: 18px; height: 18px; }
 /* Senkrechte Fassung: nur im Hochformat bis 900 Pixel, also Handy und Tablet hochkant.
    Quer gehalten bleibt es bei der gewohnten Ansicht, auch auf einem schmalen Gerät. */
 @media (max-width:900px) and (orientation:portrait){
-  .kopf{padding:6px 10px !important;gap:6px 8px !important;flex-wrap:nowrap !important;min-height:46px}
+  .kopf{padding:6px 8px !important;gap:5px !important;flex-wrap:nowrap !important;min-height:46px}
   .kopf .marke{display:none !important}
-  .kopf .kopfRechts{display:flex !important;gap:6px;flex:0 0 auto}
-  .kopf .reiter{flex:1 1 auto;min-width:0}
-  .kopf .reiter > button{flex:1 1 0;min-width:0;padding:6px 2px !important;font-size:12px !important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .kopf .kopfRechts{display:flex !important;gap:4px;flex:0 0 auto}
+  /* Der Automodus bleibt als einziger Knopf der rechten Seite stehen und wird etwas schmaler. */
+  .kopf .kopfRechts > div > button{font-size:11.5px !important;padding:4px 8px 4px 7px !important}
+  .kopf .reiter{flex:0 0 auto;min-width:0}
+  .kopf .reiter > button{padding:6px 7px !important;font-size:11.5px !important;white-space:nowrap}
+  /* Der Lauf-Zähler wird auf dem Handy schmaler, damit die Reiter nicht beschnitten werden. */
+  .kopf .laufPille{display:inline-flex;align-items:center;flex:0 0 auto}
+  .kopf .laufPille > button{padding:3px 7px !important;font-size:11px !important}
   .nurHandy{display:inline-flex !important}
   .nurWeit{display:none !important}
   .schiene,nav[aria-label="Seitenbereich Werkzeuge"]{display:none !important}
@@ -225,6 +230,10 @@ svg[width="15"], svg[width="16"], svg[width="17"] { width: 18px; height: 18px; }
   .cbar{position:relative}
   .klappe{position:fixed !important;left:50% !important;right:auto !important;top:auto !important;bottom:calc(54px + env(safe-area-inset-bottom) + 56px) !important;transform:translateX(-50%) !important;width:min(340px,calc(100vw - 20px)) !important;max-height:min(52dvh,420px) !important;overflow-y:auto !important;z-index:70 !important}
   .extpop{width:min(320px,calc(100vw - 24px)) !important}
+}
+/* Sehr schmale Handys: die Lauf-Anzeige weicht, der Automodus bleibt beschriftet und drückbar. */
+@media (max-width:380px) and (orientation:portrait){
+  .kopf .laufPille{display:none !important}
 }
 @media (max-height:520px){
   .kopf{padding:6px 12px !important;gap:6px 10px !important}
