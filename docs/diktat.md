@@ -4,6 +4,29 @@ Diese Datei hält fest, wie das Diktat in der Goose Weboberfläche früher war, 
 zum alten Stand zurückkommt. Sie ist absichtlich ausführlich: Wer in einem halben Jahr auf die alte Fassung
 zurück will, soll sie hier vollständig finden, ohne im Git suchen zu müssen.
 
+## Stand seit dem 8. Dezember 2026: Schnitt in der Sprechpause
+
+Die Stückelung bleibt, aber die Grenzen sind jetzt weich. Ein Stück endet in einer Sprechpause: Der Pegel wird
+alle 100 ms gemessen, ist es 400 ms lang still und läuft das Stück schon mindestens 20 Sekunden, wird geschnitten.
+Spätestens nach 40 Sekunden wird hart geschnitten, damit die Anfrage unter der Grenze von 1,9 MB bleibt, ab der
+Azure nicht mehr gefragt wird. Das erste Stück endet weiter nach 12 Sekunden. Weil in aller Regel in einer Pause
+geschnitten wird, zerschneidet der Schnitt kein Wort mehr.
+
+Dazu kommt ein zweiter Punkt: Der nächste Recorder wird gestartet, **bevor** der alte stoppt. Beide laufen kurz
+gleichzeitig auf demselben Mikrofonstrom. Vorher vergingen zwischen Stopp und Neustart einige Millisekunden, in
+denen Ton verloren ging — bei jedem Stück ein paar Silben.
+
+Die Bereinigungsfrist steht jetzt bei 20 statt 12 Sekunden (`DIKTAT_FRIST_MS` in `server/sprache.ts`). Gemessen
+braucht das Modell je Block 1 bis 3 Sekunden, beim ersten Aufruf über 7, und wenn nebenher ein Agent arbeitet,
+auch 15. Jeder Ablauf endete bisher still im Rohtext, deshalb kamen Stotterer und Versprecher ungefiltert an:
+Das war der Grund, warum dasselbe Diktat einmal sauber und einmal abgehackt aussah.
+
+Der ElevenLabs-Fehler wurde bisher als Schlüsselproblem gedeutet. Tatsächlich war das Guthaben aufgebraucht; die
+API meldet beides mit 401. Jetzt wird der Text der Antwort ausgewertet: Bei `quota`/`credit` gilt der Schlüssel
+als in Ordnung, ElevenLabs wird sechs Stunden nicht mehr gefragt, und im Protokoll steht „Guthaben
+aufgebraucht". Fällt auch Azure aus, steht der Rückfall auf das lokale Whisper mit seinem Modellnamen im
+Protokoll (`Diktat: lokales Whisper als Rückfall (Modell …)`).
+
 ## Stand seit dem 28. November 2026: stückweise, ohne Zeitgrenze
 
 Die Aufnahme endet nicht mehr nach einer festen Zeit. Während gesprochen wird, beendet die Oberfläche die
@@ -195,5 +218,38 @@ In `web/src/planTeile.tsx` stand damals `const a = await aufnahmeStarten();`, de
 ## Was in jedem Fall gleich bleibt
 
 Der Endpunkt `/api/dictation/transcribe`, seine Antwortform `{ text, roh, quelle }` und die Rangfolge der
-Erkennung (ElevenLabs, sonst Azure, sonst lokales Whisper) sind unverändert. Die Einstellungen im Reiter
+Erkennung (ElevenLabs, sonst Azure, sonst Groq, sonst lokales Whisper) sind unverändert. Die Einstellungen im Reiter
 „Sprache" unter Diktat gelten für beide Wege.
+
+## Stand seit dem 8. Dezember 2026, morgens: Rückfall über Groq
+
+Eine Messung am laufenden System hat ergeben, warum das Diktat manchmal gut und manchmal unbrauchbar war.
+
+1. ElevenLabs ist aufgebraucht. Das Guthaben des Schlüssels steht bei 0 von 131.000 Zeichen, frei wird es
+   erst am 22. Dezember 2026. ElevenLabs meldet das als 401, also wie einen falschen Schlüssel. Deshalb
+   stand im Protokoll immer nur „Schlüssel prüfen", und alle zehn Minuten wurde es erneut versucht.
+   Jetzt wird der Antworttext ausgewertet: steht dort `quota` oder `credit`, gilt das Guthaben als
+   aufgebraucht und der Anbieter wird sechs Stunden nicht mehr gefragt.
+
+2. Der letzte Rückfall war tot. `voice_dictation_provider` steht in der Goose-Konfiguration leer, das
+   lokale Whisper im Goose ist also gar nicht eingeschaltet. Jeder Aufruf lief deshalb in die Zeitgrenze
+   von 120 Sekunden und endete mit HTTP 500. Fiel Azure einmal aus, war die Aufnahme verloren und der
+   Nutzer sah einen Fehler statt Text. Das ist das „manchmal gar nicht".
+
+3. Die Bereinigung lief 16-mal in die Frist. Die Frist war 12 Sekunden; gemessen braucht sie im Leerlauf
+   0,1 bis 0,8 Sekunden, unter Last aber mehr. Jeder Ablauf lässt den Rohtext mit allen Stotterern stehen.
+   Die Frist steht jetzt bei 20 Sekunden.
+
+Gemessen mit einer 35 Sekunden langen deutschen Aufnahme (Azure-Sprachausgabe, WAV 16 kHz mono):
+
+| Weg | Zeit | Ergebnis |
+| --- | --- | --- |
+| Azure Erkenntnis | 10,1 s (erster Aufruf, danach 5–6 s) | Wort für Wort richtig |
+| Groq `whisper-large-v3-turbo` | 0,7 s | Wort für Wort richtig, identisch zu Azure |
+| lokales Whisper im Goose | nach 120 s Abbruch | kein Ergebnis |
+
+Die Rangfolge ist deshalb jetzt: ElevenLabs, dann Azure, dann Groq, dann lokales Whisper.
+
+Der Schlüssel für Groq wird aus `GROQ_API_KEY` in der Umgebung oder aus der `.env` des LiteLLM-Ordners
+gelesen; dort liegt er ohnehin schon. Fällt auch Groq aus, antwortet der Server mit einem verständlichen
+Hinweis statt mit einem stummen Fehler.

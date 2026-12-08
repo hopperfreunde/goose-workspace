@@ -7,7 +7,7 @@ import * as modelwahl from '../modelwahl.ts';
 import * as vergleich from '../vergleich.ts';
 import path from 'node:path';
 import fs from 'node:fs';
-import { ttsCfg, diktatRolle, elevenStt, azureStt, sttLang, bereinigeDiktat } from '../sprache.ts';
+import { ttsCfg, diktatRolle, elevenStt, azureStt, groqStt, sttLang, bereinigeDiktat } from '../sprache.ts';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
 import * as usage from '../usage.ts';
@@ -174,12 +174,40 @@ export async function routenAnbieter(req: http.IncomingMessage, res: http.Server
       const wav = mime === 'audio/wav' ? Buffer.from(audio, 'base64') : null;
       if (eng === 'eleven' && haupt.db.getSetting('ttsElevenKey') && Date.now() > elevenSperreBis) {
         try { roh = await elevenStt(Buffer.from(audio, 'base64'), mime, lang); quelle = 'elevenlabs'; }
-        catch (e: any) { console.warn('ElevenLabs Diktat:', e.message); if (/401/.test(String(e.message))) { elevenSperreBis = Date.now() + 10 * 60 * 1000; console.warn('ElevenLabs Diktat: Schlüssel wird abgelehnt, zehn Minuten lang nicht mehr gefragt. Es übernimmt Azure oder das lokale Whisper.'); } }
+        catch (e: any) {
+          const meldung = String(e.message || e);
+          console.warn('ElevenLabs Diktat:', meldung);
+          // Aufgebrauchtes Guthaben kommt als 401 und ist kein Schlüsselproblem: dann lange Pause.
+          if (/Guthaben aufgebraucht/.test(meldung)) {
+            elevenSperreBis = Date.now() + 6 * 3600 * 1000;
+            console.warn('ElevenLabs Diktat: Guthaben aufgebraucht, sechs Stunden lang nicht mehr gefragt. Es übernimmt Azure oder das lokale Whisper.');
+          } else if (/401/.test(meldung)) {
+            elevenSperreBis = Date.now() + 10 * 60 * 1000;
+            console.warn('ElevenLabs Diktat: Schlüssel wird abgelehnt, zehn Minuten lang nicht mehr gefragt. Es übernimmt Azure oder das lokale Whisper.');
+          }
+        }
       }
       if (roh === null && ttsCfg().key && eng !== 'whisper' && wav && wav.length < 1_900_000) { // bis etwa 60 Sekunden, darüber nimmt das lokale Whisper
         try { roh = await azureStt(wav, sttLang(lang)); quelle = 'azure'; } catch (e: any) { console.warn('Azure Diktat:', e.message); }
       }
-      if (roh === null) { const r = await haupt.goose.request('_goose/unstable/dictation/transcribe', { audio, mimeType: mime, provider: 'local' }, 120000); roh = String(r?.text || ''); quelle = 'whisper'; }
+      if (roh === null) {
+        // Zweiter Rückfall: Groq. Es erkennt Deutsch fast so gut wie Azure und antwortet in unter einer Sekunde.
+        try { roh = await groqStt(Buffer.from(audio, 'base64'), mime, lang); quelle = 'groq'; }
+        catch (e: any) { console.warn('Groq Diktat:', e.message); }
+      }
+      if (roh === null) {
+        // Letzter Weg: lokales Whisper. Es ist deutlich schlechter als Azure und Groq, deshalb steht jeder Fall im Protokoll.
+        const modell = String((await haupt.goose.configRead('LOCAL_WHISPER_MODEL').catch(() => null))?.value || '?');
+        console.warn('Diktat: lokales Whisper als Rückfall (Modell ' + modell + '), Azure, ElevenLabs und Groq sind ausgefallen.');
+        try {
+          const r = await haupt.goose.request('_goose/unstable/dictation/transcribe', { audio, mimeType: mime, provider: 'local' }, 45000);
+          roh = String(r?.text || ''); quelle = 'whisper';
+        } catch (e: any) {
+          // Ist im Goose keine Erkennung eingeschaltet, hängt der Aufruf bis zur Frist und endet leer.
+          console.warn('Diktat: lokales Whisper antwortet nicht (' + String(e?.message || e).slice(0, 120) + ')');
+          throw haupt.httpError(502, 'Die Spracherkennung war nicht erreichbar. Bitte noch einmal sprechen.');
+        }
+      }
       return haupt.json(res, 200, { text: await bereinigeDiktat(roh, rest), roh, quelle });
     }
     // ---- GitHub (gh) und Git Identität ----

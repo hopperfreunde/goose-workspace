@@ -11,19 +11,34 @@ let mikroFehler = null;
 class FakeRecorder {
   static selbstStoppen = 3;   // so oft beendet sich der Recorder von allein, danach laeuft er weiter
   static gestartet = 0;
+  static beiStart = null;     // Haken, um die Reihenfolge von Start und Stopp mitzuschreiben
+  static beiStop = null;
   constructor(stream) { this.stream = stream; this.state = 'inactive'; this.mimeType = 'audio/webm'; this.nr = ++FakeRecorder.gestartet; }
   start() {
     this.state = 'recording';
+    FakeRecorder.beiStart?.(this.nr);
     if (this.nr <= FakeRecorder.selbstStoppen) setTimeout(() => this.stop(), 2);
   }
   stop() {
     if (this.state !== 'recording') return;
     this.state = 'inactive';
+    FakeRecorder.beiStop?.(this.nr);
     setTimeout(() => {
       this.ondataavailable?.({ data: new Blob(['ton-' + this.nr]) });
       this.onstop?.();
     }, 0);
   }
+}
+
+// Attrappe fuer den AudioContext: liefert einen Pegel, den der Test vorgibt (globalThis.__pegel).
+class FakeAnalyser {
+  fftSize = 1024;
+  getFloatTimeDomainData(arr) { const v = globalThis.__pegel ?? 0; for (let i = 0; i < arr.length; i++) arr[i] = v; }
+}
+class FakeAudioContext {
+  createAnalyser() { return new FakeAnalyser(); }
+  createMediaStreamSource() { return { connect() { /* nichts */ } }; }
+  close() { /* nichts */ }
 }
 
 Object.defineProperty(globalThis, 'navigator', {
@@ -141,6 +156,40 @@ await ta('Nach dem Beenden ist das Mikrofon frei und das Ergebnis steht', async 
 await ta('Ohne Mikrofonzugriff kommt ein klarer Hinweis', async () => {
   neu(0); mikroFehler = new Error('verweigert');
   await assert.rejects(() => stueckelStarten({ senden: async () => ({ text: 'x' }) }), /Kein Zugriff auf das Mikrofon/);
+});
+
+// --- Stueckgrenze ohne Luecke, Schnitt in der Pause ---
+await ta('An der Stueckgrenze laeuft der naechste Recorder, bevor der alte stoppt', async () => {
+  neu(0);                                  // keiner beendet sich von allein: geschnitten wird nach der Zeit
+  const ereignisse = [];
+  FakeRecorder.beiStart = (nr) => ereignisse.push('start' + nr);
+  FakeRecorder.beiStop = (nr) => ereignisse.push('stop' + nr);
+  const v = versand();
+  const a = await stueckelStarten({ senden: v.senden, wandeln: async () => new ArrayBuffer(8), erstesMs: 300, stueckMs: 300, minMs: 300 });
+  await warten(800);
+  a.stop(); await a.fertig;
+  FakeRecorder.beiStart = null; FakeRecorder.beiStop = null;
+  const iStop = ereignisse.indexOf('stop1');
+  const iStart2 = ereignisse.indexOf('start2');
+  assert.ok(iStop >= 0 && iStart2 >= 0, 'es gab mindestens zwei Stuecke: ' + ereignisse.join(' '));
+  assert.ok(iStart2 < iStop, 'der zweite Recorder startet vor dem Stopp des ersten: ' + ereignisse.join(' '));
+});
+
+await ta('Geschnitten wird in der Sprechpause, nicht mitten im Wort', async () => {
+  neu(0);
+  globalThis.window.AudioContext = FakeAudioContext;
+  globalThis.__pegel = 0.5;                // es wird gesprochen
+  const v = versand();
+  const a = await stueckelStarten({ senden: v.senden, wandeln: async () => new ArrayBuffer(8), erstesMs: 600, stueckMs: 5000, minMs: 300, pauseMs: 150, pegelSchwelle: 0.05 });
+  await warten(900);                       // erstes Stueck faellt nach 600 ms, danach wird weiter gesprochen
+  const beimSprechen = v.rufe.length;
+  assert.equal(beimSprechen, 1, 'waehrend des Sprechens wird nur das erste Stueck geschnitten, waren: ' + beimSprechen);
+  globalThis.__pegel = 0.001;              // Pause
+  await warten(450);
+  const nachDerPause = v.rufe.length;
+  assert.ok(nachDerPause >= 2, 'in der Pause wird geschnitten, waren: ' + nachDerPause);
+  a.stop(); await a.fertig;
+  delete globalThis.window.AudioContext; delete globalThis.__pegel;
 });
 
 // --- Offener Satz an der Blockgrenze ---
