@@ -23,6 +23,8 @@ export function attribut(kopf: string, name: string): string {
 export function istJsx(code: string): boolean {
   if (/type=["']text\/babel["']/.test(code)) return true;
   if (/<!doctype|<html[\s>]/i.test(code)) return false;
+  // Ein eigenes Skript ist ein Zeichen für ein fertiges HTML-Stück, nicht für gebauten React-Code.
+  if (/<script[\s>]/i.test(code)) return false;
   if (/ReactDOM\.|createRoot|useState\(|^\s*import React/m.test(code)) return true;
   if (/(^|\n)\s*<[A-Z][A-Za-z0-9]*[\s/>]/.test(code)) return true;
   // Pfeilfunktionen und className gibt es in reinem HTML nicht: das ist gebauter Code, kein fertiges Blatt.

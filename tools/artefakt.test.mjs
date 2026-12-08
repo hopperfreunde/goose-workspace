@@ -49,6 +49,8 @@ const { sammle, baueSeite, attribut, schluessel, istJsx, vorhabenText, ohneImpor
   assert.equal(istJsx('<div class="p-4">x</div>'), false);
   assert.equal(istJsx('<!doctype html><html><body><App /></body></html>'), false);
   assert.equal(istJsx('<script type="text/babel">x</script>'), true);
+  // Ein fertiges HTML-Stück mit eigenem Skript bleibt HTML, auch wenn darin ein Pfeil vorkommt.
+  assert.equal(istJsx('<div id="a">x</div><script>document.getElementById("a").onclick = () => { x = 1 < 2; };</script>'), false);
 }
 
 // K6: Die gebaute Seite enthält den Code, die Fehlerwache und bei Bedarf Tailwind.
