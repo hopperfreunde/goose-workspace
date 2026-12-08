@@ -61,7 +61,7 @@ export class Workspace extends Component {
   }
   async loadState() {
     const s = await api('/api/state');
-    Object.assign(this.data, { stand: s.stand || null, update: s.update || null, goose: s.goose, projects: s.projects, recipes: s.recipes, looseFolder: s.looseFolder, baseFolder: s.baseFolder, ohneFragen: !!s.ohneFragen, stups: s.stups !== false, autoMerge: s.autoMerge !== false, hinweise: s.unterbrochen || [], chats: Object.fromEntries(s.chats.map((c) => [c.id, c])) });
+    Object.assign(this.data, { stand: s.stand || null, update: s.update || null, goose: s.goose, projects: s.projects, recipes: s.recipes, looseFolder: s.looseFolder, baseFolder: s.baseFolder, ohneFragen: !!s.ohneFragen, stups: s.stups !== false, autoMerge: s.autoMerge !== false, ueberwacher: !!s.ueberwacher, hinweise: s.unterbrochen || [], chats: Object.fromEntries(s.chats.map((c) => [c.id, c])) });
     if (this.data.current && !this.data.chats[this.data.current]) this.data.current = null;
     if (!this.data.current) { const first = Object.values(this.data.chats).sort((a, b) => a.sort - b.sort)[0]; if (first) this.data.current = first.id; }
     this.touch();

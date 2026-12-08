@@ -60,6 +60,7 @@ export async function drive(env: Umgebung) {
     const t0 = Date.now(); const wtp = params.worktree || repo; const x = await haupt.lauf(opts?.rolle || name, (zug) => ablauf.runRecipe(haupt.GOOSE_BIN, ag.dir, name, params, repo, outDir, min * 60000, c.procs!, waechter(pid, c, wtp, 'Nr. ' + id.slice(2) + ' · ' + name + (params.paket_id ? ' ' + params.paket_id : '')), { ...opts, zugang: zug }), (t) => post(pid, t), (e) => { (c.wer ||= []).push(e); });
     log('Rezept ' + name + ' ' + JSON.stringify(params) + ' -> ' + x.res.code + (x.res.timedOut ? ' (Zeitgrenze)' : '') + '\n' + x.res.out.slice(-4000) + x.res.err.slice(-2000));
     c.schritt = undefined; c.stille = undefined;
+    if (x.res.stalled) c.stilleAbbruch = { name, paket: params.paket_id, at: Date.now() };
     if (!x.json) post(pid, `⚠ ${name} lieferte kein auswertbares Ergebnis${x.res.stalled ? ' (beendet: ' + Math.round(STILLE_KILL / 60) + ' Min ohne Aktivität, vermutlich hängender oder endlos laufender Modellaufruf)' : x.res.timedOut ? ' (Zeitgrenze erreicht)' : ''} nach ${Math.round((Date.now() - t0) / 1000)} s.`);
     return x.json;
   };

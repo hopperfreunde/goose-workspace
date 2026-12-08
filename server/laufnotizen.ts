@@ -3,10 +3,10 @@
 // «Nachbesserungsauftrag», mit dem die Auftragsdatei bei jedem Durchgang frisch erzeugt wird (nie fortgeschrieben).
 // Konzept: plan/konzepte/pruefbericht-slices-agentic.md, B3; Fahrplan S2.
 
-export type NotizArt = 'start' | 'chris' | 'antwort' | 'pruefer';
+export type NotizArt = 'start' | 'chris' | 'antwort' | 'pruefer' | 'ueberwacher';
 export type Laufnotiz = { art: NotizArt; text: string; at: string };
 
-const ARTEN: NotizArt[] = ['start', 'chris', 'antwort', 'pruefer'];
+const ARTEN: NotizArt[] = ['start', 'chris', 'antwort', 'pruefer', 'ueberwacher'];
 const MAX = 40;
 
 export function clean(raw: unknown): Laufnotiz[] {
@@ -38,11 +38,14 @@ export function aktuell(it: { laufnotizen?: Laufnotiz[] }): Laufnotiz[] {
 export function block(it: { laufnotizen?: Laufnotiz[] }): string {
   const l = aktuell(it);
   const pr = [...l].reverse().find((n) => n.art === 'pruefer');
+  // Vom Überwacher zählt ebenfalls nur die jüngste Anweisung: sie gilt für den nächsten Versuch und ersetzt die vorige.
+  const uw = [...l].reverse().find((n) => n.art === 'ueberwacher');
   const chris = [...new Set(l.filter((n) => n.art === 'chris').map((n) => n.text))];
   const antw = [...new Set(l.filter((n) => n.art === 'antwort').map((n) => n.text))];
-  if (!pr && !chris.length && !antw.length) return '';
+  if (!pr && !uw && !chris.length && !antw.length) return '';
   const teile = ['## Nachbesserungsauftrag'];
   if (pr) teile.push('Rückmeldung des Prüfers zum letzten Durchgang. Bessere genau diese Punkte nach, ändere nichts darüber hinaus:\n' + pr.text);
+  if (uw) teile.push('Der Überwacher hat den stehen gebliebenen Lauf von außen angesehen. Seine Anweisung gilt für diesen Versuch; wiederhole nicht denselben Weg:\n' + uw.text);
   if (chris.length) teile.push('Hinweise von Chris zu diesem Lauf:\n' + chris.map((t) => '- ' + t.replace(/\n+/g, ' ')).join('\n'));
   if (antw.length) teile.push('Antworten von Chris auf Rückfragen:\n' + antw.join('\n\n'));
   return teile.join('\n\n');

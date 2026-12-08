@@ -256,6 +256,7 @@ export function werteVon(v: any) {
       { id: 'ohneFragen', titel: 'Ohne Rückfragen durchlaufen', an: !!d.ohneFragen, text: 'An: der Agent entscheidet alle Fragen selbst und hält nicht an. Aus: er fragt nach, wenn die Antwort das Ergebnis, die Kosten oder die Sicherheit wesentlich ändert; die Frage erscheint im Chat und im Arbeitsverlauf immer als Karte.', aus: 'Nachfragen, wenn der Agent unsicher ist' },
       { id: 'stups', titel: 'Anstupshelfer', an: d.stups !== false, text: 'An: nach einem Verbindungsverlust oder nach dem Einspielen läuft ein unterbrochener Chat von selbst weiter. Aus: er bleibt stehen und zeigt nur einen Hinweis.', aus: 'einen Chat, der nach einem Verbindungsverlust stehen bleibt' },
       { id: 'autoMerge', titel: 'Nach dem Lauf zusammenführen', an: d.autoMerge !== false, text: 'An: ein fertiger, geprüfter Lauf wird von selbst in den Hauptzweig zusammengeführt. Eingespielt wird die App weiterhin nur auf deine Anweisung. Aus: es wird nur committet.', aus: 'einen fertigen Lauf, der auf deine Anweisung zum Zusammenführen wartet' },
+      { id: 'ueberwacher', titel: 'Überwacher', an: !!d.ueberwacher, text: 'An: bleibt ein Vorhaben im Arbeitsverlauf stehen, sieht ein zweites Modell von außen auf Verlauf und Protokoll, benennt die Ursache und gibt dem Planer eine geänderte Anweisung, statt blind denselben Schritt zu wiederholen. Höchstens zwei Eingriffe je Vorhaben, danach bleibt es liegen. Aus: der Lauf wiederholt oder verwirft wie bisher.', aus: 'einen stockenden Lauf, den niemand von außen ansieht' },
     ],
     automodusStatus: (() => {
       const off = [
@@ -263,13 +264,15 @@ export function werteVon(v: any) {
         d.stups === false ? 'einen Chat, der nach einem Verbindungsverlust stehen bleibt' : '',
         d.autoMerge === false ? 'einen fertigen Lauf, der auf deine Anweisung zum Zusammenführen wartet' : '',
       ].filter(Boolean);
-      return off.length === 0 ? 'Alles an: ein Lauf kommt ohne Nachfrage und ohne Unterbrechung durch, auch über Nacht.' : 'Unterbrochen wird der Lauf durch: ' + off.join('; ') + '.';
+      // Der Überwacher unterbricht nichts, deshalb steht er nicht in dieser Liste. Fehlt er, sagt der Satz, was dann gilt.
+      const ohneW = d.ueberwacher ? '' : ' Ohne Überwacher sieht bei einem stockenden Lauf niemand von außen hin; er wird nur wiederholt oder liegen gelassen.';
+      return (off.length === 0 ? 'Alles an: ein Lauf kommt ohne Nachfrage und ohne Unterbrechung durch, auch über Nacht.' : 'Unterbrochen wird der Lauf durch: ' + off.join('; ') + '.') + ohneW;
     })(),
     automodusKlick: (id: string) => {
-      const vorher = id === 'ohneFragen' ? !!d.ohneFragen : id === 'stups' ? d.stups !== false : d.autoMerge !== false;
+      const vorher = id === 'ohneFragen' ? !!d.ohneFragen : id === 'stups' ? d.stups !== false : id === 'ueberwacher' ? !!d.ueberwacher : d.autoMerge !== false;
       const an = !vorher;
       api('/api/settings', { method: 'PUT', body: { [id]: an } })
-        .then(() => { (d as any)[id] = an; v.touch(); v.notify((id === 'ohneFragen' ? (an ? 'Ohne Rückfragen ' : 'Mit Rückfragen ') : id === 'stups' ? 'Anstupshelfer ' : 'Zusammenführen nach dem Lauf ') + (an ? 'an' : 'aus')); })
+        .then(() => { (d as any)[id] = an; v.touch(); v.notify((id === 'ohneFragen' ? (an ? 'Ohne Rückfragen ' : 'Mit Rückfragen ') : id === 'stups' ? 'Anstupshelfer ' : id === 'ueberwacher' ? 'Überwacher ' : 'Zusammenführen nach dem Lauf ') + (an ? 'an' : 'aus')); })
         .catch((e: any) => v.notify(e.message));
     },
     showModel: !(cur && cur.verlauf),

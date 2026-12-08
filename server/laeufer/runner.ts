@@ -22,6 +22,7 @@ import * as aufbau from '../aufbau.ts';
 import * as hueter from '../hueter.ts';
 import * as eingabe from './eingabe.ts';
 import * as nacht from './nachtbetrieb.ts';
+import * as ueberwacherlauf from './ueberwacherlauf.ts';
 import * as antwort from './antwort.ts';
 import { artVon, grundVon, type Art } from './abnahmefehler.ts';
 
@@ -422,17 +423,36 @@ export const runner = {
     this.drive(pid).catch((e) => this.halt(pid, String(e?.message || e).slice(0, 300)));
   },
   aktionWeg(pid: string) { const ac = ablaufChat(pid); const l = haupt.L(ac); if (l.aktion) { l.aktion = null; haupt.pushChat(ac); } },
-  halt(pid: string, why: string) {
+  // Der Überwacher sieht von außen auf den stockenden Lauf. Was er sieht und wie es danach weitergeht, steht in
+  // laeufer/ueberwacherlauf.ts; hier bleibt nur die Verbindung zum Laufzustand.
+  ueberwacherRufen(pid: string, c: RunCur, folder: string, why: string) {
+    ueberwacherlauf.rufen(haupt, pid, c, folder, why, {
+      aktiv: () => RS(pid).cur === c && RS(pid).active,
+      weiter: () => this.weiterNachUeberwacher(pid, c),
+      liegen: (grund) => this.liegenLassen(pid, c, grund),
+      zurueck: () => this.halt(pid, why, true),
+    });
+  },
+  weiterNachUeberwacher(pid: string, c: RunCur) {
+    ueberwacherlauf.weiter(haupt, pid, c, { drive: (p) => this.drive(p), driveDirect: (p) => this.driveDirect(p), halt: (p, w) => this.halt(p, w) });
+  },
+  halt(pid: string, why: string, ohneUeberwacher = false) {
     const r = RS(pid); const c = r.cur; if (c) { this.pause(c); c.wait = { kind: 'halt', text: why }; }
     // Auch ein angehaltener Lauf ist ein Lauf: gerade die Fehler sind der Stoff, aus dem der Hüter lernt.
     // Die Sperre je Vorhaben verhindert, dass ein Abschluss und ein Anhalten kurz hintereinander doppelt zählen.
     if (c && c.itemId) hueterlauf.nach(pid, c.itemId);
+    const ohne = ohneFragen();
+    { const ac = ablaufChat(pid); const l = haupt.L(ac); zielFragen.delete(ac); if (l.rueckfrage) { l.rueckfrage = null; haupt.pushChat(ac); } if (l.aktion) { l.aktion = null; haupt.pushChat(ac); } }
+    // Bevor blind wiederholt oder liegen gelassen wird, sieht ein zweites Modell von außen auf den Lauf und schlägt
+    // eine geänderte Anweisung vor. Nur im Arbeitsverlauf, nur ohne Rückfragen und nur mit eingeschaltetem Schalter.
+    if (!ohneUeberwacher && c && ohne && (c.modus === 'ablauf' || c.modus === 'direkt') && ueberwacherlauf.lohnt(haupt, c, why)) {
+      const p = haupt.db.project(pid);
+      if (p) return this.ueberwacherRufen(pid, c, p.folder, why);
+    }
     // Ohne Rückfragen wird niemand gefragt: der Lauf versucht es selbst weiter, solange der Grund sich ändert. Ist es
     // zweimal derselbe Grund, bleibt das Vorhaben liegen und der Lauf macht mit dem nächsten weiter (Nachtbetrieb).
-    const ohne = ohneFragen();
     const selbst = !!c && ohne && nacht.selbstWeiter(c, why);
     if (c && selbst) (c as any).selbstHalt = Number((c as any).selbstHalt || 0) + 1;
-    { const ac = ablaufChat(pid); const l = haupt.L(ac); zielFragen.delete(ac); if (l.rueckfrage) { l.rueckfrage = null; haupt.pushChat(ac); } if (l.aktion) { l.aktion = null; haupt.pushChat(ac); } }
     if (c && ohne && !selbst) { this.liegenLassen(pid, c, why); return; }
     post(pid, '⏸ ' + why + ('\n\nWähle unten, wie es weitergehen soll, oder schreib es hier im Eingabefeld.'));
     setNote(pid, 'Wartet auf dich: ' + why.slice(0, 200));
@@ -559,6 +579,6 @@ export const runner = {
         this.finish(pid, c, v.text + '.' + merged);
         return;
       }
-    } finally { c.driving = false; if (r.cur !== c || c.wait) this.pause(c); }
+    } finally { c.driving = false; if (r.cur !== c || c.wait) this.pause(c); if ((c as any).nachbessern && r.cur === c) { (c as any).nachbessern = false; setTimeout(() => this.driveDirect(pid).catch(() => {}), 50); } }
   },
 };

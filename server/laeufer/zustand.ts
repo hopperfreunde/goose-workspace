@@ -22,7 +22,7 @@ export function init(h: Haupt) { haupt = h; }
 // Ende eines Laufs an SIGNAL=ERFOLG und plan/state.json erkannt, dann Status «umgesetzt» und Messung in plan/lernen.jsonl.
 // Zustand nur im Speicher: nach einem Neustart steht die Schleife, ein Vorhaben in Bearbeitung zeigt «unterbrochen».
 export type RunCur = { schritt?: string; stille?: number; itemId: string; chatId: string; start: number; netMs: number; waitMs: number; inTok: number; outTok: number; turns: number; other: boolean; modus?: 'direkt' | 'orchestrator' | 'ablauf';
-  wer?: { rolle: string; abo: string | null; rueckfall: boolean; nachZugang?: boolean; t: number }[]; procs?: Set<ChildProcess>; activeSince?: number; wait?: { kind: 'fragen' | 'eskalation' | 'halt'; text: string } | null; revision?: string; driving?: boolean; wt?: { path: string; branch: string; base: string; baseCommit: string } };
+  wer?: { rolle: string; abo: string | null; rueckfall: boolean; nachZugang?: boolean; t: number }[]; procs?: Set<ChildProcess>; activeSince?: number; wait?: { kind: 'fragen' | 'eskalation' | 'halt'; text: string } | null; revision?: string; driving?: boolean; ueberwacher?: number; ueberwacherLetzte?: string; ueberwacherAktiv?: boolean; stilleAbbruch?: { name: string; paket?: string; at: number }; wt?: { path: string; branch: string; base: string; baseCommit: string } };
 // Wer im aktuellen Schritt arbeitet: Abo (dann dürfen für die Rolle keine LiteLLM Aufrufe erscheinen) oder LiteLLM mit dem zuletzt benutzten Modell laut Protokoll
 export function werLiveRoh(c: RunCur): { text: string; art: 'abo' | 'litellm'; warn: string; ausweich: boolean; info: string; anbieter: string; modell?: string; kh?: string } | null {
   const e = c.wer && c.wer[c.wer.length - 1]; if (!e) return null;
