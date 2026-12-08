@@ -33,7 +33,8 @@ import * as ablaufLauf from './ablauflauf.ts';
 import * as torwaechter from './torwaechter.ts';
 import * as leistung from '../leistung.ts';
 import * as hueterlauf from './hueterlauf.ts';
-import { repoBereit } from './repo.ts';
+import { repoBereit, startGrund } from './repo.ts';
+import * as stopplinie from './stopplinie.ts';
 import type { Haupt } from '../main.ts';
 
 let haupt: Haupt;
@@ -146,10 +147,8 @@ export const runner = {
   async nextInner(pid: string) {
     const r = RS(pid); const p = haupt.db.project(pid); if (!p || !r.active || r.cur) return;
     if (r.stopAfter) { r.active = false; r.stopAfter = false; setNote(pid, 'Angehalten wie gewünscht'); return; }
-    if (r.stopNach) { // Stopplinie: ist das Vorhaben darüber erledigt, ist hier Schluss; danach sitzt die Linie wieder an ihrem Standardplatz
-      const z = plan.loadPlan(p.folder).items.find((x) => x.id === r.stopNach);
-      if (!z || (z.status !== 'offen' && z.status !== 'bearbeitung')) { r.active = false; r.stopNach = null; setStopLinie(pid, { an: true, nach: null }); setNote(pid, 'Angehalten an der Stopplinie'); return; }
-    }
+    // Stopplinie: ist das Vorhaben darüber durch, ist hier Schluss (Einzelheiten in laeufer/stopplinie.ts).
+    if (stopplinie.angehalten(pid, p)) return;
     let pl = plan.loadPlan(p.folder);
     // Offenes Tor nach einem Slice: ohne Rückfragen entscheidet der Lauf selbst «weiter», und zwar VOR der Wahl des nächsten
     // Vorhabens. Sonst sprang er zum nächsten Feature und die restlichen Slices des laufenden blieben liegen.
@@ -191,6 +190,8 @@ export const runner = {
     // Ohne Git-Repository kann kein Lauf starten: Arbeitsordner, Zweige, Prüfung und Merge hängen daran. Statt mit einer
     // Git-Fehlermeldung abzubrechen, richtet die App den Ordner einmal selbst ein und arbeitet danach normal weiter.
     { const fehler = await repoBereit(haupt, pid, p); if (fehler) { r.active = false; setNote(pid, fehler); post(pid, '✕ ' + fehler); return; } }
+    // Zwei Sperren vor dem Start: kein lesbarer Programmcode im Ordner, und eine Beschreibung, die ein anderes Projekt nennt (Nr. 5).
+    { const grund = await startGrund(haupt, p.folder, p.name, plan.readDoc(p.folder, it.id)); if (grund) { r.active = false; setNote(pid, grund); post(pid, '✕ ' + grund); return; } }
     // Reicht für dieses Vorhaben ein Agent? Sagt die Aufbaumessung das (server/aufbau.ts, je Vorhabensgröße), hat der
     // Ablauf hier nichts zu suchen: ein Planer, der einen Einzelagenten vorbereitet, wäre schon der halbe Aufbau.
     // Die Größe kommt vor dem Planen aus der Einschätzung; im Ablauf zählt später die Zahl der Pakete.

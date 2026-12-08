@@ -152,6 +152,27 @@ export async function fuerPlaner(repo: string, auftragText: string): Promise<str
   return kopf(teile.join('\n\n')).slice(0, grenze(repo, 'kontext.planerZeichen', 14000));
 }
 
+// Der Satz, der bei fehlendem Programmcode im Vorspann steht. Er ist die einzige verlässliche Auskunft darüber,
+// dass der Einschätzer nichts zu lesen hatte; hatCode erkennt ihn wieder.
+export const KEIN_CODE = '(Kein Code gefunden. Im Repository liegt keine versionierte Code- oder Textdatei; schätze entsprechend vorsichtig ein und behaupte keine Dateien, Routen oder Schichten.)';
+
+// Hat der Einschätzer überhaupt Programmcode zu sehen bekommen? Ohne diese Prüfung behauptete er bei leerem
+// Projektordner trotzdem Dateien, Routen und Einstiegspunkte (Vorhaben Nr. 5). Reine Rechnung, kein Modellaufruf.
+export function hatCode(kode: string): boolean {
+  const t = String(kode ?? '').replace(/\r\n/g, '\n');
+  if (t.includes(KEIN_CODE)) return false;
+  const zeilen = t.split('\n');
+  const start = zeilen.findIndex((l) => /^---\s*Dateien im Repository/.test(l));
+  if (start < 0) return false;
+  for (let i = start + 1; i < zeilen.length; i++) {
+    const l = zeilen[i].trim();
+    if (!l) continue;
+    if (/^---/.test(l)) break;
+    if (KODE.test(l) && !/\s/.test(l)) return true;
+  }
+  return false;
+}
+
 // Einschätzer: Dateiübersicht und Fundstellen zu den Begriffen der Beschreibung. Der Einschätzer ruft keine Werkzeuge auf,
 // deshalb bleibt der Vorspann knapp und sagt ausdrücklich, dass die Fundstellen ungeprüft sind (sie gehören in die Sondierung).
 export async function fuerEinschaetzer(repo: string, text: string): Promise<string> {
@@ -162,7 +183,7 @@ export async function fuerEinschaetzer(repo: string, text: string): Promise<stri
   if (tracked.length) teile.push('--- Dateien im Repository (Auswahl) ---\n' + tracked.join('\n'));
   const tr = await treffer(repo, woerter, [], 2, 60, 8); if (tr) teile.push('--- Fundstellen zu Begriffen der Beschreibung ---\n' + tr);
   for (const d of dateien) { if (fs.existsSync(path.join(repo, d))) { const g = await gliederung(repo, d, 30); if (g) teile.push(g); } }
-  if (teile.length === 1) teile.push('(Kein Code gefunden. Im Repository liegt keine versionierte Code- oder Textdatei; schätze entsprechend vorsichtig ein.)');
+  if (teile.length === 1) teile.push(KEIN_CODE);
   return kopf(teile.join('\n\n')).slice(0, 7000);
 }
 

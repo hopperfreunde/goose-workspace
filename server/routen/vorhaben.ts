@@ -16,6 +16,7 @@ import { RS, setStopLinie, linieWaehlen, stopZiel, lastTurnText } from '../laeuf
 import * as planner from '../planner.ts';
 import * as kontext from '../kontext.ts';
 import * as aehnlich from '../aehnlich.ts';
+import * as einschaetzerwache from '../einschaetzerwache.ts';
 import * as kriterienwache from '../kriterienwache.ts';
 import * as ablauf from '../ablauf.ts';
 import * as ziel from '../ziel.ts';
@@ -115,6 +116,16 @@ export async function routenVorhaben(req: http.IncomingMessage, res: http.Server
           if (text.length > 8000) throw haupt.httpError(413, 'Die Beschreibung ist zu lang (höchstens 8000 Zeichen)');
           // Angehängte Dateien kommen erst nach dieser Grenze dazu: das Textfeld bleibt bei 8000 Zeichen,
           // die Beilagen reist der Server als eigenen Text mit (gekürzt, siehe anhaengeZuText).
+          // Falsches Projekt: Nennt die Beschreibung ein anderes Projekt, gehört das Vorhaben dorthin. Sonst arbeitet
+          // der Lauf später im fremden Programm, findet die Stelle nicht und erfindet sie (Nr. 5: Stopplinie in Tamagotchi,
+          // angelegt in Goose Workspace). Das kostet keinen Modellaufruf, die Prüfung ist reine Wortrechnung. Sie sperrt
+          // nichts: Ein Filter, der ein Vorhaben abweist, wäre schlimmer als der Fehler. Der Hinweis steht über der
+          // Einschätzung, und der Lauf prüft am Ordner noch einmal nach (siehe runner.ts).
+          const fremd = einschaetzerwache.anderesProjekt(text, p.name, haupt.db.projects());
+          const fremdHinweis = fremd
+            ? 'Achtung: Die Beschreibung nennt das Projekt «' + fremd + '», angelegt wird das Vorhaben aber in «' + p.name + '». Jedes Vorhaben läuft im Programm seines eigenen Projekts – hier würde der Lauf im falschen Code suchen. Lege es in «' + fremd + '» an, wenn es dorthin gehört.'
+            : '';
+          if (fremd) haupt.einschaetzerLog(p.folder, 'Beschreibung nennt das fremde Projekt ' + fremd + ': Hinweis an den Nutzer');
           const anhang = haupt.anhaengeZuText(b.anhaenge);
           const cx = await haupt.plannerContext(); const ri = haupt.einschaetzerRolle(cx.roles); if (!ri) throw haupt.httpError(409, 'Für den Einschätzer ist weder rolle-einschaetzer noch rolle-planer in LiteLLM belegt. Belege eine davon im Reiter Rollen.'); const role = ri.name;
           const zuId = plan.cleanZu(pl, b.zu); const zuIt = zuId ? pl.items.find((x) => x.id === zuId)! : null;
@@ -123,7 +134,15 @@ export async function routenVorhaben(req: http.IncomingMessage, res: http.Server
           const ms = lernen.read(p.folder);
           const kode = await kontext.fuerEinschaetzer(p.folder, text);
           haupt.einschaetzerLog(p.folder, 'Code Kontext fuer den Einschaetzer: ' + kode.length + ' Zeichen');
-          const msgs = planner.buildMessages(anhang ? text + '\n\n' + anhang : text, pl.items, cx.roles.filter((r) => r.name !== 'rolle-einschaetzer'), p.name, zuIt ? { id: zuIt.id, titel: zuIt.titel, doc: plan.readDoc(p.folder, zuIt.id) } : undefined, lernen.rueckmeldung(ms), pl.pakete, verlauf.text, kode);
+          // Ohne Code im Projektordner darf die Einschätzung keine Stelle behaupten. Sie wird trotzdem angelegt,
+          // aber mit leerer, ehrlicher Sondierung und einem Hinweis, damit niemand erfundene Dateien für Befunde hält.
+          const ohneCode = !kontext.hatCode(kode);
+          if (ohneCode) haupt.einschaetzerLog(p.folder, 'Kein Programmcode im Projektordner: Sondierung wird nicht behauptet');
+          // Der Einschätzer soll den Widerspruch selbst ansprechen, statt ihn zu übergehen: sonst beschreibt er eine
+          // Stelle in einem Programm, das hier gar nicht liegt. Der Hinweis steht als Programmzeile vor der Beschreibung.
+          const beschreibung = (fremd ? 'HINWEIS DES PROGRAMMS: Diese Beschreibung nennt das Projekt «' + fremd + '», angelegt wird sie in «' + p.name + '». Sprich das im Feld hinweis an und nimm keine Stelle im Code von «' + p.name + '» an, wenn die Beschreibung dort nicht passt.\n\n' : '')
+            + (anhang ? text + '\n\n' + anhang : text);
+          const msgs = planner.buildMessages(beschreibung, pl.items, cx.roles.filter((r) => r.name !== 'rolle-einschaetzer'), p.name, zuIt ? { id: zuIt.id, titel: zuIt.titel, doc: plan.readDoc(p.folder, zuIt.id) } : undefined, lernen.rueckmeldung(ms), pl.pakete, verlauf.text, kode);
           const raw: any = await haupt.mitPlanerLauf(p.id, req, res, (ctl) => haupt.plannerJson(cx.key, role, msgs, ctl));
           // Aufbereiten eines Entwurfs: prüfen, rechnen, Ähnlichkeit ergänzen. Wird auch für den zweiten Durchgang gebraucht.
           const aufbereiten = (roh: any) => {
@@ -158,7 +177,9 @@ export async function routenVorhaben(req: http.IncomingMessage, res: http.Server
             const wacheHinweis = wache.length
               ? 'Noch technisch formuliert: ' + [...new Set(wache.map((m) => m.k))].slice(0, 4).join(', ') + '. Formuliere diese Punkte als Handlung und Beobachtung am Gerät, sonst ist das Vorhaben nicht abnehmbar.'
               : '';
-            return haupt.json(res, 200, { drafts: n.drafts, hinweis: [wacheHinweis, n.hinweis].filter(Boolean).join(' '), planer: { rolle: role, modell: ri.model } });
+            const ohneCodeHinweis = ohneCode ? 'Achtung: Im Projektordner liegt kein Programmcode. Die Einschätzung ist ungeprüft, die Sondierung bleibt leer; trage zuerst den Ordner mit dem Programm im Projekt ein.' : '';
+            const drafts = ohneCode ? n.drafts.map((d) => einschaetzerwache.entwurfOhneCode(d)) : n.drafts;
+            return haupt.json(res, 200, { drafts, fremdHinweis, hinweis: [fremdHinweis, wacheHinweis, ohneCodeHinweis, n.hinweis].filter(Boolean).join(' '), planer: { rolle: role, modell: ri.model } });
           }
           catch (e: any) { throw haupt.httpError(502, e.message); }
         }
