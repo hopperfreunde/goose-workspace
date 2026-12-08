@@ -2,7 +2,8 @@
 // Er greift nicht in den Code und nicht in den Arbeitsordner. Er liest Beschreibung und Abnahmekriterien des Vorhabens,
 // den Arbeitsverlauf, das Ende des Laufprotokolls, den Paketstand und den Grund des Anhaltens. Daraus beantwortet er zwei
 // Fragen: Ist das Vorhaben so, wie es dasteht, überhaupt erfüllbar – und wenn nicht, woran liegt es (Auftrag, Kriterien,
-// Umsetzer, Prüfer, Plan, Umgebung)? Danach gibt er genau eine Folge: nachbessern, anders oder liegen lassen.
+// Umsetzer, Prüfer, Plan, Umgebung)? Danach gibt er genau eine Folge: nachbessern, anders, liegen lassen oder den Prüfer
+// für dieses eine Vorhaben abschalten.
 // «nachbessern» und «anders» laufen über den vorhandenen Revisionskanal des Planers (c.revision), den schon die Eskalation
 // benutzt. Bei «liegen» beurteilt er zusätzlich die Nachfolger: baut ein späteres Vorhaben darauf auf, wird es mitgesperrt,
 // damit niemand auf einer kaputten Grundlage weiterbaut. Fehler hier dürfen den Lauf nie anhalten.
@@ -20,7 +21,10 @@ export const FRIST = 4 * 60000;
 // gehören fehlende Werkzeuge und Zugänge und Fehler der App selbst (ein Absturz im eigenen Code ist keine Planungsfrage).
 const HOFFNUNGSLOS = /agentctl\.py nicht gefunden|agentctl liegt nicht im Projektordner|LiteLLM nicht erreichbar|Kein LiteLLM Hauptschl|Datenbank|SQLITE|Cannot find module|ENOENT|EACCES|Cannot read propert|is not a function/i;
 
-export type Art = 'nachbessern' | 'anders' | 'liegen';
+export type Art = 'nachbessern' | 'anders' | 'liegen' | 'abschalten';
+// Ein Fall, in dem der Prüfer das letzte Wort gehabt hat. Nur dort darf der Überwacher ihn abschalten: sonst wäre
+// «abschalten» ein Freibrief, an einer echten Lücke vorbeizukommen.
+const PRUEFERFALL = /prüfer sieht abnahmekriterien|pruefer sieht abnahmekriterien|prüfer.*nicht erfüllt|pruefer.*nicht erfuellt/i;
 export type Ebene = 'auftrag' | 'kriterien' | 'pruefer' | 'umsetzer' | 'plan' | 'vorhaben' | 'umgebung';
 export const EBENEN: Record<Ebene, string> = {
   auftrag: 'Auftrag an den Umsetzer', kriterien: 'Abnahmekriterien', pruefer: 'Prüfer', umsetzer: 'Umsetzer',
@@ -82,9 +86,11 @@ const SYSTEM = [
   'Zweite Frage: Wo sitzt der Fehler? auftrag = die Anweisung ist mehrdeutig, zu groß oder lässt eine Annahme offen; umsetzer = er hat etwas anderes gebaut oder eine Vorgabe ignoriert; pruefer = er beanstandet etwas, das im Verlauf nachweisbar da ist, oder er besteht auf etwas, das nie gefordert war; plan = Reihenfolge, fehlende Abhängigkeit, Paket zu groß; umgebung = Werkzeug, Zugang, Absturz; vorhaben = das Vorhaben ist in dieser Form nicht sinnvoll.',
   'Belege deine Diagnose mit einer Stelle aus dem Verlauf oder dem Protokoll (Fehlermeldung, Stille, derselbe Fehler zweimal, Abweichung zwischen Kriterium und Ergebnis). Ohne Beleg ist es eine Vermutung, und eine Vermutung ist kein Eingriff.',
   'Dritte Frage: Was folgt? nachbessern = eine kleine Korrektur am Auftrag (fehlender Schritt, falscher Prüfbefehl, Annahme festhalten, schon Gebautes nicht noch einmal bauen). anders = anderer Zuschnitt oder anderer Weg (Paket kleiner schneiden, Reihenfolge ändern, Teil weglassen und später bauen). liegen = das Vorhaben kann so nicht weiterlaufen.',
+  'Vierte Möglichkeit: abschalten. Sie ist für genau einen Fall da: der Prüfer setzt etwas durch, das so nicht prüfbar ist. Etwa er führt einen Befehl wörtlich aus, der in dieser Umgebung nicht laufen kann (Werkzeug nur unter einem anderen Pfad, «not found», exit 127), er verlangt ein Kriterium, das den Grenzen des Vorhabens widerspricht, oder er besteht auf etwas, das nie gefordert war, während der Verlauf belegt, dass die Arbeit da ist und die Kriterien inhaltlich erfüllt sind. Dann schaltest du den Prüfer für dieses eine Vorhaben ab: die Arbeit wird übernommen, das Vorhaben gilt als ungeprüft, deine Begründung bleibt am Vorhaben stehen, und der Lauf macht weiter. Das ist kein Weg an einer echten Lücke vorbei: fehlt die Arbeit oder ist ein Kriterium inhaltlich nicht erfüllt, heißt die Antwort nachbessern.',
+  'Nimm «abschalten» nur, wenn der Prüfer im Spiel war und du seinen Fehler belegen kannst. Ist in diesem Fall das ganze Vorhaben sinnlos, nimm lieber liegen.',
   'Wenn du «liegen» sagst, beurteile die Nachfolger: Baue nicht auf einer kaputten Grundlage weiter. Bauen spätere Vorhaben nachweislich auf diesem auf und ergeben ohne es keinen Sinn, dann setze weiter auf false und nenne ihre Nummern in betroffen. Sind sie unabhängig, setze weiter auf true. Im Zweifel sperren, nicht durchwinken.',
   'Du darfst so oft eingreifen, wie du eine neue Ursache mit einem neuen Beleg benennen kannst. Ist dein Rat derselbe wie beim letzten Mal, war er wirkungslos, sonst stünde der Lauf nicht wieder hier: dann bleibt das Vorhaben liegen.',
-  'Antworte ausschließlich mit JSON in dieser Form: {"art":"nachbessern"|"anders"|"liegen","ebene":"auftrag"|"kriterien"|"pruefer"|"umsetzer"|"plan"|"vorhaben"|"umgebung","diagnose":"zwei bis vier Sätze, was schiefgeht und woran du es siehst","revision":"die Anweisung an den Planer, zwei bis drei Sätze, kein Code, keine erfundenen Dateinamen","sicherheit":"hoch"|"mittel"|"niedrig","nachfolger":{"weiter":true|false,"betroffen":["v-7"],"begruendung":"ein Satz"}}',
+  'Antworte ausschließlich mit JSON in dieser Form: {"art":"nachbessern"|"anders"|"liegen"|"abschalten","ebene":"auftrag"|"kriterien"|"pruefer"|"umsetzer"|"plan"|"vorhaben"|"umgebung","diagnose":"zwei bis vier Sätze, was schiefgeht und woran du es siehst","revision":"die Anweisung an den Planer; bei «abschalten» stattdessen, welche Prüfung entfällt und warum, zwei bis drei Sätze, kein Code, keine erfundenen Dateinamen","sicherheit":"hoch"|"mittel"|"niedrig","nachfolger":{"weiter":true|false,"betroffen":["v-7"],"begruendung":"ein Satz"}}',
   'Regeln: diagnose nennt das beobachtete Zeichen, nicht nur eine Vermutung. revision ist eine Aufforderung an den Planer in einfachem Deutsch und bleibt bei art «liegen» leer. Erfinde keine Dateien, Pakete, Befehle oder Nummern, die im Auszug nicht vorkommen. nachfolger.betroffen enthält nur Nummern aus der Liste der Nachfolger.',
 ].join('\n');
 
@@ -96,10 +102,13 @@ function mitFrist<T>(p: Promise<T>, ms: number): Promise<T | null> {
 export async function befragen(haupt: Haupt, folder: string, titel: string, itemId: string, why: string, stille?: string, letzte?: string, nr = 1, fristMs = FRIST): Promise<Urteil | null> {
   const cx = await haupt.plannerContext(); const rolle = rolleFuer(cx.roles); if (!rolle) return null;
   const nf = lage.nachfolger(folder, itemId);
+  // Nur wenn der Prüfer der Anlass war, steht ihm das Abschalten offen. Sonst wäre es ein Freibrief.
+  const darfAbschalten = PRUEFERFALL.test(String(why || ''));
   const teile = [
     'Vorhaben: ' + titel,
     nr > 1 ? 'Das ist dein ' + nr + '. Blick auf dieses Vorhaben.' : '',
     'Grund des Anhaltens: ' + why,
+    darfAbschalten ? 'Hier hat der Prüfer das letzte Wort gehabt: du darfst ihn für dieses eine Vorhaben abschalten, wenn sein Urteil nachweislich falsch ist. Prüfe dafür zuerst, ob die bemängelte Stelle im Verlauf belegt ist.' : '',
     stille ? 'Beobachtung: ' + stille : '',
     letzte ? 'Dein früherer Eingriff bei diesem Vorhaben (er hat nicht geholfen): ' + letzte : '',
     'Beschreibung und Abnahmekriterien des Vorhabens:\n' + (lage.beschreibung(folder, itemId) || '(keine Beschreibung gefunden)'),
@@ -112,20 +121,25 @@ export async function befragen(haupt: Haupt, folder: string, titel: string, item
   try { antwort = await mitFrist(haupt.plannerChat(cx.key, rolle, [{ role: 'system', content: SYSTEM }, { role: 'user', content: teile.join('\n\n') }], true), fristMs); }
   catch { return null; }
   if (typeof antwort !== 'string') return null;
-  return deuten(planner.extractJson(antwort), lage.bekannte(nf));
+  return deuten(planner.extractJson(antwort), lage.bekannte(nf), darfAbschalten);
 }
 
 // Das Urteil lesen. Fehlt die Diagnose oder bei «nachbessern» die Anweisung, ist das Urteil unbrauchbar: dann gilt
 // das bisherige Verhalten und nicht eine halbe Anweisung. Betroffene Nachfolger werden auf bekannte Nummern begrenzt;
 // nennt das Modell keine, gilt im Zweifel «sperren» statt «durchwinken».
-export function deuten(j: any, erlaubt: string[] = []): Urteil | null {
+export function deuten(j: any, erlaubt: string[] = [], darfAbschalten = false): Urteil | null {
   const roh = String(j?.art || '').toLowerCase();
   const diagnose = String(j?.diagnose || '').replace(/\s+/g, ' ').trim().slice(0, 700);
   const revision = String(j?.revision || j?.anweisung || '').replace(/\s+/g, ' ').trim().slice(0, 1200);
   // «anders» heißt: der Zuschnitt des Pakets ändert sich. Sagt das Modell nur «teile kleiner», ist das derselbe Fall,
   // auch wenn das Feld art leer bleibt. Eine ausdrückliche andere Angabe wird nicht überstimmt.
   const zerleg = /teil|kleiner|aufteil|zerleg|schneid|umweg/.test(revision.toLowerCase());
-  const art: Art = /liegen|aufgeben|zurück|zurueck|stop/.test(roh) ? 'liegen' : /anders|neu|umweg/.test(roh) || (!roh && zerleg) ? 'anders' : 'nachbessern';
+  // Den Prüfer abschalten: nur im Prüferfall. Sonst fällt das Urteil auf «nachbessern» zurück, damit «abschalten»
+  // niemals als Freibrief wirkt. Der Text bleibt als Anweisung brauchbar.
+  const willAus = /abschalt|ausschalt|überstimm|ueberstimm|prüfer.*\baus\b|pruefer.*\baus\b/.test(roh);
+  const art: Art = willAus && darfAbschalten ? 'abschalten'
+    : /liegen|aufgeben|zurück|zurueck|stop/.test(roh) ? 'liegen'
+      : /anders|neu|umweg/.test(roh) || (!roh && zerleg) ? 'anders' : 'nachbessern';
   const ebeneRoh = String(j?.ebene || '').toLowerCase();
   const ebene = (Object.keys(EBENEN) as Ebene[]).includes(ebeneRoh as Ebene) ? ebeneRoh as Ebene : 'auftrag';
   const sicherheit = String(j?.sicherheit || '').trim().slice(0, 20);
@@ -163,6 +177,8 @@ export type Umgebung = {
   weiter: () => void;
   // Liegen lassen, mit den Vorhaben, die darauf aufbauen und deshalb mit warten müssen.
   liegen: (grund: string, sperren?: string[]) => void;
+  // Den Prüfer für dieses eine Vorhaben abschalten: die Arbeit wird ungeprüft übernommen und der Lauf läuft weiter.
+  abschalten: (begruendung: string, pruefung: string) => void;
   // Nichts Brauchbares gefunden: es gilt das bisherige Verhalten.
   zurueck: () => void;
 };
@@ -187,7 +203,8 @@ export function starten(u: Umgebung) {
       // Gezählt wird nur ein brauchbares Urteil: fällt das Modell aus, ist das kein verbrauchter Blick.
       u.c.ueberwacher = nr;
       // Derselbe Rat wie beim letzten Mal hat nachweislich nichts geändert: dann ist das Vorhaben nicht so zu retten.
-      if (ur.art !== 'liegen' && ur.revision && u.c.ueberwacherRat && gleich(ur.revision, u.c.ueberwacherRat)) {
+      // Für «abschalten» gilt das nicht: ist der Prüfer einmal aus, bleibt er aus.
+      if (ur.art !== 'liegen' && ur.art !== 'abschalten' && ur.revision && u.c.ueberwacherRat && gleich(ur.revision, u.c.ueberwacherRat)) {
         ur = { ...ur, art: 'liegen', revision: '', diagnose: 'Derselbe Rat noch einmal, obwohl er beim letzten Mal nichts geändert hat. ' + ur.diagnose };
       }
       // Beim nächsten Blick weiß er, was er beim letzten Mal geraten hat; sonst rät er dasselbe noch einmal.
@@ -204,6 +221,12 @@ export function starten(u: Umgebung) {
       const anweisung = ur.art === 'anders' && !/teil|kleiner|aufteil|zerleg|schneid/i.test(ur.revision)
         ? ur.revision + ' Schneide das gescheiterte Paket kleiner und verteile die Arbeit auf mehrere Pakete, damit der nächste Versuch eine echte Chance hat.'
         : ur.revision;
+      // Prüfer abschalten: das Vorhaben läuft weiter und wird ungeprüft übernommen. Kein «liegen», denn die Arbeit ist da.
+      if (ur.art === 'abschalten') {
+        u.post('⏻ Er schaltet den Prüfer für dieses Vorhaben ab.\n' + anweisung);
+        ende(); u.abschalten(ur.diagnose, anweisung);
+        return;
+      }
       u.c.revision = (ur.art === 'anders' ? 'Anderer Zuschnitt (Überwacher, Blick ' + nr + '): ' : 'Nachbesserung (Überwacher, Blick ' + nr + '): ') + anweisung;
       u.post('↻ Er bessert nach (Blick ' + nr + ', Sicherheit ' + (ur.sicherheit || 'unbekannt') + '):\n' + anweisung);
       ende(); u.weiter();

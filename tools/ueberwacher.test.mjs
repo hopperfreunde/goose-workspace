@@ -35,9 +35,15 @@ assert.equal(U.deuten({ art: '', diagnose: 'Ein Fehler, der zweimal auftritt, st
 assert.equal(U.deuten({ art: 'nachbessern', diagnose: 'zu kurz' }), null);
 assert.equal(U.deuten({ art: 'nachbessern', diagnose: 'Paket P2 scheitert zweimal an der Abnahme.' }), null, 'ohne Anweisung wird nicht nachgebessert');
 assert.equal(U.deuten({ art: 'liegen', diagnose: 'Die Anforderung widerspricht sich vollständig.' }).revision, '', 'liegen braucht keine Anweisung');
-// Ebene: wo der Fehler sitzt. Unbekannte Angaben fallen auf «auftrag» zurück, damit das Feld nie leer bleibt.
-assert.equal(U.deuten({ art: 'liegen', ebene: 'kriterien', diagnose: 'K1 verlangt eine Animation, die unter Grenzen ausdrücklich ausgeschlossen ist.' }).ebene, 'kriterien');
+// Ebene: wo der Fehler sitzt. Unbekannte Angaben fallen auf «auftrag» zurück, damit das Feld nie leer bleibt.assert.equal(U.deuten({ art: 'liegen', ebene: 'kriterien', diagnose: 'K1 verlangt eine Animation, die unter Grenzen ausdrücklich ausgeschlossen ist.' }).ebene, 'kriterien');
 assert.equal(U.deuten({ art: 'liegen', ebene: 'irgendwas', diagnose: 'Die Anforderung widerspricht sich vollständig.' }).ebene, 'auftrag');
+
+// Den Prüfer abschalten: das vierte Urteil. Es darf nur im Prüferfall gelten, sonst wäre es ein Freibrief.
+const ausRoh = { art: 'abschalten', ebene: 'pruefer', diagnose: 'Der Prüfer ruft node ohne Pfad auf; auf diesem Rechner gibt es node nur unter ~/.local/bin/node, exit 127 nach einer Sekunde.', revision: 'Die Prüfung mit dem nackten Befehl entfällt; der Umsetzer hat den Lauf mit dem vollständigen Pfad dreimal belegt.' };
+assert.equal(U.deuten(ausRoh, [], true).art, 'abschalten', 'im Prüferfall darf er abschalten');
+assert.equal(U.deuten(ausRoh, [], false).art, 'nachbessern', 'ohne Prüferfall wird daraus eine Nachbesserung');
+assert.equal(U.deuten({ art: 'abschalten', diagnose: 'Der Prüfer irrt, der Befehl läuft hier nicht.' }, [], true), null, 'ohne Begründung wird nicht abgeschaltet');
+assert.equal(U.deuten({ ...ausRoh, art: 'Prüfer abschalten' }, [], true).art, 'abschalten', 'auch die lange Schreibweise zählt');
 
 // Folgen für die Nachfolger: im Zweifel sperren, nicht durchwinken.
 const sperr = U.deuten({ art: 'liegen', diagnose: 'Die Kriterien verlangen Unmögliches, jeder Versuch scheitert anders.' }, ['v-7', 'v-9']);
@@ -104,7 +110,8 @@ const lauf = (antwort, aktiv = true, extra = {}, vor = {}) => new Promise((ok) =
   U.starten({
     haupt: haupt(antwort), pid: 'p1', c, folder, itemId: 'v-3', titel: 'Anmeldung', why: 'Die Abnahme scheitert zweimal',
     post: (t) => post.push(t), setNote: () => {}, aktiv: () => aktiv,
-    weiter: () => ok({ art: 'weiter', c, post }), liegen: (g, sp) => ok({ art: 'liegen', g, s: sp, c, post }), zurueck: () => ok({ art: 'zurueck', c, post }),
+    weiter: () => ok({ art: 'weiter', c, post }), liegen: (g, sp) => ok({ art: 'liegen', g, s: sp, c, post }),
+    abschalten: (b, p) => ok({ art: 'abschalten', b, p, c, post }), zurueck: () => ok({ art: 'zurueck', c, post }),
     ...extra,
   });
   setTimeout(() => ok({ art: 'nichts', c, post }), 500);
@@ -137,6 +144,44 @@ assert.deepEqual(g2.s, [], 'unabhängige Nachfolger laufen weiter');
 const gl = await lauf(antwortText, true, {}, { ueberwacher: 1, ueberwacherRat: 'Stelle den Prüfbefehl auf npm run build um.' });
 assert.equal(gl.art, 'liegen', 'derselbe Rat noch einmal lässt das Vorhaben liegen');
 assert.match(gl.post[1], /Derselbe Rat noch einmal/, 'und sagt es auch');
+
+// Prüfer abschalten: das Vorhaben läuft weiter und wird ungeprüft übernommen, statt liegen zu bleiben. Das Modell
+// bekommt dafür den Grund des Anhaltens; nur wenn der Prüfer der Anlass war, gilt sein Urteil.
+const prueferWhy = 'Der Prüfer sieht Abnahmekriterien nicht erfüllt: K1 scheitert, node nicht gefunden.';
+const ausText = JSON.stringify(ausRoh);
+const abschalten = (why) => new Promise((ok) => {
+  const c = { ueberwacher: 0, itemId: 'v-3' }; const post = [];
+  U.starten({
+    haupt: haupt(ausText), pid: 'p1', c, folder, itemId: 'v-3', titel: 'Anmeldung', why,
+    post: (t) => post.push(t), setNote: () => {}, aktiv: () => true,
+    weiter: () => ok({ art: 'weiter', c, post }), liegen: () => ok({ art: 'liegen', c, post }),
+    abschalten: (b, p) => ok({ art: 'abschalten', b, p, c, post }), zurueck: () => ok({ art: 'zurueck', c, post }),
+  });
+  setTimeout(() => ok({ art: 'nichts', c, post }), 500);
+});
+gesehen = '';
+const ab1 = await abschalten(prueferWhy);
+assert.equal(ab1.art, 'abschalten', 'der Prüfer wird für dieses Vorhaben abgeschaltet');
+assert.match(ab1.b, /node ohne Pfad/, 'die Diagnose geht als Begründung mit');
+assert.match(ab1.p, /Prüfung mit dem nackten Befehl entfällt/, 'samt der entfallenden Prüfung');
+assert.match(gesehen, /du darfst ihn für dieses eine Vorhaben abschalten/, 'das Modell erfährt, dass es das darf');
+assert.match(ab1.post[1], /^🔎 Überwacher \(Prüfer\): /, 'die Ebene steht in der Meldung');
+assert.match(ab1.post[2], /^⏻ Er schaltet den Prüfer für dieses Vorhaben ab/, 'und die Folge wird genannt');
+const ab2 = await abschalten('Ein Paket ist zweimal an der Abnahme gescheitert');
+assert.equal(ab2.art, 'weiter', 'ohne Prüferfall wird aus dem Abschalten eine Nachbesserung, kein Freibrief');
+
+// Der Prüfer bleibt aus: derselbe Rat noch einmal darf daraus kein Liegenlassen machen.
+const ab3 = await new Promise((ok) => {
+  const c = { ueberwacher: 1, ueberwacherRat: ausRoh.revision, itemId: 'v-3' }; const post = [];
+  U.starten({
+    haupt: haupt(ausText), pid: 'p1', c, folder, itemId: 'v-3', titel: 'Anmeldung', why: prueferWhy,
+    post: (t) => post.push(t), setNote: () => {}, aktiv: () => true,
+    weiter: () => ok({ art: 'weiter', c, post }), liegen: () => ok({ art: 'liegen', c, post }),
+    abschalten: (b, p) => ok({ art: 'abschalten', b, p, c, post }), zurueck: () => ok({ art: 'zurueck', c, post }),
+  });
+  setTimeout(() => ok({ art: 'nichts', c, post }), 500);
+});
+assert.equal(ab3.art, 'abschalten', 'ein wiederholter Abschalt-Grund wird nicht zum Liegenlassen');
 
 // Kein verwertbares JSON und ein ausgefallenes Modell führen zum bisherigen Verhalten, ohne einen Eingriff zu kosten.
 const d = await lauf('das hier ist kein json');

@@ -23,6 +23,7 @@ import * as hueter from '../hueter.ts';
 import * as eingabe from './eingabe.ts';
 import * as nacht from './nachtbetrieb.ts';
 import * as ueberwacherlauf from './ueberwacherlauf.ts';
+import * as ueberwacherfolgen from './ueberwacherfolgen.ts';
 import * as antwort from './antwort.ts';
 import { artVon, grundVon, type Art } from './abnahmefehler.ts';
 
@@ -65,9 +66,8 @@ export const runner = {
   notePrompt(chatId: string) { for (const [pid, r] of runs) { if (!r.cur) continue; if (r.cur.chatId !== chatId) r.cur.other = true; else if (r.cur.turns > 0) setNote(pid, 'Arbeitet weiter an Nr. ' + r.cur.itemId.slice(2)); } },
   async start(pid: string) {
     const r = RS(pid);
-    // Ein Klick auf «Abarbeiten» darf nie ins Leere laufen. Steht noch ein Lauf im Speicher, dessen Vorhaben gar nicht mehr
-    // in Bearbeitung ist (etwa nach einem Absturz oder weil der Lauf woanders beendet wurde), ist der Lauf verwaist: er wird
-    // geräumt, sonst bliebe jeder weitere Klick folgenlos und ohne Meldung.
+    // Ein Klick auf «Abarbeiten» darf nie ins Leere laufen: ein Lauf im Speicher, dessen Vorhaben nicht mehr in Bearbeitung
+    // ist (Absturz, anderswo beendet), wird geräumt, sonst bliebe jeder weitere Klick folgenlos und ohne Meldung.
     if (r.cur) {
       const c0 = r.cur; const p0 = haupt.db.project(pid);
       let it0: plan.Item | null = null;
@@ -150,10 +150,8 @@ export const runner = {
       if (!z || (z.status !== 'offen' && z.status !== 'bearbeitung')) { r.active = false; r.stopNach = null; setStopLinie(pid, { an: true, nach: null }); setNote(pid, 'Angehalten an der Stopplinie'); return; }
     }
     let pl = plan.loadPlan(p.folder);
-    // Offenes Tor nach einem Slice: Mit Rückfragen bleibt es eine Sicherheitsfrage an den Nutzer. Läuft der Betrieb ohne
-    // Rückfragen, entscheidet der Lauf selbst «weiter» — und zwar BEVOR das nächste Vorhaben gewählt wird. Stand der Wächter
-    // erst als Notlösung am Ende, griff er nur, wenn im ganzen Plan nichts anderes startbar war; dann sprang der Lauf zum
-    // nächsten Feature und die restlichen Slices desselben Features blieben für immer liegen.
+    // Offenes Tor nach einem Slice: ohne Rückfragen entscheidet der Lauf selbst «weiter», und zwar VOR der Wahl des nächsten
+    // Vorhabens. Sonst sprang er zum nächsten Feature und die restlichen Slices des laufenden blieben liegen.
     if (ohneFragen() && torwaechter.naechsterOhneTor(p.folder, pl, (t) => post(pid, t))) pl = plan.loadPlan(p.folder);
     const n = plan.nextItem(pl);
     // Niedrige Priorität: Ist in der normalen Reihe nichts mehr offen, rückt das erste Vorhaben der niedrigen Priorität nach,
@@ -313,7 +311,16 @@ export const runner = {
     {
       // Umgesetzt: Status setzen, messen, weiter
       const pl = plan.loadPlan(p.folder); const it = pl.items.find((x) => x.id === c.itemId);
-      if (it && it.status === 'bearbeitung') { plan.setStatus(pl, it, 'umgesetzt'); plan.addTalk(it, 'du', 'Umgesetzt, Abnahmekriterien vom Prüfer bestätigt'); if (pruefung) plan.addTalk(it, 'planer', 'Prüfer: ' + pruefung); plan.savePlan(p.folder, pl); }
+      if (it && it.status === 'bearbeitung') {
+        plan.setStatus(pl, it, 'umgesetzt');
+        // Ungeprüft übernommen ist nicht dasselbe wie bestätigt: das muss am Vorhaben stehen, sonst hält es am Morgen
+        // niemand für geprüft. Der Grund der Abschaltung steht im selben Eintrag.
+        plan.addTalk(it, 'du', c.prueferAus
+          ? 'Umgesetzt, aber ungeprüft übernommen: der Überwacher hat den Prüfer für dieses Vorhaben abgeschaltet. ' + c.prueferAus.grund
+          : 'Umgesetzt, Abnahmekriterien vom Prüfer bestätigt');
+        if (pruefung) plan.addTalk(it, 'planer', 'Prüfer: ' + pruefung);
+        plan.savePlan(p.folder, pl);
+      }
       const m = measure(p.folder, c, it || null);
       hueterlauf.nach(pid, c.itemId); // Hüter sieht sich den Lauf an (Hintergrund, einmal je Vorhaben)
       r.cur = null;
@@ -423,13 +430,13 @@ export const runner = {
     this.drive(pid).catch((e) => this.halt(pid, String(e?.message || e).slice(0, 300)));
   },
   aktionWeg(pid: string) { const ac = ablaufChat(pid); const l = haupt.L(ac); if (l.aktion) { l.aktion = null; haupt.pushChat(ac); } },
-  // Der Überwacher sieht von außen auf den stockenden Lauf. Was er sieht und wie es danach weitergeht, steht in
-  // laeufer/ueberwacherlauf.ts; hier bleibt nur die Verbindung zum Laufzustand.
+  // Der Überwacher sieht von außen auf den stockenden Lauf (ueberwacherlauf.ts), hier nur die Verbindung zum Zustand.
   ueberwacherRufen(pid: string, c: RunCur, folder: string, why: string) {
     ueberwacherlauf.rufen(haupt, pid, c, folder, why, {
       aktiv: () => RS(pid).cur === c && RS(pid).active,
       weiter: () => this.weiterNachUeberwacher(pid, c),
       liegen: (grund, sperren) => this.liegenLassen(pid, c, grund, sperren),
+      abschalten: (begruendung, pruefung) => this.abschalten(pid, c, begruendung, pruefung),
       zurueck: () => this.halt(pid, why, true),
     });
   },
@@ -443,14 +450,14 @@ export const runner = {
     if (c && c.itemId) hueterlauf.nach(pid, c.itemId);
     const ohne = ohneFragen();
     { const ac = ablaufChat(pid); const l = haupt.L(ac); zielFragen.delete(ac); if (l.rueckfrage) { l.rueckfrage = null; haupt.pushChat(ac); } if (l.aktion) { l.aktion = null; haupt.pushChat(ac); } }
-    // Bevor blind wiederholt oder liegen gelassen wird, sieht ein zweites Modell von außen auf den Lauf und schlägt
-    // eine geänderte Anweisung vor. Nur im Arbeitsverlauf, nur ohne Rückfragen und nur mit eingeschaltetem Schalter.
+    // Vor blindem Wiederholen sieht ein zweites Modell von außen auf den Lauf. Nur im Arbeitsverlauf, ohne Rückfragen,
+    // mit eingeschaltetem Schalter.
     if (!ohneUeberwacher && c && ohne && (c.modus === 'ablauf' || c.modus === 'direkt') && ueberwacherlauf.lohnt(haupt, c, why)) {
       const p = haupt.db.project(pid);
       if (p) return this.ueberwacherRufen(pid, c, p.folder, why);
     }
-    // Ohne Rückfragen wird niemand gefragt: der Lauf versucht es selbst weiter, solange der Grund sich ändert. Ist es
-    // zweimal derselbe Grund, bleibt das Vorhaben liegen und der Lauf macht mit dem nächsten weiter (Nachtbetrieb).
+    // Ohne Rückfragen versucht der Lauf es selbst weiter, solange der Grund sich ändert; sonst bleibt das Vorhaben liegen
+    // und der Lauf macht mit dem nächsten weiter (Nachtbetrieb).
     const selbst = !!c && ohne && nacht.selbstWeiter(c, why);
     if (c && selbst) (c as any).selbstHalt = Number((c as any).selbstHalt || 0) + 1;
     if (c && ohne && !selbst) { this.liegenLassen(pid, c, why); return; }
@@ -463,22 +470,16 @@ export const runner = {
       setTimeout(() => { if (RS(pid).cur === cc) this.selbstWeiter(pid, cc); }, 3000);
     }
   },
-  // Nachtbetrieb: liegen lassen statt fragen. Der Grund steht am Vorhaben, die Arbeit bleibt am Zweig, die Reihe läuft
-  // weiter. Ein Klick auf «Abarbeiten» gibt liegen gelassene Vorhaben wieder frei (siehe start).
-  liegenLassen(pid: string, c: RunCur, why: string, sperren: string[] = []) {
-    const r = RS(pid); const p = haupt.db.project(pid); const grund = String(why || '').slice(0, 600);
-    post(pid, '↷ Nr. ' + c.itemId.slice(2) + ' bleibt liegen, der Lauf macht mit dem nächsten Vorhaben weiter.\nGrund: ' + grund);
-    if (p) {
-      try { nacht.liegenLassen(p.folder, c.itemId, grund); } catch { /* Liste unlesbar: der Lauf endet trotzdem nicht in einer Frage */ }
-      // Was auf dem liegenden Vorhaben aufbaut, bleibt mit stehen: sonst würde auf einer kaputten Grundlage weitergebaut.
-      try {
-        const weg = nacht.sperren(p.folder, sperren, 'Wartet auf Nr. ' + c.itemId.slice(2) + ': ' + grund);
-        if (weg.length) post(pid, '⏸ Mit gesperrt, weil es darauf aufbaut: ' + weg.map((id) => 'Nr. ' + id.slice(2)).join(', ') + '. «Abarbeiten» gibt beide wieder frei.');
-      } catch { /* Plan unlesbar: der Lauf endet trotzdem nicht in einer Frage */ }
-    }
-    r.cur = null;
-    setNote(pid, 'Nr. ' + c.itemId.slice(2) + ' liegt (Nachtbetrieb), es geht mit dem nächsten weiter');
-    if (r.active) setTimeout(() => { this.next(pid).catch(() => {}); }, 2000);
+  // Die beiden Folgen eines Überwacher-Urteils stehen in ueberwacherfolgen.ts; hier bleibt die Verbindung zum Laufzustand.
+  abschalten(pid: string, c: RunCur, begruendung: string, pruefung: string) { ueberwacherfolgen.abschalten(this.boden(pid, c), begruendung, pruefung); },
+  liegenLassen(pid: string, c: RunCur, why: string, sperren: string[] = []) { ueberwacherfolgen.liegenLassen(this.boden(pid, c), why, sperren); },
+  // Was die Folgen vom Lauf brauchen: melden, weiterfahren (im Direktlauf ist schon gebaut) und abschließen.
+  boden(pid: string, c: RunCur) {
+    const r = RS(pid);
+    const fehler = (was: string) => (e: any) => this.halt(pid, was + ': ' + String(e?.message || e).slice(0, 300));
+    return { haupt, pid, c, post: (t: string) => post(pid, t), setNote: (t: string) => setNote(pid, t),
+      fahre: (was: string) => { if (c.driving) return; if (c.modus === 'direkt') this.driveDirect(pid).catch(fehler(was)); else this.drive(pid).catch(fehler(was)); },
+      naechstes: (notiz: string) => { r.cur = null; setNote(pid, notiz); if (r.active) setTimeout(() => { this.next(pid).catch(() => {}); }, 2000); } };
   },
   pause(c: RunCur) { if (c.activeSince) { c.netMs += Date.now() - c.activeSince; c.activeSince = undefined; } const l = haupt.L(c.chatId); if (l.prompting) { l.prompting = false; haupt.pushChat(c.chatId); } },
   resume(c: RunCur) { if (!c.activeSince) c.activeSince = Date.now(); const l = haupt.L(c.chatId); if (!l.prompting) { l.prompting = true; haupt.pushChat(c.chatId); } },
@@ -556,7 +557,14 @@ export const runner = {
         post(pid, '… Maschinelle Prüfung (Typprüfung und Build).'); setNote(pid, 'Maschinelle Prüfung von Nr. ' + id.slice(2));
         const vorPr = () => { post(pid, '… Prüfer kontrolliert die Abnahmekriterien.'); setNote(pid, 'Prüfer kontrolliert die Abnahmekriterien von Nr. ' + id.slice(2)); };
         let v: Pruefung;
-        try { v = await verify(p, c, { basis_commit: wt.baseCommit, integrations_branch: wt.branch }, wt.path, !mitPruefer, vorPr); } catch (e: any) { (c as any).needRun = false; return this.halt(pid, 'Prüfung der Abnahmekriterien fehlgeschlagen: ' + String(e?.message || e).slice(0, 200)); }
+        const aus = c.prueferAus;
+        if (aus) {
+          // Der Überwacher hat den Prüfer für dieses Vorhaben abgeschaltet: gebaut ist gebaut, es wird nur noch zusammengeführt.
+          post(pid, '◻ Prüfer für Nr. ' + id.slice(2) + ' abgeschaltet (Überwacher), die Abnahme wird nicht noch einmal verlangt.');
+          v = { urteil: 'UNGEPRUEFT', text: 'Überwacher: Prüfer für dieses Vorhaben abgeschaltet. ' + String(aus.grund || '') };
+        } else {
+          try { v = await verify(p, c, { basis_commit: wt.baseCommit, integrations_branch: wt.branch }, wt.path, !mitPruefer, vorPr); } catch (e: any) { (c as any).needRun = false; return this.halt(pid, 'Prüfung der Abnahmekriterien fehlgeschlagen: ' + String(e?.message || e).slice(0, 200)); }
+        }
         if (gone()) return;
         if (v.urteil === 'FAIL') {
           const pl0 = plan.loadPlan(p.folder); const it0 = pl0.items.find((x) => x.id === id); if (it0) { plan.addTalk(it0, 'planer', 'Prüfer: Abnahmekriterien nicht erfüllt. ' + v.text); plan.savePlan(p.folder, pl0); }

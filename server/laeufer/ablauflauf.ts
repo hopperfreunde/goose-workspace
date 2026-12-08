@@ -286,7 +286,15 @@ export async function drive(env: Umgebung) {
     st = haupt.readJsonSafe(path.join(repo, 'plan', 'state.json'));
     post(pid, '… Maschinelle Prüfung (Typprüfung und Build).'); setNote(pid, 'Maschinelle Prüfung von Nr. ' + id.slice(2));
     let v: Pruefung;
-    try { v = await verify(p, c, st, undefined, false, () => { post(pid, '… Prüfer kontrolliert die Abnahmekriterien des Vorhabens.'); setNote(pid, 'Prüfer kontrolliert die Abnahmekriterien von Nr. ' + id.slice(2)); }); } catch (e: any) { return env.halt(pid, 'Prüfung der Abnahmekriterien fehlgeschlagen: ' + String(e?.message || e).slice(0, 200)); }
+    // Hat der Überwacher den Prüfer für dieses Vorhaben abgeschaltet, wird sein Urteil nicht noch einmal eingeholt:
+    // die Arbeit ist übernommen, das Vorhaben gilt als ungeprüft. Sonst bliebe der Lauf in derselben Beanstandung hängen.
+    const aus = (c as any).prueferAus as { grund?: string } | undefined;
+    if (aus) {
+      post(pid, '◻ Prüfer für Nr. ' + id.slice(2) + ' abgeschaltet (Überwacher), die Abnahme wird nicht noch einmal verlangt.');
+      v = { urteil: 'UNGEPRUEFT', text: 'Überwacher: Prüfer für dieses Vorhaben abgeschaltet. ' + String(aus.grund || '') };
+    } else {
+      try { v = await verify(p, c, st, undefined, false, () => { post(pid, '… Prüfer kontrolliert die Abnahmekriterien des Vorhabens.'); setNote(pid, 'Prüfer kontrolliert die Abnahmekriterien von Nr. ' + id.slice(2)); }); } catch (e: any) { return env.halt(pid, 'Prüfung der Abnahmekriterien fehlgeschlagen: ' + String(e?.message || e).slice(0, 200)); }
+    }
     if (gone()) return;
     if (v.urteil === 'FAIL') {
       const pl0 = plan.loadPlan(repo); const it0 = pl0.items.find((x) => x.id === id);
