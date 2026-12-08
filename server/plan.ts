@@ -39,6 +39,7 @@ export type Item = {
   slice?: SliceInfo | null; // Slice Angaben des Einschätzers (Happy Path, berührte Schichten, No Gos), siehe slices.ts
   abnahme?: Abnahme[]; // vom Nutzer selbst abgehakte Abnahmekriterien (eigenes Feld; das Urteil des Prüfers steht in schaetzung bzw. im Verlauf)
   pruefung?: Pruefkarte | null; // Prüfkarte des letzten Laufs: Urteil und Belegart je Abnahmekriterium, siehe pruefkarte.ts (S10)
+  nachtPause?: { at: string; grund: string } | null; // Im Nachtbetrieb liegen gelassen: wird übersprungen, bis jemand «Abarbeiten» drückt
   fassung?: number; // Zähler der gültigen Beschreibung (S13); die alten Fassungen liegen unter plan/vorhaben/<id>/f<n>.md
   vorschlag?: { grund: string; von: string; at: string } | null; // Vorschlag für die nächste Fassung (Text in plan/vorhaben/<id>/vorschlag.md)
   tags?: string[]; paket?: string | null; // Tags (Einschätzer) und Paket (Arbeitspaket, siehe Plan.pakete)
@@ -89,6 +90,7 @@ export function loadPlan(folder: string): Plan {
     ...(typeof i.leitziel === 'string' && i.leitziel.trim() ? { leitziel: i.leitziel.trim().replace(/\s+/g, ' ').slice(0, 600) } : {}),
     ...(i.vorschlag && typeof i.vorschlag === 'object' ? { vorschlag: { grund: String(i.vorschlag.grund ?? '').slice(0, 600), von: String(i.vorschlag.von ?? 'hand').slice(0, 20), at: String(i.vorschlag.at ?? '') } } : {}),
     ...(i.pruefung ? { pruefung: cleanPruefkarte(i.pruefung) } : {}),
+    ...(i.nachtPause && typeof i.nachtPause === 'object' && i.nachtPause.at ? { nachtPause: { at: String(i.nachtPause.at), grund: String(i.nachtPause.grund ?? '').slice(0, 600) } } : {}),
   }));
   const known = new Set(items.filter((i) => !i.gruppe).map((i) => i.id));
   const order = [...new Set(raw.order.map(String))].filter((x: any) => known.has(x)) as string[];
@@ -316,13 +318,11 @@ export function splitItem(folder: string, p: Plan, it: Item, titles: unknown): I
   if (p.items.length + ts.length > MAX_ITEMS) throw new PlanError(409, 'Die Liste wäre zu voll');
   const t = now(); const at = p.order.indexOf(it.id);
   const parts: Item[] = ts.map((titel, k) => ({ id: 'v-' + p.next++, art: 'feature' as Art, titel, status: 'offen' as Status, bereich: it.bereich, eltern: it.id, teil: k + 1, gruppe: false, abhaengig: k === 0 ? it.abhaengig.slice() : [], angeheftet: false, zu: null, chat: null, umgesetzt: null, schwere: null, erstellt: t, geaendert: t, fertig: null, schaetzung: null }));
-  const old = docFile(folder, it.id);
-  const oldText = fs.existsSync(old) ? fs.readFileSync(old, 'utf8') : template('feature');
+  const old = docFile(folder, it.id); const oldText = fs.existsSync(old) ? fs.readFileSync(old, 'utf8') : template('feature');
   fs.writeFileSync(docFile(folder, parts[0].id), oldText, 'utf8');
   for (const q of parts.slice(1)) fs.writeFileSync(docFile(folder, q.id), template('feature'), 'utf8');
   for (const other of p.items) if (other.abhaengig.includes(it.id)) other.abhaengig = other.abhaengig.map((d) => (d === it.id ? parts[parts.length - 1].id : d)); // wer vom Ganzen abhing, hängt vom letzten Teil ab
-  it.gruppe = true; it.abhaengig = []; it.geaendert = t; it.kurz = it.kurz || kurzAusText(oldText);
-  p.items.push(...parts);
+  it.gruppe = true; it.abhaengig = []; it.geaendert = t; it.kurz = it.kurz || kurzAusText(oldText); p.items.push(...parts);
   p.order.splice(at, 1, ...parts.map((q) => q.id));
   return parts;
 }
@@ -505,7 +505,7 @@ export function prioOrder(p: Plan): string[] { const low = lowIds(p); return [..
 // «blockiert» weiter hinten wird vorgezogen, und das steht dann sichtbar im Ergebnis, damit die Abweichung von der Liste nachvollziehbar ist.
 export function nextItem(p: Plan): { id: string; vorgezogen: boolean; grund: string } | null {
   const byI = new Map(p.items.map((i) => [i.id, i]));
-  const ready = prioOrder(p).map((id) => byI.get(id)!).filter((i) => i && i.status === 'offen' && !blockReason(p, i));
+  const ready = prioOrder(p).map((id) => byI.get(id)!).filter((i) => i && i.status === 'offen' && !i.nachtPause && !blockReason(p, i));
   const canStart = (i: Item) => { try { setStatus(p, { ...i }, 'bearbeitung'); return true; } catch { return false; } }; // Probelauf an einer Kopie, die Liste bleibt unverändert
   const first = ready.find(canStart); if (!first) return null;
   if (!(first.art === 'fehler' && first.schwere === 'blockiert')) {
