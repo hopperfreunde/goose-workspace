@@ -396,7 +396,7 @@ export function Transcript(p: TranscriptProps) {
         {!p.hasChat && (
           <div style={css('padding:60px 0;text-align:center;color:var(--mu)')}>
             <div style={css('font-weight:600;color:var(--tx);margin-bottom:6px')}>Kein Chat ausgewählt</div>
-            <div style={css('font-size:13.5px')}>Wähle links einen Chat oder lege ein Projekt oder einen losen Chat an.</div>
+            <div style={css('font-size:13.5px')}><span className="nurWeit">Wähle links einen Chat oder lege ein Projekt oder einen losen Chat an.</span><span className="nurHandy">Öffne oben links das Menü und wähle einen Chat, oder lege einen neuen an.</span></div>
           </div>
         )}
         {p.hasChat && p.loading && shown.length === 0 && (
