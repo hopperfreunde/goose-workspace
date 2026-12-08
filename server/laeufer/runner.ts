@@ -296,8 +296,8 @@ export const runner = {
           if (v.urteil === 'FAIL') {
             const pl0 = plan.loadPlan(p.folder); const it0 = pl0.items.find((x) => x.id === c.itemId); if (it0) { plan.addTalk(it0, 'planer', 'Prüfer: Abnahmekriterien nicht erfüllt. ' + v.text); plan.savePlan(p.folder, pl0); }
             (c as any).verified = false;
-            setNote(pid, 'Wartet auf dich: Der Prüfer sieht Abnahmekriterien von Nr. ' + c.itemId.slice(2) + ' nicht erfüllt.');
-            this.aktionZeigen(pid, 'Prüfung nicht bestanden', v.text);
+            // Auch hier gilt der Nachtbetrieb: ohne Rückfragen selbst weitermachen, sonst liegen lassen und weiterziehen.
+            this.halt(pid, 'Der Prüfer sieht Abnahmekriterien von Nr. ' + c.itemId.slice(2) + ' nicht erfüllt: ' + v.text.slice(0, 400));
             return;
           }
           berichtPosten(pid, p.folder, c.itemId, v, String((mine ? st : null)?.basis_commit || ''), String((mine ? st : null)?.integrations_branch || ''), 'Nr. ' + c.itemId.slice(2) + ' umgesetzt.').catch(() => {}).finally(() => this.finish(pid, c, v.text));
