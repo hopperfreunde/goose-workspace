@@ -26,6 +26,21 @@ export function liegenLassen(folder: string, itemId: string, why: string) {
   plan.savePlan(folder, pl);
 }
 
+// Vorhaben, die auf einem liegen gelassenen aufbauen, werden mit gesperrt: sie warten sichtbar auf eine Entscheidung,
+// statt auf einer kaputten Grundlage weitergebaut zu werden. «Abarbeiten» gibt sie zusammen mit dem Grund wieder frei.
+export function sperren(folder: string, ids: string[], wegen: string): string[] {
+  if (!ids.length) return [];
+  const pl = plan.loadPlan(folder); const weg: string[] = [];
+  for (const id of ids) {
+    const it = pl.items.find((x) => x.id === id);
+    if (!it || it.status === 'fertig' || it.status === 'umgesetzt' || it.status === 'verworfen' || it.nachtPause) continue;
+    plan.addTalk(it, 'du', 'Wartet auf eine Entscheidung: ' + String(wegen || '').slice(0, 400));
+    it.nachtPause = { at: now(), grund: String(wegen || '').slice(0, 600) }; it.geaendert = now(); weg.push(id);
+  }
+  if (weg.length) plan.savePlan(folder, pl);
+  return weg;
+}
+
 // «Abarbeiten» gibt liegen gelassene Vorhaben wieder frei; sie waren nur für den Nachtbetrieb aus der Reihe.
 export function freigeben(folder: string): string[] {
   const pl = plan.loadPlan(folder); const weg: string[] = [];

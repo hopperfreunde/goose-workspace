@@ -20,12 +20,6 @@ assert.equal(U.sinnvoll('Fehler im Ablauf: TypeError: Cannot read properties of 
 assert.equal(U.sinnvoll('Fehler im Ablauf: Cannot find module /tmp/x.ts'), false);
 assert.equal(U.sinnvoll('   '), false);
 
-// Höchstens zwei Eingriffe je Vorhaben, danach gilt wieder das bisherige Verhalten.
-assert.equal(U.platz({ ueberwacher: 0 }), true);
-assert.equal(U.platz({ ueberwacher: 1 }), true);
-assert.equal(U.platz({ ueberwacher: 2 }), false);
-assert.equal(U.platz(null), true);
-assert.equal(U.platz({}), true);
 
 // ---------------------------------------------------------------- 2. Ein Urteil lesen
 
@@ -41,6 +35,22 @@ assert.equal(U.deuten({ art: '', diagnose: 'Ein Fehler, der zweimal auftritt, st
 assert.equal(U.deuten({ art: 'nachbessern', diagnose: 'zu kurz' }), null);
 assert.equal(U.deuten({ art: 'nachbessern', diagnose: 'Paket P2 scheitert zweimal an der Abnahme.' }), null, 'ohne Anweisung wird nicht nachgebessert');
 assert.equal(U.deuten({ art: 'liegen', diagnose: 'Die Anforderung widerspricht sich vollständig.' }).revision, '', 'liegen braucht keine Anweisung');
+// Ebene: wo der Fehler sitzt. Unbekannte Angaben fallen auf «auftrag» zurück, damit das Feld nie leer bleibt.
+assert.equal(U.deuten({ art: 'liegen', ebene: 'kriterien', diagnose: 'K1 verlangt eine Animation, die unter Grenzen ausdrücklich ausgeschlossen ist.' }).ebene, 'kriterien');
+assert.equal(U.deuten({ art: 'liegen', ebene: 'irgendwas', diagnose: 'Die Anforderung widerspricht sich vollständig.' }).ebene, 'auftrag');
+
+// Folgen für die Nachfolger: im Zweifel sperren, nicht durchwinken.
+const sperr = U.deuten({ art: 'liegen', diagnose: 'Die Kriterien verlangen Unmögliches, jeder Versuch scheitert anders.' }, ['v-7', 'v-9']);
+assert.equal(sperr.folge.weiter, false, 'ohne Angabe des Modells wird gesperrt');
+assert.deepEqual(sperr.folge.betroffen, ['v-7', 'v-9'], 'alle bekannten Nachfolger warten mit');
+const unab = U.deuten({ art: 'liegen', diagnose: 'Das Vorhaben ist nicht sinnvoll, die Nachfolger hängen nicht daran.', nachfolger: { weiter: true, betroffen: ['v-7'], begruendung: 'Sie sind unabhängig.' } }, ['v-7']);
+assert.equal(unab.folge.weiter, true);
+assert.deepEqual(unab.folge.betroffen, [], 'bei weiter=true wird niemand gesperrt');
+const fremd = U.deuten({ art: 'liegen', diagnose: 'Der Auftrag ist unerfüllbar, weil zwei Kriterien sich widersprechen.', nachfolger: { weiter: false, betroffen: ['v-7', 'v-99'], begruendung: 'baut darauf auf' } }, ['v-7', 'v-8']);
+assert.deepEqual(fremd.folge.betroffen, ['v-7'], 'erfundene Nummern werden verworfen');
+const ohne = U.deuten({ art: 'liegen', diagnose: 'Das Vorhaben ist nicht sinnvoll, es steht am Ende der Reihe.', nachfolger: { weiter: false } }, ['v-7']);
+assert.deepEqual(ohne.folge.betroffen, ['v-7'], 'nennt das Modell keine Nummer, warten alle bekannten');
+
 assert.equal(U.deuten(null), null);
 assert.equal(U.deuten({}), null);
 // Ein Urteil wird nie länger als nötig: der Text wird beschnitten, nicht abgelehnt.
@@ -50,6 +60,15 @@ assert.equal(U.deuten({ art: 'nachbessern', diagnose: 'x'.repeat(2000), revision
 
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'ueberwacher-'));
 fs.mkdirSync(path.join(folder, 'plan', 'lauf'), { recursive: true });
+fs.mkdirSync(path.join(folder, 'plan', 'vorhaben'), { recursive: true });
+fs.writeFileSync(path.join(folder, 'plan', 'vorhaben', 'v-3.md'), '## Ziel\nAnmeldung mit E-Mail und Passwort.\n\n## Abnahmekriterien\n- K1 [Durchstich] Anmeldung funktioniert\n- K2 [Daten] Sitzung wird gespeichert\n');
+fs.writeFileSync(path.join(folder, 'plan', 'vorhaben.json'), JSON.stringify({
+  version: 1, next: 8, order: ['v-3', 'v-7'],
+  items: [
+    { id: 'v-3', art: 'feature', titel: 'Anmeldung bauen', status: 'bearbeitung', abhaengig: [] },
+    { id: 'v-7', art: 'feature', titel: 'Profilseite mit Sitzung', status: 'offen', abhaengig: ['v-3'] },
+  ],
+}));
 fs.writeFileSync(path.join(folder, 'plan', 'state.json'), JSON.stringify({ pakete: [{ id: 'P1', status: 'ERLEDIGT', ziel: 'Grundgerüst' }, { id: 'P2', status: 'OFFEN', ziel: 'Anmeldung', versuch: 2 }] }));
 fs.writeFileSync(path.join(folder, 'plan', 'lauf', 'v-3.log'), 'A next -> 0\nRezept umsetzer {"paket_id":"P2"} -> 124\n');
 fs.writeFileSync(path.join(folder, 'plan', 'lauf', 'verlauf.jsonl'), [
@@ -72,17 +91,20 @@ assert.match(gesehen, /P2 \[OFFEN, Versuch 2\]/, 'der Paketstand steht im Auftra
 assert.match(gesehen, /Abnahmekommandos fehlgeschlagen/, 'der Verlauf steht im Auftrag');
 assert.match(gesehen, /Rezept umsetzer/, 'das Laufprotokoll steht im Auftrag');
 assert.match(gesehen, /ohne Aktivität beendet/, 'ein Stille-Abbruch wird als Beobachtung genannt');
+assert.match(gesehen, /K2 \[Daten\] Sitzung wird gespeichert/, 'die Abnahmekriterien stehen im Auftrag');
+assert.match(gesehen, /Nr\. 7 «Profilseite mit Sitzung»/, 'die Nachfolger stehen im Auftrag');
+assert.match(gesehen, /hängt an Nr\. 3/, 'mit ihrer Abhängigkeit');
 
 // ---------------------------------------------------------------- 4. Die drei Folgen
 
 // Jede Folge endet in genau einem Rückruf. So lässt sich prüfen, was der Überwacher tatsächlich auslöst.
-const lauf = (antwort, aktiv = true, extra = {}) => new Promise((ok) => {
-  const c = { ueberwacher: 0, itemId: 'v-3' };
+const lauf = (antwort, aktiv = true, extra = {}, vor = {}) => new Promise((ok) => {
+  const c = { ueberwacher: 0, itemId: 'v-3', ...vor };
   const post = [];
   U.starten({
     haupt: haupt(antwort), pid: 'p1', c, folder, itemId: 'v-3', titel: 'Anmeldung', why: 'Die Abnahme scheitert zweimal',
     post: (t) => post.push(t), setNote: () => {}, aktiv: () => aktiv,
-    weiter: () => ok({ art: 'weiter', c, post }), liegen: (g) => ok({ art: 'liegen', g, c, post }), zurueck: () => ok({ art: 'zurueck', c, post }),
+    weiter: () => ok({ art: 'weiter', c, post }), liegen: (g, sp) => ok({ art: 'liegen', g, s: sp, c, post }), zurueck: () => ok({ art: 'zurueck', c, post }),
     ...extra,
   });
   setTimeout(() => ok({ art: 'nichts', c, post }), 500);
@@ -91,15 +113,30 @@ const lauf = (antwort, aktiv = true, extra = {}) => new Promise((ok) => {
 const a = await lauf(antwortText);
 assert.equal(a.art, 'weiter', 'ein brauchbares Urteil startet den Lauf neu');
 assert.equal(a.c.ueberwacher, 1, 'ein Eingriff ist verbraucht');
-assert.match(a.c.revision, /^Anderer Zuschnitt \(Überwacher, Eingriff 1\): /);
+assert.match(a.c.revision, /^Anderer Zuschnitt \(Überwacher, Blick 1\): /);
 assert.equal(a.post.length, 3, 'drei Zeilen im Arbeitsverlauf: Blick, Diagnose, Folge');
-assert.match(a.post[1], /^🔎 Überwacher: /);
+assert.match(a.post[1], /^🔎 Überwacher \(Auftrag an den Umsetzer\): /, 'die Ebene steht in der Meldung');
 
 // Liegen lassen: der Grund ist die Diagnose, keine Anweisung.
 const b = await lauf('{"art":"liegen","diagnose":"Die Anforderung widerspricht sich, jeder Versuch scheitert anders."}');
 assert.equal(b.art, 'liegen');
 assert.match(b.g, /^Überwacher: Die Anforderung/);
 assert.equal(b.c.ueberwacher, 1);
+
+// Liegen bleiben und die Nachfolger: was auf dem Vorhaben aufbaut, wird mit gesperrt statt durchgewinkt.
+const nfText = '{"art":"liegen","ebene":"kriterien","diagnose":"K1 verlangt eine Animation, die unter Grenzen ausdrücklich ausgeschlossen ist.","nachfolger":{"weiter":false,"betroffen":["v-7"],"begruendung":"Die Profilseite braucht die Sitzung aus Nr. 3."}}';
+const g1 = await lauf(nfText);
+assert.equal(g1.art, 'liegen');
+assert.deepEqual(g1.s, ['v-7'], 'der Nachfolger wird mit gesperrt');
+assert.match(g1.post[1], /^🔎 Überwacher \(Abnahmekriterien\): /, 'die Ebene steht in der Meldung');
+assert.match(g1.post.join('\n'), /warten deshalb auf dich: Nr\. 7/, 'der Arbeitsverlauf sagt, wer jetzt wartet');
+const g2 = await lauf('{"art":"liegen","diagnose":"Das Vorhaben ist nicht sinnvoll, die Nachfolger hängen nicht daran.","nachfolger":{"weiter":true,"begruendung":"Sie sind unabhängig."}}');
+assert.deepEqual(g2.s, [], 'unabhängige Nachfolger laufen weiter');
+
+// Derselbe Rat noch einmal ist kein neuer Versuch, sondern der Beweis, dass es so nicht geht: dann liegen lassen.
+const gl = await lauf(antwortText, true, {}, { ueberwacher: 1, ueberwacherRat: 'Stelle den Prüfbefehl auf npm run build um.' });
+assert.equal(gl.art, 'liegen', 'derselbe Rat noch einmal lässt das Vorhaben liegen');
+assert.match(gl.post[1], /Derselbe Rat noch einmal/, 'und sagt es auch');
 
 // Kein verwertbares JSON und ein ausgefallenes Modell führen zum bisherigen Verhalten, ohne einen Eingriff zu kosten.
 const d = await lauf('das hier ist kein json');
@@ -112,9 +149,6 @@ assert.equal(e.art, 'zurueck');
 const f = await lauf(antwortText, false);
 assert.equal(f.art, 'nichts');
 assert.equal(f.c.ueberwacher, 0);
-
-// Nach zwei Eingriffen ist Schluss: der Aufrufer fragt platz() und ruft den Überwacher gar nicht mehr.
-assert.equal(U.platz({ ueberwacher: 2 }), false);
 
 // Ein Modell, das nicht antwortet, wird nicht zum zweiten stillen Hänger: die Frist greift, das bisherige Verhalten gilt.
 const haengt = await lauf(() => new Promise(() => {}), true, { fristMs: 60 });

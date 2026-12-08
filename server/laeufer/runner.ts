@@ -429,7 +429,7 @@ export const runner = {
     ueberwacherlauf.rufen(haupt, pid, c, folder, why, {
       aktiv: () => RS(pid).cur === c && RS(pid).active,
       weiter: () => this.weiterNachUeberwacher(pid, c),
-      liegen: (grund) => this.liegenLassen(pid, c, grund),
+      liegen: (grund, sperren) => this.liegenLassen(pid, c, grund, sperren),
       zurueck: () => this.halt(pid, why, true),
     });
   },
@@ -465,10 +465,17 @@ export const runner = {
   },
   // Nachtbetrieb: liegen lassen statt fragen. Der Grund steht am Vorhaben, die Arbeit bleibt am Zweig, die Reihe läuft
   // weiter. Ein Klick auf «Abarbeiten» gibt liegen gelassene Vorhaben wieder frei (siehe start).
-  liegenLassen(pid: string, c: RunCur, why: string) {
+  liegenLassen(pid: string, c: RunCur, why: string, sperren: string[] = []) {
     const r = RS(pid); const p = haupt.db.project(pid); const grund = String(why || '').slice(0, 600);
     post(pid, '↷ Nr. ' + c.itemId.slice(2) + ' bleibt liegen, der Lauf macht mit dem nächsten Vorhaben weiter.\nGrund: ' + grund);
-    if (p) { try { nacht.liegenLassen(p.folder, c.itemId, grund); } catch { /* Liste unlesbar: der Lauf endet trotzdem nicht in einer Frage */ } }
+    if (p) {
+      try { nacht.liegenLassen(p.folder, c.itemId, grund); } catch { /* Liste unlesbar: der Lauf endet trotzdem nicht in einer Frage */ }
+      // Was auf dem liegenden Vorhaben aufbaut, bleibt mit stehen: sonst würde auf einer kaputten Grundlage weitergebaut.
+      try {
+        const weg = nacht.sperren(p.folder, sperren, 'Wartet auf Nr. ' + c.itemId.slice(2) + ': ' + grund);
+        if (weg.length) post(pid, '⏸ Mit gesperrt, weil es darauf aufbaut: ' + weg.map((id) => 'Nr. ' + id.slice(2)).join(', ') + '. «Abarbeiten» gibt beide wieder frei.');
+      } catch { /* Plan unlesbar: der Lauf endet trotzdem nicht in einer Frage */ }
+    }
     r.cur = null;
     setNote(pid, 'Nr. ' + c.itemId.slice(2) + ' liegt (Nachtbetrieb), es geht mit dem nächsten weiter');
     if (r.active) setTimeout(() => { this.next(pid).catch(() => {}); }, 2000);

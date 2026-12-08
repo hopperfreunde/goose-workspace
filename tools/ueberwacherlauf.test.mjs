@@ -25,7 +25,8 @@ const hauptAn = { db: { getSetting: () => 'on', project: () => ({ folder: ordner
 const hauptAus = { db: { getSetting: () => 'off', project: () => ({ folder: ordner }) } };
 assert.equal(L.lohnt(hauptAn, { itemId: 'v-3' }, 'Der Prüfer sieht Abnahmekriterien nicht erfüllt'), true);
 assert.equal(L.lohnt(hauptAus, { itemId: 'v-3' }, 'Der Prüfer sieht Abnahmekriterien nicht erfüllt'), false, 'Schalter aus');
-assert.equal(L.lohnt(hauptAn, { itemId: 'v-3', ueberwacher: 2 }, 'Der Prüfer sieht Abnahmekriterien nicht erfüllt'), false, 'kein Platz mehr');
+// Kein fester Zähler: auch nach mehreren Blicken wird noch einmal hingesehen, solange der Schalter an ist.
+assert.equal(L.lohnt(hauptAn, { itemId: 'v-3', ueberwacher: 5 }, 'Der Prüfer sieht Abnahmekriterien nicht erfüllt'), true, 'die Wiederholung ist die Grenze, nicht eine Zahl');
 assert.equal(L.lohnt(hauptAn, { itemId: 'v-3' }, 'agentctl.py nicht gefunden'), false, 'kein Nachdenken nötig');
 assert.equal(L.lohnt(hauptAn, null, 'irgendetwas'), false);
 
@@ -72,6 +73,27 @@ const zaehle = () => {
   assert.match(auftrag, /stelle ihn auf npm run build um/, 'die Anweisung steht im Nachbesserungsauftrag');
   const roh = fs.readFileSync(path.join(ordner, 'plan', 'vorhaben.json'), 'utf8');
   assert.match(roh, /"art": ?"ueberwacher"/, 'die Notiz steht am Vorhaben');
+}
+
+// ---------------------------------------------------------------- 3. Nachfolger, die auf einem liegenden Vorhaben aufbauen
+
+// Nr. 3 liegt, Nr. 7 baut darauf auf: Nr. 7 wird gesperrt, statt auf kaputter Grundlage gebaut zu werden.
+{
+  const datei = path.join(ordner, 'plan', 'vorhaben.json');
+  const planJetzt = JSON.parse(fs.readFileSync(datei, 'utf8'));
+  planJetzt.next = 8; planJetzt.order = ['v-3', 'v-7'];
+  planJetzt.items.push({ id: 'v-7', art: 'feature', titel: 'Profilseite mit Sitzung', status: 'offen', abhaengig: ['v-3'] });
+  fs.writeFileSync(datei, JSON.stringify(planJetzt));
+  const nacht = await import('../server/laeufer/nachtbetrieb.ts');
+  const gesperrt = nacht.sperren(ordner, ['v-7'], 'Wartet auf Nr. 3: Kriterien widersprechen sich');
+  assert.deepEqual(gesperrt, ['v-7'], 'der Nachfolger wird gesperrt');
+  const nach = JSON.parse(fs.readFileSync(datei, 'utf8'));
+  const v7 = nach.items.find((i) => i.id === 'v-7');
+  assert.match(String(v7.nachtPause && v7.nachtPause.grund), /Wartet auf Nr\. 3/, 'mit dem Grund am Vorhaben');
+  // «Abarbeiten» gibt beide wieder frei.
+  nacht.freigeben(ordner);
+  const frei = JSON.parse(fs.readFileSync(datei, 'utf8'));
+  assert.equal(frei.items.find((i) => i.id === 'v-7').nachtPause, undefined, 'freigegeben wie die liegen gelassenen');
 }
 
 console.log('Überwacher im Lauf: alle Prüfungen bestanden.');

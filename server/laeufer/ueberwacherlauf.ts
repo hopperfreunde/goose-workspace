@@ -8,15 +8,18 @@ import { STILLE_KILL, direktInfo, setNote, type RunCur } from './zustand.ts';
 import { post } from './verlauf.ts';
 import type { Haupt } from '../main.ts';
 
-// Lohnt sich ein Eingriff? Schalter an, Platz beim Vorhaben, und ein Grund, bei dem Nachdenken etwas hilft.
+// Lohnt sich ein Blick? Schalter an und ein Grund, bei dem Nachdenken etwas hilft. Eine feste Zahl von Eingriffen gibt es
+// nicht: die Grenze ist die Wiederholung. Solange der Überwacher eine neue Ursache mit einem neuen Beleg benennt, darf er
+// eingreifen; sagt er dasselbe noch einmal, bleibt das Vorhaben liegen (siehe ueberwacher.starten).
 export function lohnt(h: Haupt, c: RunCur | null | undefined, why: string) {
-  return !!c && ueberwacher.an(h) && ueberwacher.platz(c) && ueberwacher.sinnvoll(why);
+  return !!c && ueberwacher.an(h) && ueberwacher.sinnvoll(why);
 }
 
 export type Weiter = {
   aktiv: () => boolean;
   weiter: () => void;
-  liegen: (grund: string) => void;
+  // Liegen lassen, mit den Vorhaben, die darauf aufbauen und deshalb mit warten müssen.
+  liegen: (grund: string, sperren?: string[]) => void;
   zurueck: () => void;
 };
 
