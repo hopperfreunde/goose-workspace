@@ -137,7 +137,7 @@ export async function routenChats(req: http.IncomingMessage, res: http.ServerRes
           // Waehrend eines Laufs: Eingabe in den laufenden Durchgang nachschieben
           if (!l.runId) throw haupt.httpError(409, 'Der Lauf startet gerade, bitte kurz warten');
           if (extra) throw haupt.httpError(409, 'Während eines laufenden Durchgangs gehen nur Textnachrichten. Anhänge nach dem Durchgang senden.');
-          const r = await haupt.goose.steer(sid, l.runId, text);
+          const r = await haupt.goose.steer(sid, l.runId, nachschub.vorspann() + text);
           // Nachgeschobene Nachrichten meldet Goose live nicht zurueck: selbst eintragen, damit sie im Verlauf steht.
           haupt.merkeSteuerung(c, text);
           haupt.pushChat(c.id);

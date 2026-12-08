@@ -39,11 +39,33 @@ const voruebergehend = (text: string) => /no active run|expected active run|star
 
 const warte = (ms: number) => new Promise((r) => setTimeout(r, Math.max(0, ms)));
 
-// Der Hinweis, mit dem eine unterbrochene Nachricht beim Agenten ankommt. Er sagt ihm, was passiert ist,
-// und laesst ihm alle drei Wege offen: weiterarbeiten wie bisher, die Aufgabe aendern oder sofort antworten.
-export const HINWEIS = '[Dein laufender Durchgang wurde auf meine Anweisung unterbrochen, damit du diese Nachricht sofort liest. '
-  + 'Pruefe kurz, ob deine letzte Aktion vollstaendig abgeschlossen ist. Entscheide dann: die Nachricht nur zur Kenntnis nehmen und '
-  + 'wie bisher weiterarbeiten, die Aufgabe entsprechend aendern, oder sie sofort beantworten.]\n\n';
+// Der Vorspann, mit dem jede nachgeschobene Nachricht beim Agenten ankommt.
+//
+// Ohne ihn liest der Agent beim Nachschieben nur den neuen Text und behandelt ihn als neuen Auftrag: er
+// antwortet darauf und beendet seinen Durchgang, das laufende Vorhaben ist damit stillschweigend tot. Der
+// Vorspann verlangt deshalb drei Dinge: den eigenen Stand nennen, den Rest des Vorhabens pruefen und dann
+// bewusst entscheiden, ob die neue Information die Arbeit aendert, vorgezogen wird oder nur beantwortet wird.
+// Danach soll der Durchgang weiterlaufen und nicht enden.
+const KOPF = '[Hinweis vom System, nicht wörtlich beantworten: ';
+const MITTE = 'Vergiss nicht, woran du gerade arbeitest. Sage in deiner nächsten Nachricht zuerst in einem Satz, '
+  + 'an welchem Vorhaben und an welchem Schritt du gerade bist. Prüfe dann, welche Punkte davon noch nicht '
+  + 'abgeschlossen sind, und entscheide bewusst, was jetzt gilt: (a) wie bisher weiterarbeiten und meine Nachricht '
+  + 'nur vormerken, (b) das laufende Vorhaben nach meiner neuen Information ändern, (c) meine neue Information '
+  + 'zuerst umsetzen und das alte Vorhaben danach fortsetzen, oder (d) meine Nachricht sofort beantworten, wenn '
+  + 'sie keinen Aufschub duldet. Beende deinen Durchgang nicht, nur weil ich geschrieben habe: arbeite die offenen '
+  + 'Punkte weiter ab, bis sie erledigt sind. Nenne am Ende kurz, was du entschieden hast und was noch offen ist.]\n\n';
+
+// unterbrochen: der laufende Schritt wurde abgebrochen, der Agent muss außerdem prüfen, was davon fertig ist.
+export function vorspann(unterbrochen = false): string {
+  const lage = unterbrochen
+    ? 'Dein laufender Schritt wurde auf meine Anweisung abgebrochen, damit du diese Nachricht sofort liest. '
+      + 'Prüfe kurz, ob deine letzte Aktion vollständig abgeschlossen ist. '
+    : 'Ich schreibe dir, während deine Aufgabe noch läuft. ';
+  return KOPF + lage + MITTE;
+}
+
+// Rueckwaertsvertraeglich: derselbe Text wie frueher, jetzt mit der vollstaendigen Entscheidungsregel.
+export const HINWEIS = vorspann(true);
 
 // Freundlicher Weg: einreihen, ohne etwas abzubrechen.
 export async function senden(a: Anschluss, c: any, text: string, frist = FRIST_MS, start = Date.now()): Promise<Ergebnis> {
@@ -56,7 +78,7 @@ export async function senden(a: Anschluss, c: any, text: string, frist = FRIST_M
     if (!l.prompting) return durchgang(a, c, text, start);
     if (l.runId && c.session_id) {
       try {
-        const r = await a.goose.steer(c.session_id, l.runId, text);
+        const r = await a.goose.steer(c.session_id, l.runId, vorspann() + text);
         const kennung = String(r?.messageId || r?.message_id || '') || undefined;
         return { weg: 'eingefuegt', ms: Date.now() - start, messageId: kennung, meldung: 'In den laufenden Durchgang eingefügt, der Agent liest sie beim nächsten Schritt' };
       } catch (e: any) {
@@ -90,7 +112,7 @@ export async function unterbrechen(a: Anschluss, c: any, text: string): Promise<
   while (Date.now() < bis && l.prompting) await warte(300);
 
   if (!l.prompting) {
-    void a.runPrompt(c, HINWEIS + text);
+    void a.runPrompt(c, vorspann(true) + text);
     return { weg: 'unterbrochen', ms: Date.now() - start, meldung: 'Der laufende Schritt wurde abgebrochen, der Agent liest deine Nachricht jetzt' };
   }
 
