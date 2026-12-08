@@ -2,7 +2,7 @@
 // Der Rahmen selbst (iframe) wird hier nicht geprüft, nur der Text, der in ihm landet.
 import assert from 'node:assert/strict';
 
-const { sammle, baueSeite, attribut, schluessel, istJsx, vorhabenText } = await import('../web/src/artefaktModell.ts');
+const { sammle, baueSeite, attribut, schluessel, istJsx, vorhabenText, ohneImporte } = await import('../web/src/artefaktModell.ts');
 
 // K1: Ein Block wird gelesen, Titel und Art kommen aus dem Kopf, der Code bleibt vollständig.
 {
@@ -103,6 +103,25 @@ const { sammle, baueSeite, attribut, schluessel, istJsx, vorhabenText } = await 
   assert.ok(mit.includes('Baue mir eine Kasse'), 'die Nachricht selbst bleibt vorn');
   assert.ok(mit.includes('artefakt titel='), 'die Regel fehlt');
   assert.equal(cs.ohneHinweis(mit).trim(), 'Baue mir eine Kasse', 'die Regel muss im Verlauf unsichtbar sein');
+}
+
+// K12: Die React-Vorschau muss laufen. Babel setzt beim Einsetzen die Art des Skripts aus dem Merkmal „data-type“;
+// mit data-type="script" entsteht ein Element, das kein Browser ausführt, und die Fläche bleibt weiß.
+{
+  const seite = baueSeite('const a = <div className="p-4">hallo</div>;', 'react');
+  assert.match(seite, /type="text\/babel"/, 'der JSX-Block fehlt');
+  assert.ok(!/data-type=/.test(seite), 'data-type würde das Skript unausführbar machen');
+  assert.match(seite, /ReactDOM|react-dom/, 'ReactDOM fehlt');
+}
+
+// K13: Übliche Import-Zeilen aus dem Modell werden zu Zugriffen auf das bereitgestellte React.
+{
+  assert.equal(ohneImporte("import React from 'react';"), '');
+  assert.equal(ohneImporte("import React, { useState } from 'react';"), 'const { useState } = React;');
+  assert.equal(ohneImporte("import { createRoot } from 'react-dom/client';"), 'const { createRoot } = ReactDOM;');
+  assert.equal(ohneImporte('export default App;'), 'App;');
+  const seite = baueSeite("import React from 'react';\nfunction App(){return <b>x</b>;}", 'react');
+  assert.ok(!/\bimport\s+React/.test(seite), 'der Import steht noch in der Seite');
 }
 
 console.log('artefakt.test.mjs: alle Prüfungen bestanden');

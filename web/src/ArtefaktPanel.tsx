@@ -55,7 +55,9 @@ export function ArtefaktPanel({ chatId, projektId, events, want, notify, setDraf
   // Ohne Wahl oder nach einem Chatwechsel: das erste Artefakt zeigen
   useEffect(() => { if (!artefakte.some((a) => a.key === wahl)) setWahl(artefakte.length ? artefakte[0].key : ''); }, [artefakte, wahl]);
 
-  const a = artefakte.find((x) => x.key === wahl) || null;
+  // Beim allerersten Anzeigen ist noch nichts gewählt: dann gilt sofort das erste Artefakt.
+  // Ohne diesen Rückfall wäre die Auswahl in der ersten Darstellung leer und die Fläche stürzte beim Zeichnen ab.
+  const a = artefakte.find((x) => x.key === wahl) || (artefakte.length ? artefakte[0] : null);
   const nr = a ? (fassungen[a.key] || a.fassungen.length) : 0;
   const f = a ? (a.fassungen.find((x) => x.nr === nr) || a.fassungen[a.fassungen.length - 1]) : null;
   const seite = f ? baueSeite(f.code, a!.art) : '';

@@ -74,6 +74,31 @@ const WACHE = [
   '})();<' + '/script>',
 ].join('\n');
 
+// Bausteine, die im Modell oft vorne stehen, im Rahmen aber nicht laufen: React und ReactDOM liegen dort schon bereit.
+// Ohne diese Zeilen bricht der übersetzte Code beim Start ab (require gibt es im Rahmen nicht).
+export function ohneImporte(code: string): string {
+  return String(code || '')
+    .replace(/^\s*import\s+React\s*,\s*\{([^}]*)\}\s*from\s*['"]react['"];?/gm, 'const {$1} = React;')
+    .replace(/^\s*import\s*\{([^}]*)\}\s*from\s*['"]react['"];?/gm, 'const {$1} = React;')
+    .replace(/^\s*import\s*\*\s*as\s+(\w+)\s*from\s*['"]react['"];?/gm, 'const $1 = React;')
+    .replace(/^\s*import\s+React\s+from\s*['"]react['"];?/gm, '')
+    .replace(/^\s*import\s*\{([^}]*)\}\s*from\s*['"]react-dom\/client['"];?/gm, 'const {$1} = ReactDOM;')
+    .replace(/^\s*import\s*\{([^}]*)\}\s*from\s*['"]react-dom['"];?/gm, 'const {$1} = ReactDOM;')
+    .replace(/^\s*import\s+ReactDOM\s+from\s*['"]react-dom['"];?/gm, '')
+    .replace(/^\s*export\s+default\s+/gm, '');
+}
+
+// Wacht darüber, dass die Vorschau überhaupt startet. Bleibt die Fläche leer (kein Netz für React, Babel oder Tailwind),
+// steht sonst nur Weiß da und niemand weiß warum.
+const STARTHILFE = '<script>setTimeout(function () {var r = document.getElementById("root");var leer = !r || !r.innerHTML.trim();'
+  + 'if (!leer) return;var d = document.createElement("div");'
+  + 'd.style.cssText = "margin:24px;padding:12px 14px;border:1px solid #d33;border-radius:8px;color:#a11;font:13px/1.5 system-ui";'
+  + 'd.textContent = "Die Vorschau ist nicht gestartet. Meist fehlt das Netz: React, Babel und Tailwind kommen aus dem Internet. '
+  + 'Sonst steckt ein Fehler im Code. „Neu laden“ im Kopf der Vorschau versucht es erneut.";'
+  + 'document.body.appendChild(d);'
+  + 'try { parent.postMessage({ gooseArtefakt: "fehler", art: "Vorschau startet nicht", text: "React, Babel oder Tailwind wurde nicht geladen, oder der Code enthält einen Fehler." }, "*"); } catch (e) {}'
+  + '}, 12000);<' + '/script>';
+
 const GRUND = '<style>html,body{margin:0;padding:0}body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#111;background:#fff}</style>';
 const KOPF = '<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">';
 const TAILWIND = '<script src="https://cdn.tailwindcss.com"><' + '/script>';
@@ -101,7 +126,7 @@ export function baueSeite(code: string, art = ''): string {
   if (jsx) {
     return '<!doctype html><html lang="de"><head>' + KOPF + tw + GRUND + '</head><body>\n<div id="root"></div>\n'
       + REACT + '\n' + WACHE + '\n'
-      + '<script type="text/babel" data-presets="react,env" data-type="script">\n' + quelle + '\n</' + 'script>\n</body></html>';
+      + '<script type="text/babel" data-presets="react,env">\n' + ohneImporte(quelle) + '\n</' + 'script>\n' + STARTHILFE + '\n</body></html>';
   }
 
   return '<!doctype html><html lang="de"><head>' + KOPF + tw + GRUND + '</head><body>\n' + quelle + '\n' + WACHE + '\n</body></html>';
