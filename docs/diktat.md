@@ -253,3 +253,33 @@ Die Rangfolge ist deshalb jetzt: ElevenLabs, dann Azure, dann Groq, dann lokales
 Der Schlüssel für Groq wird aus `GROQ_API_KEY` in der Umgebung oder aus der `.env` des LiteLLM-Ordners
 gelesen; dort liegt er ohnehin schon. Fällt auch Groq aus, antwortet der Server mit einem verständlichen
 Hinweis statt mit einem stummen Fehler.
+
+## Warum die Frist nicht die Ursache war
+
+Die Frist wurde zweimal angehoben, erst von 3 auf 12, dann auf 20 Sekunden, und das Diktat blieb
+schlecht. Die Messung am 8. Dezember zeigt warum: Die Bereinigung ist nicht langsam, sie bekommt
+gar keine Antwort. `rolle-diktat` lief auf dem TUDA-Anbieter und dort kamen nacheinander:
+
+    Rate limit exceeded: user 10s request limit reached (10 of 10)
+    No instance available for service 'gemma-4-31b-it'
+
+Beides nach 16 bis 20 Sekunden. In der Antwort stand zusätzlich: „Fallbacks are configured for:
+… Add a fallbacks entry for that model group." Für `rolle-diktat` war keiner eingetragen. Jede
+Anhebung der Frist hat also nur länger auf denselben Fehler gewartet; danach blieb der Rohtext
+stehen, und genau der klang abgehackt.
+
+Seit dem 8. Dezember steht in `litellm_config.yaml` ein eigener Ausweichweg:
+
+    - {"rolle-diktat": ["rolle-diktat-groq", "rolle-diktat-openrouter", "smart-free"]}
+
+Die beiden neuen Modellgruppen `rolle-diktat-groq` (`groq/openai/gpt-oss-120b`) und
+`rolle-diktat-openrouter` liegen bei anderen Anbietern und teilen sich das Kontingent der
+TUDA-Kennung nicht. Sicherung der alten Datei:
+`litellm_config.yaml.sicherung-vor-diktat-rueckfall-202612080859`.
+
+Gemessen nach dem Umbau, fünf Bereinigungen hintereinander: 17,8 s, 6,2 s, 0,9 s, 0,7 s, 0,6 s,
+alle fünf bereinigt. Vorher: fünfmal 429 oder 503 nach 16 bis 20 Sekunden und fünfmal Rohtext.
+
+Die Frist in `server/sprache.ts` steht jetzt auf 120 Sekunden (`DIKTAT_FRIST_MS`). Sie ist ein
+Notaus, keine Bremse: das Modell darf sich Zeit nehmen, und ein einzelner Aussetzer wird einmal
+wiederholt. Dauert eine Bereinigung länger als 8 Sekunden, steht die Dauer im Protokoll.
