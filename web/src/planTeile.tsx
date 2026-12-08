@@ -42,7 +42,7 @@ export function UngesendetBanner({ text }: { text: string }) {
   );
 }
 // Mehrzeilige Eingabe, die mit dem Text wächst (bis etwa 40 Prozent der Fensterhöhe) und sich von Hand vergrößern lässt
-export function AutoText({ id, value, onChange, onSubmit, disabled, placeholder }: { id: string; value: string; onChange: (v: string) => void; onSubmit: () => void; disabled: boolean; placeholder: string }) {
+export function AutoText({ id, value, onChange, onSubmit, disabled, placeholder, kompakt, davor, danach }: { kompakt?: boolean; davor?: React.ReactNode; danach?: React.ReactNode; id: string; value: string; onChange: (v: string) => void; onSubmit: () => void; disabled: boolean; placeholder: string }) {
   const ref = useRef<HTMLTextAreaElement>(null); const manual = useRef(false);
   // Diktat: Aufnahme im Browser, stückweise Abschrift über den Server (diktatStueckel.ts), ohne Zeitgrenze.
   // Jedes Stück läuft über denselben onChange-Weg wie getippter Text; Fehler stehen sichtbar unter dem Feld.
@@ -98,18 +98,22 @@ export function AutoText({ id, value, onChange, onSubmit, disabled, placeholder 
   };
   useEffect(() => {
     const el = ref.current; if (!el || manual.current) return;
-    el.style.height = 'auto'; el.style.height = Math.min(Math.max(el.scrollHeight + 2, 64), Math.round(window.innerHeight * 0.4)) + 'px';
-  }, [value]);
+    el.style.height = 'auto'; el.style.height = Math.min(Math.max(el.scrollHeight + 2, kompakt ? 40 : 64), Math.round(window.innerHeight * 0.4)) + 'px';
+  }, [value, kompakt]);
   return <div style={css('position:relative;display:flex;flex-direction:column;gap:3px')}>
     {(auf || schreibt) && <DiktatLeiste rec={auf} ms={ms} onCancel={auf ? verwerfen : () => setSchreibt(false)} onDone={beenden} />}
-    <textarea id={id} ref={ref} value={value} disabled={disabled} placeholder={placeholder} rows={3}
+    <div style={css(kompakt ? 'display:flex;align-items:flex-end;gap:4px' : 'display:flex;flex-direction:column')}>
+    <textarea id={id} ref={ref} value={value} disabled={disabled} placeholder={placeholder} rows={kompakt ? 1 : 3}
     onChange={(e) => onChange(e.target.value)} onMouseUp={() => { const el = ref.current; if (el && el.style.height && Math.abs(el.offsetHeight - el.scrollHeight) > 4) manual.current = el.offsetHeight > el.scrollHeight; }}
     onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); onSubmit(); } }}
-    style={css(field + 'line-height:1.5;resize:vertical;min-height:64px;max-height:70vh;font-family:inherit;padding-right:34px;')} />
+    style={css(field + 'line-height:1.5;max-height:70vh;font-family:inherit;' + (kompakt ? 'flex:1 1 0;min-width:0;resize:none;min-height:40px;padding:9px 11px;box-sizing:border-box;' : 'resize:vertical;min-height:64px;padding-right:34px;'))} />
+    {davor}
     {!(auf || schreibt) && <button type="button" onClick={diktat} disabled={disabled} aria-label="Diktieren" aria-pressed={false} title="Text diktieren: aufnehmen, sprechen, bestätigen"
-      style={css('position:absolute;top:6px;right:6px;width:24px;height:24px;display:flex;align-items:center;justify-content:center;border:none;border-radius:50%;background:transparent;cursor:pointer;padding:0;color:var(--mut,inherit);')}>
+      style={css((kompakt ? 'flex:0 0 auto;width:40px;height:40px;' : 'position:absolute;top:6px;right:6px;width:24px;height:24px;') + 'display:flex;align-items:center;justify-content:center;border:none;border-radius:50%;background:transparent;cursor:pointer;padding:0;color:var(--mut,inherit);')}>
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
     </button>}
+    {danach}
+    </div>
     {dErr && <div role="alert" aria-live="polite" style={css('font-size:12px;color:var(--err);line-height:1.4')}>{dErr}</div>}
   </div>;
 }

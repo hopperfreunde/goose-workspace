@@ -258,3 +258,18 @@ svg[width="15"], svg[width="16"], svg[width="17"] { width: 18px; height: 18px; }
 @media (max-width:900px) and (orientation:portrait){
   .werkzeugEcke{display:none !important}
 }
+
+/* Tablet: schmalere Kopfleiste, Verbindung und Version hinter dem Statuspunkt, Titelzeile der Vorhaben in der Reiterzeile */
+.kopfInfo{display:none}
+@media (min-width:600px) and (min-height:600px) and (max-width:1180px), (min-width:600px) and (min-height:600px) and (max-height:820px) and (pointer:coarse){
+  .kopf{padding:8px 16px !important;gap:14px !important}
+  .kopf .kopfLang{display:none !important}
+  .kopfInfo{display:block;position:relative}
+  .kopfInfo > summary{list-style:none;width:36px;height:36px;display:flex;align-items:center;justify-content:center;cursor:pointer}
+  .kopfInfo > summary::-webkit-details-marker{display:none}
+  .kopfInfo > div{position:absolute;right:0;top:42px;z-index:60;white-space:nowrap;background:var(--pan2);border:1px solid var(--bd);border-radius:10px;padding:10px 14px;color:var(--tx);font-size:12.5px;line-height:1.7;box-shadow:0 12px 30px rgba(0,0,0,.5)}
+  .planKopf:has(~ * .pl-tabzeile){display:none !important}
+  .pl-kopf [aria-label="Filter"] button{padding:8px 10px !important}
+  .pl-lauf button{min-height:36px}
+}
+@media (max-width:900px) and (orientation:portrait){ .kopfInfo{display:none !important} }

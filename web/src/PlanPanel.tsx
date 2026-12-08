@@ -21,11 +21,12 @@ import { AutoText, AuskText, UngesendetBanner, ZweigBox, ZweigZeile, ersteZeile 
 import { DATEI_ANNAHME, MAX_DATEIEN, dateienHinzunehmen, zumSenden, type DateiAnhang } from './einschaetzerDateien';
 import { VerschiebenDialog, type KleinesProjekt } from './PlanVerschieben';
 import { Detail, type Act } from './planDetail';
+import { DraftCard, type Draft } from './planEntwurf';
+import { ListenKopf, useTablet, type SchalterZeile } from './planTablet';
 
 type Vertraeglich = { ok: boolean; gruende: string[]; eintraege: { id: string; nr: number; branch: string; da: boolean; dateien: string[] }[] };
 type Auftrag = { id: number; text: string; anhaenge?: DateiAnhang[]; ziel: 'neu' | 'item' | 'nachfolger' | 'revision'; itemId: string | null; art: 'frage' | 'aenderung' | 'einschaetzung' | 'unzufrieden'; chat: string | null };
 
-type Draft = { tags?: string[]; paket?: string | null; art: 'feature' | 'fehler'; titel: string; beschreibung: string; bereich: string; schwere: Item['schwere']; gruppe: string | null; teil: number | null; gruppeKurz?: string | null; leitziel?: string | null; abhaengig: string[]; abhaengigNeu: number[]; aehnlich?: string[]; schaetzung: Estimate; uid?: string; zu?: string | null };
 type Drafts = { drafts: Draft[]; hinweis: string; text: string; planer: { rolle: string; modell: string }; zu?: string | null };
 type Lauf = { verlauf?: string | null; active: boolean; stopAfter: boolean; stopLinie?: { an: boolean; nach: string | null; ziel: string | null }; note: string; at: number; stopOnDev: boolean; devFactor: number; cur: { itemId: string; chatId: string; start: number; netMs: number; turns: number; waiting: boolean; schritt?: string; stille?: number; wer?: { text: string; art: string; warn: string; ausweich: boolean; info: string } | null } | null };
 type Lern = { n: number; imBereich: number; abw: number; trend: { vorher: number; nachher: number } | null };
@@ -53,7 +54,9 @@ const STYLE = `@keyframes plIn{from{opacity:0;transform:translateX(-14px)}to{opa
 const lsGet = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const lsSet = (k: string, v: string | null) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* Speicher nicht verfügbar */ } };
 
-export function PlanPanel({ projectId, chatId, notify, onOpenChat, onOpenDash, onOpenBrowser, runChats = {}, projekte = [] }: { projectId: string | null; chatId: string | null; notify: (m: string) => void; onOpenChat: (id: string, anchor?: string) => void; onOpenDash?: () => void; onOpenBrowser?: () => void; runChats?: Record<string, string>; projekte?: KleinesProjekt[] }) {
+export function PlanPanel({ projectId, chatId, notify, onOpenChat, onOpenDash, onOpenBrowser, runChats = {}, projekte = [], onClose }: { projectId: string | null; chatId: string | null; notify: (m: string) => void; onOpenChat: (id: string, anchor?: string) => void; onOpenDash?: () => void; onOpenBrowser?: () => void; runChats?: Record<string, string>; projekte?: KleinesProjekt[]; onClose?: () => void }) {
+  const tablet = useTablet();
+  const [fertigAuf, setFertigAuf] = useState(() => lsGet('webui.plan.fertigauf') === '1');
   const [view, setView] = useState<View | null>(null);
   const [err, setErr] = useState('');
   const [screen, setScreen] = useState<'list' | 'detail' | 'drafts'>('list');
@@ -225,7 +228,7 @@ export function PlanPanel({ projectId, chatId, notify, onOpenChat, onOpenDash, o
   const curEl = () => listRef.current?.querySelector('[data-cur="1"]') as HTMLElement | null;
   const scrollToCur = (smooth: boolean) => {
     const c = listRef.current; if (!c) return; const el = curEl();
-    if (!el) { c.scrollTo({ top: c.scrollHeight }); return; }
+    if (!el) { c.scrollTo({ top: tablet ? 0 : c.scrollHeight }); return; }
     const top = el.getBoundingClientRect().top - c.getBoundingClientRect().top + c.scrollTop - 44;
     c.scrollTo({ top: Math.max(0, top), behavior: smooth ? 'smooth' : 'auto' });
   };
@@ -705,10 +708,7 @@ export function PlanPanel({ projectId, chatId, notify, onOpenChat, onOpenDash, o
       </div>}
     </div>
   ) : null;
-  const laufBar = (
-    <div style={css('display:flex;flex-direction:column;gap:4px;padding:6px 8px;border-radius:8px;background:var(--bg);font-size:11.5px')}>
-      <div style={css('display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px')}>
-        {lc ? (
+  const lcTeile = lc ? (
           <>
             <span style={css('color:' + (lc.waiting ? 'var(--warn)' : 'var(--acc)') + ';flex:1 1 140px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap')} title={lcItem?.titel}>
               {lc.waiting ? '◐ wartet auf dich' : '● arbeitet'} · Nr. {nrOf(lc.itemId)} · {mins(lc.netMs)}
@@ -718,6 +718,32 @@ export function PlanPanel({ projectId, chatId, notify, onOpenChat, onOpenDash, o
             {!lauf.stopAfter && <button onClick={() => runAct('stop')} title="Das laufende Vorhaben wird fertig gemacht, danach startet kein neues" style={css(ghost + 'padding:0 4px')}>Danach anhalten</button>}
             {/* Zweistufig statt Bestätigungsdialog: manche Browserrahmen unterdrücken window.confirm, dann passierte nichts */}
             <button onClick={() => { if (sure) { setSure(false); runAct('stopnow'); } else { setSure(true); setTimeout(() => setSure(false), 4000); } }} title={'Bricht den Lauf ab, Nr. ' + nrOf(lc.itemId) + ' wird wieder offen'} style={css(ghost + 'padding:0 4px;color:var(--err);' + (sure ? 'font-weight:600;' : ''))}>{sure ? 'Wirklich anhalten?' : 'Sofort anhalten'}</button>
+          </>
+  ) : null;
+  const statusZeilen = (<>
+      {lauf?.note && <div style={css(small + 'font-size:11px;line-height:1.4')}>{lauf.note}</div>}
+      {lauf?.cur?.schritt && (() => { const q = lauf.cur!.stille || 0; const c = q >= 240 ? 'var(--err)' : q >= 120 ? 'var(--warn)' : 'var(--ok)'; return (
+        <div title="Zeit seit der letzten erkennbaren Aktivität: neuer Modellaufruf oder geänderte Datei im Arbeitsordner. Ein laufender Modellaufruf wird erst nach seinem Ende sichtbar, daher kann es bei langen Antworten kurz still sein. Nach 8 Minuten ohne Aktivität wird der Schritt beendet." style={css(small + 'font-size:11px;display:flex;align-items:center;gap:6px')}>
+          <span style={css('width:7px;height:7px;border-radius:50%;flex:0 0 auto;background:' + c)} />
+          <span style={css('color:var(--tx)')}>{lauf.cur!.schritt}</span>
+          {lauf.cur!.wer && <span title={lauf.cur!.wer.info + (lauf.cur!.wer.warn ? ' ' + lauf.cur!.wer.warn : '')} style={css('padding:1px 7px;border-radius:999px;border:1px solid ' + (lauf.cur!.wer.warn ? 'var(--err)' : lauf.cur!.wer.ausweich ? 'var(--warn)' : 'var(--bd)') + ';color:' + (lauf.cur!.wer.warn ? 'var(--err)' : 'var(--tx)'))}>{lauf.cur!.wer.text}{lauf.cur!.wer.warn ? ' ⚠' : ''}</span>}
+          <span>{q < 20 ? 'gerade aktiv' : 'letzte Aktivität vor ' + (q >= 90 ? Math.round(q / 60) + ' Min' : q + ' s')}{q >= 240 ? ' · hängt vermutlich' : ''}</span>
+        </div>); })()}
+  </>);
+  const lernZeile = (<>
+      {(view.lern?.n > 0 || (view.messungen || []).length > 0) && (
+        <div style={css('display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 10px;' + small + 'font-size:11px')}>
+          {view.lern?.n > 0 && <span title="Anteil der umgesetzten Vorhaben, deren gemessene Tokens in der geschätzten Spanne lagen">Treffsicherheit {Math.round(view.lern.imBereich * 100)} % aus {view.lern.n} Messungen{view.lern.trend ? ' · vorher ' + Math.round(view.lern.trend.vorher * 100) + ' %, zuletzt ' + Math.round(view.lern.trend.nachher * 100) + ' %' : ''}</span>}
+          {onOpenDash && <button onClick={onOpenDash} title="Schätzung gegen Messung je Vorhaben und insgesamt, im Dashboard" style={css(ghost + 'padding:0;color:var(--acc);font-size:11px')}>Auswertung im Dashboard ›</button>}
+        </div>
+      )}
+  </>);
+  const laufBar = (
+    <div style={css('display:flex;flex-direction:column;gap:4px;padding:6px 8px;border-radius:8px;background:var(--bg);font-size:11.5px')}>
+      <div style={css('display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px')}>
+        {lc ? (
+          <>
+            {lcTeile}
           </>
         ) : (
           <>
@@ -738,20 +764,8 @@ export function PlanPanel({ projectId, chatId, notify, onOpenChat, onOpenDash, o
             <button role="switch" aria-checked={sl.an} onClick={() => runAct('option', { stopLinie: { an: !sl.an, nach: sl.nach } })} style={css('width:30px;height:16px;border-radius:9px;border:0;cursor:pointer;position:relative;padding:0;background:' + (sl.an ? 'var(--err)' : 'var(--bd)'))}><span style={css('position:absolute;top:2px;width:12px;height:12px;border-radius:50%;background:#fff;' + (sl.an ? 'right:2px;' : 'left:2px;'))} /></button>
           </label>
         </div>); })()}
-      {lauf?.note && <div style={css(small + 'font-size:11px;line-height:1.4')}>{lauf.note}</div>}
-      {lauf?.cur?.schritt && (() => { const q = lauf.cur!.stille || 0; const c = q >= 240 ? 'var(--err)' : q >= 120 ? 'var(--warn)' : 'var(--ok)'; return (
-        <div title="Zeit seit der letzten erkennbaren Aktivität: neuer Modellaufruf oder geänderte Datei im Arbeitsordner. Ein laufender Modellaufruf wird erst nach seinem Ende sichtbar, daher kann es bei langen Antworten kurz still sein. Nach 8 Minuten ohne Aktivität wird der Schritt beendet." style={css(small + 'font-size:11px;display:flex;align-items:center;gap:6px')}>
-          <span style={css('width:7px;height:7px;border-radius:50%;flex:0 0 auto;background:' + c)} />
-          <span style={css('color:var(--tx)')}>{lauf.cur!.schritt}</span>
-          {lauf.cur!.wer && <span title={lauf.cur!.wer.info + (lauf.cur!.wer.warn ? ' ' + lauf.cur!.wer.warn : '')} style={css('padding:1px 7px;border-radius:999px;border:1px solid ' + (lauf.cur!.wer.warn ? 'var(--err)' : lauf.cur!.wer.ausweich ? 'var(--warn)' : 'var(--bd)') + ';color:' + (lauf.cur!.wer.warn ? 'var(--err)' : 'var(--tx)'))}>{lauf.cur!.wer.text}{lauf.cur!.wer.warn ? ' ⚠' : ''}</span>}
-          <span>{q < 20 ? 'gerade aktiv' : 'letzte Aktivität vor ' + (q >= 90 ? Math.round(q / 60) + ' Min' : q + ' s')}{q >= 240 ? ' · hängt vermutlich' : ''}</span>
-        </div>); })()}
-      {(view.lern?.n > 0 || (view.messungen || []).length > 0) && (
-        <div style={css('display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 10px;' + small + 'font-size:11px')}>
-          {view.lern?.n > 0 && <span title="Anteil der umgesetzten Vorhaben, deren gemessene Tokens in der geschätzten Spanne lagen">Treffsicherheit {Math.round(view.lern.imBereich * 100)} % aus {view.lern.n} Messungen{view.lern.trend ? ' · vorher ' + Math.round(view.lern.trend.vorher * 100) + ' %, zuletzt ' + Math.round(view.lern.trend.nachher * 100) + ' %' : ''}</span>}
-          {onOpenDash && <button onClick={onOpenDash} title="Schätzung gegen Messung je Vorhaben und insgesamt, im Dashboard" style={css(ghost + 'padding:0;color:var(--acc);font-size:11px')}>Auswertung im Dashboard ›</button>}
-        </div>
-      )}
+      {statusZeilen}
+      {lernZeile}
     </div>
   );
 
@@ -783,7 +797,7 @@ export function PlanPanel({ projectId, chatId, notify, onOpenChat, onOpenDash, o
         onDragStart={(e) => startDrag([i.id], e)} onDragEnd={endDrag} onDragOver={rowOver} onDrop={rowDrop}
         onMouseEnter={() => i.eltern && setHoverG(i.eltern)} onMouseLeave={() => setHoverG(null)}
         onClick={() => openDetail(i.id)} onKeyDown={keyProps(i, blockIds)} {...ctxProps(i, blockIds)}
-        style={css('padding:7px 10px;border:1px solid ' + (cur ? 'var(--acc)' : hl ? gc : 'var(--bd)') + ';border-radius:9px;cursor:pointer;display:flex;flex-direction:column;gap:3px;' + bg
+        style={css((tablet ? 'position:relative;padding:7px 50px 7px 10px;min-height:52px;justify-content:center;' : 'padding:7px 10px;') + 'border:1px solid ' + (cur ? 'var(--acc)' : hl ? gc : 'var(--bd)') + ';border-radius:9px;cursor:pointer;display:flex;flex-direction:column;gap:3px;' + bg
           + (gc && !inBlock ? 'border-left:3px solid ' + gc + ';' : '') + (hl ? 'background:color-mix(in srgb,' + gc + ' 12%,var(--pan));border-left:3px solid ' + gc + ';' : '') + (i.revision ? 'border-left:3px solid var(--warn);' : '') + (over === i.id ? 'box-shadow:0 -3px 0 var(--acc);' : '') + (dim ? 'opacity:.3;' : '') + (flash.includes(i.id) ? 'animation:plFlash 1.2s ease-out 2;' : ''))}>
         <div style={css('display:flex;align-items:center;gap:6px;min-width:0')}>
           <Dot m={i.schaetzung?.machbarkeit} />
@@ -804,6 +818,8 @@ export function PlanPanel({ projectId, chatId, notify, onOpenChat, onOpenDash, o
           {fixesOf(i.id) > 0 && <span style={css('color:var(--warn)')}>↳ {fixesOf(i.id)} Nachbesserung offen</span>}
           {view?.next?.vorgezogen && view.next.id === i.id && <span style={css('color:var(--err)')} title={view.next.grund}>▲ wird vorgezogen</span>}
         </div>
+        {tablet && <button aria-label={'Menü zu Nr. ' + nrOf(i.id)} onClick={(ev) => { ev.stopPropagation(); setMenu({ ...anchorOf(ev.currentTarget), entries: menuFor(i, blockIds) }); }} onKeyDown={(ev) => ev.stopPropagation()}
+          style={css('position:absolute;top:4px;right:4px;width:44px;height:44px;padding:0;border:0;background:transparent;color:var(--mu);font-size:18px;cursor:pointer')}>⋯</button>}
       </div>
     );
   };
@@ -915,15 +931,16 @@ export function PlanPanel({ projectId, chatId, notify, onOpenChat, onOpenDash, o
     return out;
   };
   const seiteBar = (
-    <div style={css('flex:0 0 auto;padding:8px 12px 0')}>
-      <div role="tablist" style={css('display:flex;gap:2px;padding:2px;border-radius:9px;background:var(--bg)')}>
+    <div className={tablet && onClose ? 'pl-tabzeile' : undefined} style={css(tablet ? 'flex:0 0 auto;display:flex;align-items:center;gap:6px;padding:8px 8px 0 12px' : 'flex:0 0 auto;padding:8px 12px 0')}>
+      <div role="tablist" style={css('flex:1 1 auto;display:flex;gap:2px;padding:2px;border-radius:9px;background:var(--bg)')}>
         {([['vorhaben', 'Vorhaben', 0], ['organisator', 'Organisator', 0], ['einspielen', 'Prüfen', umgesetzt.length]] as any[]).map(([id, t, n]) => (
           <button key={id} role="tab" aria-selected={seite === id} onClick={() => { setSeite(id); lsSet('webui.plan.seite', id); }}
-            style={css('flex:1 1 auto;min-width:0;white-space:nowrap;border:0;cursor:pointer;border-radius:7px;padding:6px 4px;font-size:12px;display:flex;align-items:center;justify-content:center;gap:4px;' + (seite === id ? 'background:var(--pan2,var(--pan));color:var(--tx);font-weight:600;' : 'background:transparent;color:var(--mu);'))}>
+            style={css('flex:1 1 auto;min-width:0;white-space:nowrap;border:0;cursor:pointer;border-radius:7px;padding:' + (tablet ? '9px' : '6px') + ' 4px;font-size:12px;display:flex;align-items:center;justify-content:center;gap:4px;' + (seite === id ? 'background:var(--pan2,var(--pan));color:var(--tx);font-weight:600;' : 'background:transparent;color:var(--mu);'))}>
             {t}{n > 0 && <span style={css('flex:0 0 auto;min-width:16px;padding:0 5px;border-radius:9px;background:var(--acc);color:var(--onacc);font-size:11px;font-weight:700')}>{n}</span>}
           </button>
         ))}
       </div>
+      {tablet && onClose && <button onClick={onClose} aria-label="Seitenbereich ausblenden" style={css('flex:0 0 40px;height:40px;padding:0;border:0;background:transparent;color:var(--mu);font-size:17px;cursor:pointer')}>✕</button>}
     </div>
   );
   // Erste Box: was fuer den Hauptzweig vorgemerkt ist, ob es zusammenpasst, und wie man es wieder herausnimmt
@@ -987,11 +1004,37 @@ export function PlanPanel({ projectId, chatId, notify, onOpenChat, onOpenDash, o
 
   const FB = (id: typeof filter, t: string, n: number) => <button key={id} aria-pressed={filter === id} onClick={() => setFilter(id)} style={css('border:0;cursor:pointer;font-size:12px;padding:4px 10px;border-radius:6px;' + (filter === id ? 'background:var(--pan);color:var(--tx);box-shadow:0 0 0 1px var(--bd);' : 'background:transparent;color:var(--mu);'))}>{t} {n}</button>;
 
+  const kopfTablet = () => {
+    const sl = lauf?.stopLinie; const faktor = String(lauf?.devFactor || 1.5).replace('.', ',');
+    const bisLinie = sl?.an && sl.ziel ? Math.max(1, openAll.findIndex((o) => o.id === sl.ziel) + 1) : 0;
+    const schalter: SchalterZeile[] = [];
+    if (!lc) schalter.push({ titel: 'Bei Abweichung anhalten', sub: 'Mehr als ' + faktor + 'fach der Schätzung', an: !!lauf?.stopOnDev, um: () => runAct('option', { stopOnDev: !lauf?.stopOnDev }) });
+    if (sl) schalter.push({ titel: 'Stopplinie', sub: sl.an ? (bisLinie ? 'Läuft bis zur roten Linie: ' + bisLinie + ' Vorhaben' : 'Rote Linie gesetzt') : 'Es läuft alles durch', an: sl.an, um: () => runAct('option', { stopLinie: { an: !sl.an, nach: sl.nach } }) });
+    if (closedPlain.length > 0) schalter.push({ titel: 'Fertige ganz ausblenden', sub: 'Auch verworfene', an: hide, um: () => { setHide(!hide); lsSet('webui.plan.hide', !hide ? '1' : '0'); } });
+    const hatLern = view.lern?.n > 0 || (view.messungen || []).length > 0;
+    return (
+      <ListenKopf schalter={schalter}
+        filter={<div role="group" aria-label="Filter" style={css('display:flex;gap:2px;padding:2px;border-radius:8px;background:var(--bg)')}>{FB('alle', 'Alle', openAll.length)}{FB('feature', 'Features', openAll.filter((i) => i.art === 'feature').length)}{FB('fehler', 'Fehler', openAll.filter((i) => i.art === 'fehler').length)}</div>}
+        aktuell={!following && curId ? <button onClick={() => { follow.current = true; setFollowing(true); scrollToCur(true); }} title="Zum aktuellen Eintrag" style={css(ghost + 'color:var(--acc);min-height:38px')}>▶ Aktuell</button> : null}
+        start={lc ? null : <button onClick={startLauf} disabled={!openEvery.length || startBusy} aria-busy={startBusy} style={css(btnOn + 'height:38px;padding:0 12px;font-size:12.5px;white-space:nowrap;' + (!openEvery.length || startBusy ? 'opacity:.5;cursor:default;' : ''))}>{startBusy ? '… startet' : '▶ Abarbeiten'}</button>}
+        info={rest.n > 0 || hatLern ? <>{rest.n > 0 && <div>Offen: {kt(rest.tmin)} bis {kt(rest.tmax)} Tokens{dur(rest.smin, rest.smax) ? ' · ' + dur(rest.smin, rest.smax) : ''}{rest.usd > 0 ? ' · ≈ ' + usd(rest.usd) : ''}{rest.unk ? ' · Preise teils unbekannt' : ''}</div>}{lernZeile}</> : null}
+        fortschritt={<div style={css('display:flex;align-items:center;gap:8px;' + small + 'font-size:11.5px')}>
+          <div title="Dunkel: fertig, hell: umgesetzt und wartet auf dein Passt" style={css('flex:1 1 0;height:5px;border-radius:3px;background:var(--bd);overflow:hidden;display:flex')}><div style={css('height:100%;width:' + pct + '%;background:var(--acc)')} /><div style={css('height:100%;width:' + pctImpl + '%;background:color-mix(in srgb,var(--acc) 40%,transparent)')} /></div>
+          <span>{doneN} von {counted.length} fertig{implN > 0 ? ' · ' + implN + ' umgesetzt' : ''}</span>
+          {!lc && lauf?.stopOnDev && <span style={css('color:var(--warn)')}>hält bei {faktor}fach</span>}
+        </div>}>
+        {lc && <div className="pl-lauf" style={css('display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;font-size:12px')}>{lcTeile}</div>}
+        {statusZeilen}
+      </ListenKopf>
+    );
+  };
+
   const listScreen = (
     <div style={css('flex:1 1 0;min-height:0;display:flex;flex-direction:column;animation:plIn .2s ease-out')}>
       {seiteBar}
       {dl && <div style={css('position:fixed;left:' + dl.x + 'px;width:' + dl.w + 'px;top:' + dl.y + 'px;height:2px;background:var(--acc);border-radius:1px;pointer-events:none;z-index:9')}><span style={css('position:absolute;right:0;top:-14px;font-size:10px;color:var(--acc);background:var(--pan);padding:0 3px;border-radius:4px')}>{dl.t}</span></div>}
       {seite === 'einspielen' ? einspielenSeite : seite === 'organisator' ? <Organisator view={view} items={items} act={act} openDetail={openDetail} notify={notify} laeuft={!!lauf?.active || !!lc} startRun={() => runAct('start')} /> : (<>
+      {tablet ? kopfTablet() : (
       <div className="sbscroll" style={css('flex:0 1 auto;min-height:0;max-height:46%;overflow-y:auto;padding:8px 12px 7px;border-bottom:1px solid var(--bd);display:flex;flex-direction:column;gap:6px')}>
         <div style={css('display:flex;align-items:center;flex-wrap:wrap;gap:4px')}>
           <div role="group" aria-label="Filter" style={css('display:flex;gap:2px;padding:2px;border-radius:8px;background:var(--bg)')}>
@@ -1009,13 +1052,16 @@ export function PlanPanel({ projectId, chatId, notify, onOpenChat, onOpenDash, o
         {rest.n > 0 && <div style={css(small + 'font-size:11px')}>Offen: {kt(rest.tmin)} bis {kt(rest.tmax)} Tokens{dur(rest.smin, rest.smax) ? ' · ' + dur(rest.smin, rest.smax) : ''}{rest.usd > 0 ? ' · ≈ ' + usd(rest.usd) : ''}{rest.unk ? ' · Preise teils unbekannt' : ''}</div>}
         {laufBar}
       </div>
+      )}
       <div ref={listRef} onScroll={onListScroll} onDragOver={rowOver} onDrop={rowDrop} className="sbscroll" style={css('flex:1 1 0;min-height:0;overflow-y:auto;padding:10px 12px;display:flex;flex-direction:column;gap:6px')}>
         {dr && <button onClick={() => setScreen('drafts')} style={css(btn + 'height:auto;padding:7px 10px;text-align:left;border-color:var(--acc);color:var(--acc)')}>Vorschlag des Einschätzers wartet ({dr.drafts.length}) · ansehen</button>}
-        {closedShown.length > 0 && <div style={css(small + 'font-size:10.5px;letter-spacing:.04em;margin-top:2px')}>FERTIG UND VERWORFEN</div>}
-        {closedShown.map((i) => row(i))}
-        {openItems.length > 0 && <div style={css(small + 'font-size:10.5px;letter-spacing:.04em;margin-top:' + (closedShown.length ? '8px' : '2px'))}>OFFEN</div>}
+        {!tablet && closedShown.length > 0 && <div style={css(small + 'font-size:10.5px;letter-spacing:.04em;margin-top:2px')}>FERTIG UND VERWORFEN</div>}
+        {!tablet && closedShown.map((i) => row(i))}
+        {openItems.length > 0 && <div style={css(small + 'font-size:10.5px;letter-spacing:.04em;margin-top:' + (closedShown.length && !tablet ? '8px' : '2px'))}>OFFEN</div>}
         {openItems.length === 0 && <div style={css(small + 'font-size:12.5px;padding:8px 2px;line-height:1.5')}>{filter !== 'alle' && openAll.length ? 'In dieser Ansicht ist nichts offen.' : 'Noch nichts Offenes. Beschreibe unten, was du haben möchtest oder was nicht funktioniert.'}</div>}
         {openNodes()}
+        {tablet && closedShown.length > 0 && <button aria-expanded={fertigAuf} onClick={() => { const v = !fertigAuf; setFertigAuf(v); lsSet('webui.plan.fertigauf', v ? '1' : '0'); }} style={css('flex:0 0 auto;display:flex;align-items:center;gap:8px;min-height:44px;padding:0 9px;border:1px solid var(--bd);border-radius:8px;background:transparent;color:var(--mu);cursor:pointer;font:inherit;font-size:12px;text-align:left')}><span>{fertigAuf ? '▾' : '▸'}</span>Fertig und verworfen · {closedShown.length}</button>}
+        {tablet && fertigAuf && closedShown.map((i) => row(i))}
       </div>
       </>)}
     </div>
@@ -1135,6 +1181,12 @@ export function PlanPanel({ projectId, chatId, notify, onOpenChat, onOpenDash, o
   const placeholder = target === 'revision' ? (kind === 'einschaetzung' ? 'Wie schätzt du das Vorhaben jetzt ein? Was fehlt oder ist anders, als es beschrieben war?' : 'Was passt an der Umsetzung nicht? Erst mit dem Absenden kommt das Vorhaben als Revision zurück in die Vorhabenliste.') : target === 'item' ? (kind === 'frage' ? 'Frage, Argument oder anderer Ansatz. Der Einschätzer antwortet und bewertet neu, wenn es die Einschätzung ändert.' : 'Was soll sich an diesem Vorhaben ändern? Der Text wird datiert in die Beschreibung übernommen und neu geschätzt.')
     : target === 'nachfolger' ? 'Was passt nicht? Daraus entsteht eine Nachbesserung mit Bezug auf diese Nummer. Sie rückt direkt hinter das laufende Vorhaben.'
       : notizMode ? 'Notiere eine Idee oder einen Fehler. Einschätzen lassen kannst du jetzt oder später.' : 'Beschreibe, was du haben möchtest oder was nicht funktioniert. Mehrere Anliegen in einem Text sind möglich.';
+  const kurz = target === 'revision' ? 'Was passt nicht?' : target === 'item' ? (kind === 'frage' ? 'Frage zu diesem Vorhaben' : 'Was soll sich ändern?') : target === 'nachfolger' ? 'Was passt nicht?' : notizMode ? 'Idee oder Fehler notieren' : 'Beschreibe dein Anliegen';
+  const heftKnopf = notizMode ? <button onClick={toggleNotiz} disabled={!ideen.length} aria-expanded={ideenOpen} aria-label={'Notizheft, ' + ideen.length + ' Ideen'} style={css('flex:0 0 auto;height:40px;min-width:40px;padding:0 10px;border:1px solid var(--bd);border-radius:8px;background:color-mix(in srgb,var(--acc) 10%,transparent);color:var(--tx);font-size:12.5px;white-space:nowrap;cursor:' + (ideen.length ? 'pointer' : 'default'))}>✦{ideen.length ? ' ' + ideen.length : ''}</button> : null;
+  const klammer = <button onClick={dateienWaehlen} aria-label="Datei anhängen" title="Textdatei anhängen" style={css('flex:0 0 auto;min-width:40px;height:40px;padding:0 4px;border:0;background:transparent;cursor:pointer;font-size:16px;color:' + (dateien.length ? 'var(--acc)' : 'var(--tx)'))}>📎{dateien.length ? <span style={css('font-size:12px')}> {dateien.length}</span> : null}</button>;
+  const leer = !text.trim() && !dateien.length;
+  // Auf dem Tablet ersetzt der ✦ Knopf die Notizheft Leiste, außer sie führt zu einem Vorhaben zurück
+  const zeigCtx = !(tablet && notizMode && !(screen === 'detail' && selItem && toNew));
   const sendLabel = target === 'revision' ? 'Als Revision einreihen' : target === 'item' ? (kind === 'frage' ? 'Fragen' : 'Änderung nachtragen') : screen === 'drafts' ? 'Neu einschätzen' : 'Einschätzen lassen';
 
   // Ausklappfeld wie ein Bottom Sheet: runde Ecken, am Griff nach oben und unten ziehbar, dahinter wird die Liste abgedunkelt
@@ -1223,8 +1275,8 @@ export function PlanPanel({ projectId, chatId, notify, onOpenChat, onOpenDash, o
       {notizSheet}
       <div onDragOver={(e) => { if (Array.from(e.dataTransfer?.types || []).includes('Files')) { e.preventDefault(); setZieh(true); } }}
         onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setZieh(false); }} onDrop={dateienAblegen}
-        style={css('flex:0 0 auto;border-top:1px solid var(--bd);padding:8px 12px 10px;background:var(--pan);display:flex;flex-direction:column;gap:6px;' + (zieh ? 'outline:2px dashed var(--acc);outline-offset:-4px;' : ''))}>
-        {ctx}
+        style={css('flex:0 0 auto;border-top:1px solid var(--bd);padding:' + (tablet ? '6px 10px' : '8px 12px 10px') + ';background:var(--pan);display:flex;flex-direction:column;gap:6px;' + (zieh ? 'outline:2px dashed var(--acc);outline-offset:-4px;' : ''))}>
+        {zeigCtx && ctx}
         {reihe.length > 0 && (
           <div role="status" aria-label="Beim Einschätzer in Arbeit" style={css('display:flex;flex-direction:column;gap:3px')}>
             {reihe.map((a, k) => (
@@ -1257,101 +1309,23 @@ export function PlanPanel({ projectId, chatId, notify, onOpenChat, onOpenDash, o
         )}
         {dHinweis && <div role="alert" style={css('font-size:11.5px;line-height:1.4;color:var(--warn)')}>{dHinweis}</div>}
         <label htmlFor="plan-in" style={css('position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)')}>Nachricht an den Einschätzer</label>
-        <AutoText id="plan-in" value={text} onChange={setText} onSubmit={notizMode ? saveIdea : submit} disabled={false} placeholder={placeholder} />
+        <AutoText id="plan-in" value={text} onChange={setText} onSubmit={notizMode ? saveIdea : submit} disabled={false} placeholder={tablet ? kurz : placeholder} kompakt={tablet} danach={tablet && !text ? <>{heftKnopf}</> : null} davor={tablet && !text ? klammer : null} />
+        {tablet ? (!!(text || dateien.length || target !== 'neu' || screen === 'drafts') && (
+          <div style={css('display:flex;align-items:center;flex-wrap:wrap;gap:6px')}>
+            {notizMode && <button onClick={saveIdea} disabled={!text.trim()} style={css(btnOn + 'height:36px;padding:0 14px;' + (!text.trim() ? 'opacity:.5;cursor:default;' : ''))}>Notieren</button>}
+            <button onClick={submit} disabled={leer} style={css((notizMode ? btn : btnOn) + 'height:36px;padding:0 14px;' + (leer ? 'opacity:.5;cursor:default;' : ''))}>{sendLabel}</button>
+            <span style={css('flex:1 1 0')} />
+            {(!!text) && <>{klammer}{heftKnopf}</>}
+          </div>
+        )) : (
         <div style={css('display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px')}>
           {notizMode && <button onClick={saveIdea} disabled={!text.trim()} title="Nur festhalten, ohne Einschätzer und ohne Kosten. Geht auch, während gearbeitet wird." style={css(btnOn + 'height:30px;' + (!text.trim() ? 'opacity:.5;cursor:default;' : ''))}>Notieren</button>}
           <button onClick={submit} disabled={!text.trim() && !dateien.length} title={notizMode ? 'Der Einschätzer prüft den Text, teilt ihn in Vorhaben auf und schätzt Aufwand und Kosten' : undefined} style={css((notizMode ? btn : btnOn) + 'height:30px;' + (!text.trim() && !dateien.length ? 'opacity:.5;cursor:default;' : ''))}>{sendLabel}</button>
           <button onClick={dateienWaehlen} title="Textdatei anhängen: Code, Log, Notizen, Messwerte. Der Einschätzer liest sie mit; Bilder und PDF gehen nicht. Höchstens 4 Dateien, zusammen 300 KB. Ziehen ins Eingabefeld geht auch." style={css(btn + 'height:30px;' + (!dateien.length ? '' : 'border-color:color-mix(in srgb,var(--acc) 55%,var(--bd));color:var(--acc);'))}>{dateien.length ? '📎 ' + dateien.length + (dateien.length === 1 ? ' Datei' : ' Dateien') : '📎 Datei anhängen'}</button>
           <span style={css(small + 'font-size:11px')}>{notizMode ? 'Strg+Enter notiert' : 'Strg+Enter sendet'}</span>
         </div>
+        )}
       </div>
     </div>
   );
 }
-
-
-function DraftCard({ d, k, onEdit, onDrop, onTake, onDiscuss, imVerbund, pakete, tagListe, alle }: { d: Draft; k: number; onEdit: (k: number, p: Partial<Draft>) => void; onDrop: (k: number) => void; onTake: (k: number) => void; onDiscuss: (k: number, text: string) => Promise<string>; imVerbund: boolean; pakete: any[]; tagListe: string[]; alle: Item[] }) {
-  const [open, setOpen] = useState(false); const e = d.schaetzung;
-  const [reden, setReden] = useState(false); const [txt, setTxt] = useState(''); const [denkt, setDenkt] = useState(false); const [antwort, setAntwort] = useState(''); const [dErr2, setDErr2] = useState('');
-  const senden = async () => { const x = txt.trim(); if (!x || denkt) return; setDenkt(true); setDErr2(''); try { const a = await onDiscuss(k, x); if (a) setAntwort(a); setTxt(''); } catch (err: any) { setDErr2(err.message || 'Der Einschätzer hat nicht geantwortet'); } setDenkt(false); };
-  return (
-    <div style={css('border:1px solid var(--bd);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:5px;background:var(--pan)')}>
-      <div style={css('display:flex;align-items:center;gap:6px')}>
-        <div role="group" aria-label="Art" style={css('flex:0 0 auto;display:flex;gap:2px;padding:2px;border-radius:6px;background:var(--bg)')}>
-          {(['feature', 'fehler'] as const).map((x) => <button key={x} aria-pressed={d.art === x} onClick={() => onEdit(k, { art: x })} style={css('border:0;cursor:pointer;font-size:11px;padding:2px 7px;border-radius:5px;' + (d.art === x ? 'background:var(--acc);color:var(--onacc);' : 'background:transparent;color:var(--mu);'))}>{x === 'feature' ? 'Feature' : 'Fehler'}</button>)}
-        </div>
-        <span style={css('flex:1 1 0')} />
-        <button onClick={() => onTake(k)} title={imVerbund ? 'Diesen Teil aus dem Verbund herauslösen und einzeln übernehmen' : 'Nur diesen Eintrag übernehmen; die übrigen bleiben als Vorschlag'} style={css(ghost + 'flex:0 0 auto;color:var(--acc);font-weight:600;padding:0 5px')}>Übernehmen</button>
-        <button onClick={() => onDrop(k)} title="Diesen Eintrag nicht übernehmen" style={css(ghost)}>✕</button>
-      </div>
-      <input aria-label="Titel" value={d.titel} maxLength={200} onChange={(ev) => onEdit(k, { titel: ev.target.value })} style={css(field + 'font-weight:600;border-color:transparent;background:transparent;padding:2px 0;font-size:13px;')} />
-      <div style={css('display:flex;align-items:center;gap:6px;flex-wrap:wrap;' + small + 'font-size:11px')}>
-        <Dot m={e.machbarkeit} /><span style={css('color:' + MACH[e.machbarkeit].c)}>{MACH[e.machbarkeit].t}</span>
-        <span>{effort(e.kosten)}</span>{!e.kosten.gratis && <span>{price(e.kosten)}</span>}
-        {d.gruppe && d.teil != null && <span>Teil {d.teil} · {d.gruppe}</span>}
-      </div>
-      {d.gruppeKurz && d.teil === 1 && <div style={css('font-size:11px;color:var(--mu);line-height:1.35;overflow-wrap:anywhere')}>{d.gruppeKurz}</div>}
-      {(d.tags || []).length > 0 && (
-        <div style={css('display:flex;align-items:center;gap:5px;flex-wrap:wrap;font-size:11px')}>
-          <span style={css(small + 'font-size:11px')}>Tags vom Einschätzer</span>
-          {(d.tags || []).map((t) => (
-            <span key={t} style={css('display:inline-flex;align-items:center;gap:3px;padding:0 4px 0 6px;border-radius:5px;background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc);font-weight:600')}>
-              {t}{!tagListe.includes(t) && <span title="Neuer Tag, steht noch nicht in der Liste" style={css('font-weight:400;opacity:.8')}>(neu)</span>}
-              <button onClick={() => onEdit(k, { tags: (d.tags || []).filter((x) => x !== t) })} aria-label={'Tag ' + t + ' entfernen'} style={css('border:0;background:transparent;color:inherit;cursor:pointer;padding:0 2px;font-size:11px')}>✕</button>
-            </span>
-          ))}
-        </div>
-      )}
-      {(d.aehnlich || []).length > 0 && (
-        <div style={css('display:flex;align-items:center;gap:5px;flex-wrap:wrap;font-size:11px;color:var(--warn);line-height:1.4')}>
-          <span style={css('font-weight:600')}>Ähnlich zu</span>
-          {(d.aehnlich || []).map((id) => { const it = alle.find((x) => x.id === id); return (
-            <span key={id} title={it ? it.titel : id} style={css('padding:0 5px;border-radius:5px;border:1px solid color-mix(in srgb,var(--warn) 55%,var(--bd));background:color-mix(in srgb,var(--warn) 12%,transparent)')}>Nr. {nrOf(id)}{it ? ' · ' + it.titel : ''}</span>
-          ); })}
-          <span style={css(small + 'font-size:11px')}>bitte prüfen, ob das schon gemeint ist</span>
-        </div>
-      )}
-      {(d.abhaengig || []).length > 0 && (
-        <div style={css('display:flex;align-items:center;gap:5px;flex-wrap:wrap;font-size:11px;color:var(--acc);line-height:1.4')}>
-          <span style={css('font-weight:600')}>Setzt voraus</span>
-          {(d.abhaengig || []).map((id) => { const it = alle.find((x) => x.id === id); return (
-            <span key={id} title={it ? it.titel : id} style={css('display:inline-flex;align-items:center;gap:3px;padding:0 4px 0 6px;border-radius:5px;border:1px solid color-mix(in srgb,var(--acc) 55%,var(--bd));background:color-mix(in srgb,var(--acc) 12%,transparent)')}>Nr. {nrOf(id)}{it ? ' · ' + it.titel : ''}
-              <button onClick={() => onEdit(k, { abhaengig: (d.abhaengig || []).filter((x) => x !== id) })} aria-label={'Voraussetzung Nr. ' + nrOf(id) + ' entfernen'} title="Keine Voraussetzung: das Vorhaben wird dann weder mitgezogen noch blockiert" style={css('border:0;background:transparent;color:inherit;cursor:pointer;padding:0 2px;font-size:11px')}>✕</button>
-            </span>
-          ); })}
-          <span style={css(small + 'font-size:11px')}>ohne diese nicht startbar</span>
-        </div>
-      )}
-      {pakete.length > 0 && (
-        <div style={css('display:flex;align-items:center;gap:5px;flex-wrap:wrap;font-size:11px')}>
-          <span style={css(small + 'font-size:11px')}>Passt zu einem Paket?</span>
-          {pakete.map((p) => <button key={p.id} aria-pressed={d.paket === p.id} onClick={() => onEdit(k, { paket: d.paket === p.id ? null : p.id })} style={css('cursor:pointer;padding:1px 8px;border-radius:7px;font-size:11px;border:1px solid ' + (d.paket === p.id ? 'var(--acc)' : 'var(--bd)') + ';background:' + (d.paket === p.id ? 'color-mix(in srgb,var(--acc) 16%,transparent)' : 'transparent') + ';color:' + (d.paket === p.id ? 'var(--acc)' : 'var(--mu)'))}>▣ {p.name}</button>)}
-        </div>
-      )}
-      <button onClick={() => setOpen(!open)} aria-expanded={open} style={css(ghost + 'align-self:flex-start;padding-left:0')}>{open ? 'Weniger ▴' : 'Rückmeldung und Schritte ▾'}</button>
-      {open && (
-        <div style={css('display:flex;flex-direction:column;gap:5px;font-size:12px;line-height:1.5')}>
-          {e.rueckmeldung && <div>{e.rueckmeldung}</div>}
-          <div style={css(small + 'font-size:11px;display:flex;flex-direction:column;gap:2px')}>
-            {e.schritte.map((s, i) => <div key={i}>{i + 1}. {s.titel} ({s.rolle}): {kt(s.ein[0] + s.aus[0])} bis {kt(s.ein[1] + s.aus[1])} Tokens</div>)}
-            <div>Problemrisiko {Math.round(e.problemrisiko * 100)} %</div>
-          </div>
-        </div>
-      )}
-      <button onClick={() => setReden(!reden)} aria-expanded={reden} style={css(ghost + 'align-self:flex-start;padding-left:0')}>{reden ? 'Gespräch schließen' : 'Mit dem Einschätzer besprechen'}</button>
-      {reden && (
-        <div style={css('display:flex;flex-direction:column;gap:5px;border-top:1px solid var(--bd);padding-top:6px')}>
-          <div style={css('font-size:11.5px;line-height:1.45;color:var(--mu)')}>Es geht nur um diesen Vorschlag. Die anderen bleiben, wie sie sind.</div>
-          <textarea aria-label="An den Einschätzer" value={txt} onChange={(ev) => setTxt(ev.target.value)} rows={2} placeholder="Frage, Einwand oder ein anderer Ansatz zu genau diesem Vorschlag" style={css(field + 'resize:vertical;font-size:12px;min-height:46px')} />
-          <div style={css('display:flex;gap:6px;flex-wrap:wrap;align-items:center')}>
-            <button onClick={senden} disabled={!txt.trim() || denkt} style={css(btnOn + 'height:26px;' + (!txt.trim() || denkt ? 'opacity:.5;cursor:default;' : ''))}>{denkt ? 'Denkt nach …' : 'Senden'}</button>
-            {denkt && <span style={css('display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--mu)')}>Der Einschätzer arbeitet <span style={css('width:7px;height:7px;border-radius:50%;background:var(--acc);animation:plBlink 1s ease-in-out infinite')} /></span>}
-          </div>
-          {antwort && <div role="status" style={css('font-size:12px;line-height:1.5;color:var(--tx)')}>{antwort}</div>}
-          {dErr2 && <div role="alert" style={css('font-size:12px;color:var(--err);line-height:1.4')}>{dErr2}</div>}
-        </div>
-      )}
-    </div>
-  );
-}
-
