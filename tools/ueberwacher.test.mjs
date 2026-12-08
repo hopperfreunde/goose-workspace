@@ -60,7 +60,7 @@ fs.writeFileSync(path.join(folder, 'plan', 'lauf', 'verlauf.jsonl'), [
 
 let gesehen = '';
 const haupt = (antwort) => ({
-  db: { getSetting: () => 'an' },
+  db: { getSetting: () => 'on' },
   plannerContext: async () => ({ key: 'k', roles: [{ name: 'rolle-planer' }], price: () => ({ in: 0, out: 0 }) }),
   plannerChat: async (_k, _r, msgs) => { gesehen = msgs.map((m) => m.content).join('\n'); return typeof antwort === 'function' ? antwort() : antwort; },
 });

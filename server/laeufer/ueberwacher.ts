@@ -23,7 +23,9 @@ export type Art = 'nachbessern' | 'anders' | 'liegen';
 export type Urteil = { art: Art; diagnose: string; revision: string; sicherheit: string };
 
 // Der Schalter im Automodus-Menü. Ohne ihn verhält sich der Lauf wie bisher.
-export const an = (haupt: Haupt) => haupt.db.getSetting('ueberwacher') === 'an';
+// Gespeichert wird 'on'/'off' (siehe PUT /api/settings), deshalb hier genau darauf prüfen.
+export const AN_WERT = 'on';
+export const an = (haupt: Haupt) => haupt.db.getSetting('ueberwacher') === AN_WERT;
 // Ist beim Vorhaben noch Platz für einen Eingriff?
 export const platz = (c: { ueberwacher?: number } | null | undefined) => Number(c?.ueberwacher || 0) < GRENZE;
 // Lohnt sich ein Blick? Bei Umgebungsfehlern nicht: die Antwort des Modells wäre «die Umgebung ist kaputt».

@@ -20,7 +20,8 @@ fs.writeFileSync(path.join(ordner, 'plan', 'vorhaben.json'), JSON.stringify({
 
 // ---------------------------------------------------------------- 1. Wann lohnt sich ein Eingriff
 
-const hauptAn = { db: { getSetting: () => 'an', project: () => ({ folder: ordner }) } };
+// Gespeichert wird 'on'/'off' (so schreibt es PUT /api/settings), genau diesen Wert prüft der Schalter.
+const hauptAn = { db: { getSetting: () => 'on', project: () => ({ folder: ordner }) } };
 const hauptAus = { db: { getSetting: () => 'off', project: () => ({ folder: ordner }) } };
 assert.equal(L.lohnt(hauptAn, { itemId: 'v-3' }, 'Der Prüfer sieht Abnahmekriterien nicht erfüllt'), true);
 assert.equal(L.lohnt(hauptAus, { itemId: 'v-3' }, 'Der Prüfer sieht Abnahmekriterien nicht erfüllt'), false, 'Schalter aus');

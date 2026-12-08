@@ -868,7 +868,7 @@ function settingsView() {
   let files: string[] = [];
   let exists = false;
   try { exists = fs.statSync(t).isDirectory(); if (exists) files = templateFiles(t).sort(); } catch { /* keine Vorlage */ }
-  return { baseFolder: BASE_FOLDER, defaultBase: DEFAULT_BASE, looseFolder: LOOSE_FOLDER, defaultLoose: path.join(os.homedir(), 'GooseProjekte', '_lose'), template: { path: t, exists, files, custom: !!db.getSetting('agentsTemplate') }, gooseBin: GOOSE_BIN, autoMerge: db.getSetting('autoMerge') !== 'off', autoPush: db.getSetting('autoPush') === 'on', chatFach: chatstil.lesen(db).fach, chatLaenge: chatstil.lesen(db).laenge, berichtRegler: db.getSetting('berichtRegler') !== 'off', ohneFragen: ohneFragenAn(), stups: stupsAn(), ueberwacher: db.getSetting('ueberwacher') === 'an', backups: [] as string[] };
+  return { baseFolder: BASE_FOLDER, defaultBase: DEFAULT_BASE, looseFolder: LOOSE_FOLDER, defaultLoose: path.join(os.homedir(), 'GooseProjekte', '_lose'), template: { path: t, exists, files, custom: !!db.getSetting('agentsTemplate') }, gooseBin: GOOSE_BIN, autoMerge: db.getSetting('autoMerge') !== 'off', autoPush: db.getSetting('autoPush') === 'on', chatFach: chatstil.lesen(db).fach, chatLaenge: chatstil.lesen(db).laenge, berichtRegler: db.getSetting('berichtRegler') !== 'off', ohneFragen: ohneFragenAn(), stups: stupsAn(), ueberwacher: db.getSetting('ueberwacher') === 'on', backups: [] as string[] };
 }
 
 // ---------- Archivieren, LÃ¶schen, Verschieben ----------
@@ -1596,7 +1596,7 @@ const server = http.createServer(async (req, res) => {
     if (m === 'GET' && url.pathname === '/api/state') {
       return json(res, 200, {
         goose: gooseState(), projects: db.projects().map((x: any) => ({ ...x, stand: projektstand.aktuell(x.folder) })), chats: db.chats().map(chatView), recipes: recipeView(), looseFolder: LOOSE_FOLDER, baseFolder: BASE_FOLDER, stand: standInfo(), update: update.status(),
-        ohneFragen: ohneFragenAn(), stups: stupsAn(), autoMerge: db.getSetting('autoMerge') !== 'off', ueberwacher: db.getSetting('ueberwacher') === 'an',
+        ohneFragen: ohneFragenAn(), stups: stupsAn(), autoMerge: db.getSetting('autoMerge') !== 'off', ueberwacher: db.getSetting('ueberwacher') === 'on',
         unterbrochen: wiedervorholen.hinweise(ROOT).map((e) => ({ chatId: e.chatId, titel: db.chat(e.chatId)?.title || e.titel || '', art: e.art, at: e.at }))
       });
     }
