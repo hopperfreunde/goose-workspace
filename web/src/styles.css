@@ -239,3 +239,22 @@ svg[width="15"], svg[width="16"], svg[width="17"] { width: 18px; height: 18px; }
   .kopf{padding:6px 12px !important;gap:6px 10px !important}
   .kopf .marke{display:none !important}
 }
+/* Werkzeuge von Archiv bis Einstellungen: auf großen Bildschirmen offene Liste in der Seitenleiste,
+   auf Tablet und Handy nur ein einzelner Knopf unten links, dessen Liste nach oben aufklappt.
+   Klein heißt hier: bis 1180 Pixel Breite ODER unter 820 Pixel Höhe, also auch ein Tablet quer. */
+.werkzeugEcke{display:none}
+.werkzeugEckeListe{display:none}
+.werkzeugSchleier{display:none;position:fixed;inset:0;z-index:65;background:rgba(3,6,9,.35)}
+@media (max-width:1180px), (max-height:820px){
+  .werkzeugListe{display:none !important}
+  .railPunkt{display:none !important}
+  .werkzeugEcke{display:flex;position:fixed;left:8px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:66;flex-direction:column;align-items:flex-start;gap:8px}
+  .werkzeugEckeKnopf{display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 14px;border:1px solid var(--bd);border-radius:999px;background:var(--pan);color:var(--tx);cursor:pointer;font:inherit;font-size:13.5px;box-shadow:0 10px 26px rgba(0,0,0,.45)}
+  .werkzeugEcke.auf .werkzeugEckeKnopf{border-color:var(--acc);color:var(--acc)}
+  .werkzeugEcke.auf .werkzeugEckeListe{display:flex;flex-direction:column;width:min(300px,calc(100vw - 24px));max-height:min(62dvh,520px);overflow-y:auto;overscroll-behavior:contain;padding:6px;background:var(--pan2);border:1px solid var(--bd);border-radius:14px;box-shadow:0 18px 48px rgba(0,0,0,.6)}
+  .werkzeugSchleier{display:block}
+}
+/* Auf dem Handy im Hochformat übernimmt die untere Leiste mit ihrem Mehr-Menü; dort wäre der Eckknopf doppelt. */
+@media (max-width:900px) and (orientation:portrait){
+  .werkzeugEcke{display:none !important}
+}
