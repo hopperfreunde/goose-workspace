@@ -35,6 +35,7 @@ import * as leistung from '../leistung.ts';
 import * as hueterlauf from './hueterlauf.ts';
 import { repoBereit, startGrund } from './repo.ts';
 import * as stopplinie from './stopplinie.ts';
+import * as projektwache from './projektwache.ts';
 import type { Haupt } from '../main.ts';
 
 let haupt: Haupt;
@@ -147,8 +148,7 @@ export const runner = {
   async nextInner(pid: string) {
     const r = RS(pid); const p = haupt.db.project(pid); if (!p || !r.active || r.cur) return;
     if (r.stopAfter) { r.active = false; r.stopAfter = false; setNote(pid, 'Angehalten wie gewünscht'); return; }
-    // Stopplinie: ist das Vorhaben darüber durch, ist hier Schluss (Einzelheiten in laeufer/stopplinie.ts).
-    if (stopplinie.angehalten(pid, p)) return;
+    if (stopplinie.angehalten(pid, p)) return; // Stopplinie: durch heisst durch, siehe laeufer/stopplinie.ts
     let pl = plan.loadPlan(p.folder);
     // Offenes Tor nach einem Slice: ohne Rückfragen entscheidet der Lauf selbst «weiter», und zwar VOR der Wahl des nächsten
     // Vorhabens. Sonst sprang er zum nächsten Feature und die restlichen Slices des laufenden blieben liegen.
@@ -190,8 +190,8 @@ export const runner = {
     // Ohne Git-Repository kann kein Lauf starten: Arbeitsordner, Zweige, Prüfung und Merge hängen daran. Statt mit einer
     // Git-Fehlermeldung abzubrechen, richtet die App den Ordner einmal selbst ein und arbeitet danach normal weiter.
     { const fehler = await repoBereit(haupt, pid, p); if (fehler) { r.active = false; setNote(pid, fehler); post(pid, '✕ ' + fehler); return; } }
-    // Zwei Sperren vor dem Start: kein lesbarer Programmcode im Ordner, und eine Beschreibung, die ein anderes Projekt nennt (Nr. 5).
-    { const grund = await startGrund(haupt, p.folder, p.name, plan.readDoc(p.folder, it.id)); if (grund) { r.active = false; setNote(pid, grund); post(pid, '✕ ' + grund); return; } }
+    // Kein Start in einem Ordner ohne Programmcode: dort erfindet der Agent die Stelle (Nr. 5).
+    { const grund = await startGrund(haupt, p.folder); if (grund) { r.active = false; setNote(pid, grund); post(pid, '✕ ' + grund); return; } }
     // Reicht für dieses Vorhaben ein Agent? Sagt die Aufbaumessung das (server/aufbau.ts, je Vorhabensgröße), hat der
     // Ablauf hier nichts zu suchen: ein Planer, der einen Einzelagenten vorbereitet, wäre schon der halbe Aufbau.
     // Die Größe kommt vor dem Planen aus der Einschätzung; im Ablauf zählt später die Zahl der Pakete.
@@ -244,7 +244,7 @@ export const runner = {
       chat = haupt.createChat(pid, true); haupt.db.setTitle(chat.id, 'Nr. ' + it.id.slice(2) + ' · ' + it.titel);
       // Goose setzt Rezeptparameter in das YAML des Rezepts ein; mehrzeiliger Text mit Doppelpunkten zerbricht es.
       // Deshalb steht der Auftrag in einer Datei, der Parameter verweist nur einzeilig darauf.
-      const rel = 'plan/lauf/' + it.id + '.md'; const af = auftrag.erneuern(p.folder, it.id, 'orchestrator', { start: true, pl });
+      const rel = 'plan/lauf/' + it.id + '.md'; const af = projektwache.haengen(haupt, p, it.id, auftrag.erneuern(p.folder, it.id, 'orchestrator', { start: true, pl }));
       const text = af ? fs.readFileSync(af, 'utf8').trim() : 'Bearbeite das Vorhaben ' + it.id + ', der Auftrag steht in ' + rel;
       (haupt.L(chat.id) as any).autoParams = { repo: p.folder, auftrag: 'Bearbeite das Vorhaben ' + it.id + ' aus der Vorhabenliste, der vollständige Auftrag steht in der Datei ' + rel, kurzname: it.id };
       r.cur = { itemId: it.id, chatId: chat.id, start: Date.now(), netMs: 0, waitMs: 0, inTok: 0, outTok: 0, turns: 0, other: false, modus: 'orchestrator' };

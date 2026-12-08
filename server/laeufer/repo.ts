@@ -3,7 +3,6 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import { post } from './verlauf.ts';
-import * as einschaetzerwache from '../einschaetzerwache.ts';
 import type { Haupt } from '../main.ts';
 
 // Ein Lauf braucht ein Git-Repository. Fehlt es, legt die App es hier einmal selbst an: init, eine .gitignore,
@@ -60,15 +59,9 @@ export async function hatProgramm(haupt: Haupt, folder: string): Promise<{ ok: b
     + 'Ein Lauf hätte dort nichts zu lesen und würde die Stelle erfinden. Trage im Projekt den Ordner ein, in dem das Programm liegt, oder lege das Vorhaben im richtigen Projekt an.' };
 }
 
-// Alles, was vor dem Start stimmen muss. Zwei Fehler aus Vorhaben Nr. 5 werden hier abgefangen, beide mit einem Satz
-// Grund statt mit einer Fehlermeldung aus dem Lauf: ein Ordner ohne Programmcode (dort erfindet der Agent die Stelle)
-// und eine Beschreibung, die ein anderes Projekt nennt (dort arbeitet der Lauf im fremden Programm). Leerer Text
-// heißt: der Start ist in Ordnung.
-export async function startGrund(haupt: Haupt, folder: string, name: string, doc: string): Promise<string> {
+// Vor dem Start muss im Ordner etwas zu lesen sein. Ein Projektordner, der nur Planung enthält, liefert kein Programm;
+// der Agent erfindet dann die Stelle (Nr. 5). Leerer Text heißt: der Start ist in Ordnung.
+export async function startGrund(haupt: Haupt, folder: string): Promise<string> {
   const pr = await hatProgramm(haupt, folder);
-  if (!pr.ok) return pr.grund;
-  const fremd = einschaetzerwache.anderesProjekt(doc, name, haupt.db.projects());
-  if (!fremd) return '';
-  return 'Diese Beschreibung gehört offenbar zum Projekt «' + fremd + '», nicht zu «' + name + '»: Sie nennt das andere Programm. '
-    + 'Hier würde der Lauf im fremden Code arbeiten und die Stelle erfinden. Lege das Vorhaben in «' + fremd + '» an oder streiche den fremden Projektnamen aus der Beschreibung.';
+  return pr.ok ? '' : pr.grund;
 }
