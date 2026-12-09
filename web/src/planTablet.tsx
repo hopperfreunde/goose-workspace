@@ -10,6 +10,15 @@ export function useTablet() {
   return an;
 }
 
+// Ab 600 Pixel Breite zeigt die Vorhabenliste das kompakte Kopfmenü mit dem Dreipunktmenü, auch auf großen Bildschirmen.
+// Nur das Handy behält die bisherige Ansicht.
+export function useKopfMenue() {
+  const Q = '(min-width:600px)';
+  const [an, setAn] = useState(() => window.matchMedia(Q).matches);
+  useEffect(() => { const m = window.matchMedia(Q); const h = () => setAn(m.matches); m.addEventListener('change', h); return () => m.removeEventListener('change', h); }, []);
+  return an;
+}
+
 export type SchalterZeile = { titel: string; sub?: string; an: boolean; um: () => void };
 
 export function ListenKopf({ filter, aktuell, start, schalter, info, fortschritt, children }: { filter: React.ReactNode; aktuell: React.ReactNode; start: React.ReactNode; schalter: SchalterZeile[]; info: React.ReactNode; fortschritt: React.ReactNode; children?: React.ReactNode }) {

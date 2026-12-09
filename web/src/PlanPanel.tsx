@@ -22,7 +22,7 @@ import { DATEI_ANNAHME, MAX_DATEIEN, dateienHinzunehmen, zumSenden, type DateiAn
 import { VerschiebenDialog, type KleinesProjekt } from './PlanVerschieben';
 import { Detail, type Act } from './planDetail';
 import { DraftCard, type Draft } from './planEntwurf';
-import { ListenKopf, useTablet, type SchalterZeile } from './planTablet';
+import { ListenKopf, useTablet, useKopfMenue, type SchalterZeile } from './planTablet'; import { useAutoMerge } from './planAutoMerge';
 
 type Vertraeglich = { ok: boolean; gruende: string[]; eintraege: { id: string; nr: number; branch: string; da: boolean; dateien: string[] }[] };
 type Auftrag = { id: number; text: string; anhaenge?: DateiAnhang[]; ziel: 'neu' | 'item' | 'nachfolger' | 'revision'; itemId: string | null; art: 'frage' | 'aenderung' | 'einschaetzung' | 'unzufrieden'; chat: string | null };
@@ -55,7 +55,7 @@ const lsGet = (k: string) => { try { return localStorage.getItem(k); } catch { r
 const lsSet = (k: string, v: string | null) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* Speicher nicht verfügbar */ } };
 
 export function PlanPanel({ projectId, chatId, notify, onOpenChat, onOpenDash, onOpenBrowser, runChats = {}, projekte = [], onClose }: { projectId: string | null; chatId: string | null; notify: (m: string) => void; onOpenChat: (id: string, anchor?: string) => void; onOpenDash?: () => void; onOpenBrowser?: () => void; runChats?: Record<string, string>; projekte?: KleinesProjekt[]; onClose?: () => void }) {
-  const tablet = useTablet();
+  const tablet = useTablet(); const kopfMenue = useKopfMenue(); const am = useAutoMerge(notify);
   const [fertigAuf, setFertigAuf] = useState(() => lsGet('webui.plan.fertigauf') === '1');
   const [view, setView] = useState<View | null>(null);
   const [err, setErr] = useState('');
@@ -1009,7 +1009,7 @@ export function PlanPanel({ projectId, chatId, notify, onOpenChat, onOpenDash, o
     const bisLinie = sl?.an && sl.ziel ? Math.max(1, openAll.findIndex((o) => o.id === sl.ziel) + 1) : 0;
     const schalter: SchalterZeile[] = [];
     if (!lc) schalter.push({ titel: 'Bei Abweichung anhalten', sub: 'Mehr als ' + faktor + 'fach der Schätzung', an: !!lauf?.stopOnDev, um: () => runAct('option', { stopOnDev: !lauf?.stopOnDev }) });
-    if (sl) schalter.push({ titel: 'Stopplinie', sub: sl.an ? (bisLinie ? 'Läuft bis zur roten Linie: ' + bisLinie + ' Vorhaben' : 'Rote Linie gesetzt') : 'Es läuft alles durch', an: sl.an, um: () => runAct('option', { stopLinie: { an: !sl.an, nach: sl.nach } }) });
+    if (sl) schalter.push({ titel: 'Stopplinie', sub: sl.an ? (bisLinie ? 'Läuft bis zur roten Linie: ' + bisLinie + ' Vorhaben' : 'Rote Linie gesetzt') : 'Es läuft alles durch', an: sl.an, um: () => runAct('option', { stopLinie: { an: !sl.an, nach: sl.nach } }) }); if (am.zeile) schalter.push(am.zeile);
     if (closedPlain.length > 0) schalter.push({ titel: 'Fertige ganz ausblenden', sub: 'Auch verworfene', an: hide, um: () => { setHide(!hide); lsSet('webui.plan.hide', !hide ? '1' : '0'); } });
     const hatLern = view.lern?.n > 0 || (view.messungen || []).length > 0;
     return (
@@ -1034,7 +1034,7 @@ export function PlanPanel({ projectId, chatId, notify, onOpenChat, onOpenDash, o
       {seiteBar}
       {dl && <div style={css('position:fixed;left:' + dl.x + 'px;width:' + dl.w + 'px;top:' + dl.y + 'px;height:2px;background:var(--acc);border-radius:1px;pointer-events:none;z-index:9')}><span style={css('position:absolute;right:0;top:-14px;font-size:10px;color:var(--acc);background:var(--pan);padding:0 3px;border-radius:4px')}>{dl.t}</span></div>}
       {seite === 'einspielen' ? einspielenSeite : seite === 'organisator' ? <Organisator view={view} items={items} act={act} openDetail={openDetail} notify={notify} laeuft={!!lauf?.active || !!lc} startRun={() => runAct('start')} /> : (<>
-      {tablet ? kopfTablet() : (
+      {kopfMenue ? kopfTablet() : (
       <div className="sbscroll" style={css('flex:0 1 auto;min-height:0;max-height:46%;overflow-y:auto;padding:8px 12px 7px;border-bottom:1px solid var(--bd);display:flex;flex-direction:column;gap:6px')}>
         <div style={css('display:flex;align-items:center;flex-wrap:wrap;gap:4px')}>
           <div role="group" aria-label="Filter" style={css('display:flex;gap:2px;padding:2px;border-radius:8px;background:var(--bg)')}>
