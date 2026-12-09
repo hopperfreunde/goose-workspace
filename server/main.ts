@@ -38,7 +38,6 @@ import * as commitwache from './commitwache.ts';
 import * as chatfenster from './chatfenster.ts';
 import * as chatstil from './chatstil.ts';
 import * as bericht from './bericht.ts';
-import * as marke from './projektmarke.ts';
 import * as projektstand from './projektstand.ts';
 import * as rezeptchat from './rezeptchat.ts'; import * as pruefstand from './pruefstand/index.ts';
 import type { ChildProcess } from 'node:child_process';
@@ -728,9 +727,6 @@ function createChat(projectId: string | null, recipe: boolean, folderOverride?: 
     folder = path.resolve(folderOverride);
     if (!fs.existsSync(folder) || !fs.statSync(folder).isDirectory()) throw httpError(400, 'Der Ordner existiert nicht');
   }
-  // Projektwache: ein ausdrücklich markierter Nebenordner startet keinen Agenten.
-  const sperre = marke.sperrgrund(p ? p.folder : folder);
-  if (sperre) throw httpError(409, sperre);
   let recipeId: string | null = null;
   if (recipe) {
     if (!p && folder === LOOSE_FOLDER) throw httpError(400, 'Ein Rezept braucht einen eigenen Ordner mit Git Repository');
