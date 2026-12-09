@@ -38,6 +38,7 @@ import * as commitwache from './commitwache.ts';
 import * as chatfenster from './chatfenster.ts';
 import * as chatstil from './chatstil.ts';
 import * as bericht from './bericht.ts';
+import * as werkzeugpaar from './werkzeugpaar.ts';
 import * as projektstand from './projektstand.ts';
 import * as rezeptchat from './rezeptchat.ts'; import * as pruefstand from './pruefstand/index.ts';
 import type { ChildProcess } from 'node:child_process';
@@ -177,6 +178,8 @@ fs.mkdirSync(BILDER, { recursive: true });
 const PORT = Number(process.env.PORT || 4777);
 const db = new Db(path.join(DATA, 'app.db'));
 const GOOSE_BIN = process.env.GOOSE_BIN || db.getSetting('gooseBin') || (process.platform === 'win32' ? 'D:\\Programme\\Goose\\resources\\bin\\goose.exe' : path.join(os.homedir(), '.local', 'bin', 'goose'));
+// Werkzeugpaar-Zusammenfassung steht vor dem ersten Goose Start in der Umgebung; Kindprozesse erben sie.
+werkzeugpaar.umgebungAnwenden(db);
 let LOOSE_FOLDER = db.getSetting('looseFolder') || path.join(os.homedir(), 'GooseProjekte', '_lose');
 fs.mkdirSync(LOOSE_FOLDER, { recursive: true });
 const DEFAULT_BASE = path.join(os.homedir(), 'GooseProjekte');
@@ -436,6 +439,27 @@ type KontextStand = {
   pendingSeit?: number;
 };
 const live = new Map<string, Live>();
+
+// Werkzeugpaar-Zusammenfassung umschalten. Die Umgebungsvariable wirkt ab dem naechsten Start eines Goose Prozesses.
+// Laeuft gerade ein Chat, wird der Goose Prozess nicht unter der Hand ersetzt; der Neustart wartet bis der Lauf endet.
+let werkzeugpaarNeustart = false;
+function werkzeugpaarUmstellen(wert: boolean) {
+  db.setSetting('gooseToolPair', wert ? 'on' : 'off');
+  werkzeugpaar.umgebungAnwenden(db);
+  if (laeuftEinChat()) { werkzeugpaarNeustart = true; return; }
+  werkzeugpaarNeustart = false;
+  void goose.neustart().catch((e) => console.error('Goose Neustart nach Einstellung gescheitert:', e?.message || e));
+}
+function laeuftEinChat(): boolean {
+  for (const l of live.values()) if (l.prompting || l.runId) return true;
+  return false;
+}
+// Nach dem Ende eines Laufs den aufgeschobenen Neustart nachholen, damit die Einstellung nicht haengen bleibt.
+function werkzeugpaarNachziehen() {
+  if (!werkzeugpaarNeustart || laeuftEinChat()) return;
+  werkzeugpaarNeustart = false;
+  setTimeout(() => { void goose.neustart().catch((e) => console.error('Goose Neustart nach Einstellung gescheitert:', e?.message || e)); }, 1500);
+}
 
 // Ohne Rueckfragen: der Agent entscheidet alle Fragen selbst, statt anzuhalten. Der fruehere Schalter // «Rueckfragen als Karte» (karten) wird weiter gelesen, damit eine bestehende Einstellung erhalten bleibt.
 const ohneFragenAn = () => { const n = db.getSetting('ohneRueckfragen'); return n !== null ? n === 'on' : db.getSetting('karten') === 'off'; };
@@ -868,7 +892,7 @@ function settingsView() {
   let files: string[] = [];
   let exists = false;
   try { exists = fs.statSync(t).isDirectory(); if (exists) files = templateFiles(t).sort(); } catch { /* keine Vorlage */ }
-  return { baseFolder: BASE_FOLDER, defaultBase: DEFAULT_BASE, looseFolder: LOOSE_FOLDER, defaultLoose: path.join(os.homedir(), 'GooseProjekte', '_lose'), template: { path: t, exists, files, custom: !!db.getSetting('agentsTemplate') }, gooseBin: GOOSE_BIN, autoMerge: db.getSetting('autoMerge') !== 'off', autoPush: db.getSetting('autoPush') === 'on', chatFach: chatstil.lesen(db).fach, chatLaenge: chatstil.lesen(db).laenge, berichtRegler: db.getSetting('berichtRegler') !== 'off', ohneFragen: ohneFragenAn(), stups: stupsAn(), ueberwacher: db.getSetting('ueberwacher') === 'on', backups: [] as string[] };
+  return { baseFolder: BASE_FOLDER, defaultBase: DEFAULT_BASE, looseFolder: LOOSE_FOLDER, defaultLoose: path.join(os.homedir(), 'GooseProjekte', '_lose'), template: { path: t, exists, files, custom: !!db.getSetting('agentsTemplate') }, gooseBin: GOOSE_BIN, autoMerge: db.getSetting('autoMerge') !== 'off', autoPush: db.getSetting('autoPush') === 'on', chatFach: chatstil.lesen(db).fach, chatLaenge: chatstil.lesen(db).laenge, berichtRegler: db.getSetting('berichtRegler') !== 'off', ohneFragen: ohneFragenAn(), stups: stupsAn(), ueberwacher: db.getSetting('ueberwacher') === 'on', werkzeugpaar: werkzeugpaar.an(db), werkzeugpaarWartet: werkzeugpaarNeustart, backups: [] as string[] };
 }
 
 // ---------- Archivieren, LÃ¶schen, Verschieben ----------
@@ -1150,6 +1174,7 @@ async function runPrompt(c: Chat, text: string, extra?: { blocks: any[]; label: 
     pushChat(c.id);
     if (!runner.isRunChat(c.id)) refreshTitle(db.chat(c.id)!); // LÃ¤ufe behalten ihren Titel Â«Nr. N Â· â€¦Â»
     runner.afterPrompt(c.id, res);
+    werkzeugpaarNachziehen(); // ein aufgeschobener Goose Neustart wird hier nachgeholt
   }
   return res;
 }
@@ -1677,6 +1702,7 @@ const server = http.createServer(async (req, res) => {
         fs.mkdirSync(LOOSE_FOLDER, { recursive: true });
       }
       if (typeof b.autoMerge === 'boolean') db.setSetting('autoMerge', b.autoMerge ? 'on' : 'off');
+      if (typeof b.werkzeugpaar === 'boolean') werkzeugpaarUmstellen(b.werkzeugpaar);
       if (typeof b.autoPush === 'boolean') db.setSetting('autoPush', b.autoPush ? 'on' : 'off');
       if (typeof b.berichtRegler === 'boolean') db.setSetting('berichtRegler', b.berichtRegler ? 'on' : 'off');
       if (typeof b.ohneFragen === 'boolean') db.setSetting('ohneRueckfragen', b.ohneFragen ? 'on' : 'off');

@@ -93,6 +93,21 @@ export class GooseAdapter extends EventEmitter {
     if (p) { try { p.stdin?.end(); } catch { /* egal */ } setTimeout(() => { try { p.kill(); } catch { /* egal */ } }, 1000); }
   }
 
+  // Neustart ohne Abschaltabsicht: der Kindprozess wird ersetzt, die Sitzungen laedt die App bei Bedarf neu.
+  // Gedacht fuer geaenderte Umgebungsvariablen, die Goose nur beim Start liest.
+  async neustart(): Promise<void> {
+    const p = this.proc;
+    this.proc = null;
+    if (p) { try { p.stdin?.end(); } catch { /* egal */ } setTimeout(() => { try { p.kill(); } catch { /* egal */ } }, 500); }
+    for (const [, r] of this.pending) { if (r.timer) clearTimeout(r.timer); r.reject(new GooseError('Goose wird neu gestartet')); }
+    this.pending.clear();
+    this.agentReqs.clear();
+    this.restarts = 0;
+    this.setStatus('down');
+    this.emit('down');
+    await this.start();
+  }
+
   get versionMismatch() { return !!this.version && this.version !== TESTED_GOOSE_VERSION; }
 
   private onExit(p: ChildProcess) {

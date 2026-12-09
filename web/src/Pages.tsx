@@ -72,6 +72,11 @@ function General(p: Props & { part: 'general' | 'git' }) {
         <h3 style={css(h3)}>Goose</h3>
         <div style={css(mono)}>{s.gooseBin}</div>
         <div style={css(mu + 'margin-top:6px')}>{p.gooseVersion}</div>
+        <div style={css('margin-top:14px;padding-top:12px;border-top:1px solid var(--bd)')}>
+          <label style={css('display:flex;align-items:center;gap:10px;font-size:13px')}><button role="switch" aria-checked={s.werkzeugpaar} onClick={() => put({ werkzeugpaar: !s.werkzeugpaar })} style={css(sw(s.werkzeugpaar))}><span style={css(knob(s.werkzeugpaar))} /></button>Werkzeugpaar-Zusammenfassung</label>
+          <div style={css(mu + 'margin-top:6px')}>An: Goose fasst einzelne Werkzeugaufrufe samt Antwort zusammen, sobald sie alt sind. Das spart Platz nach und nach und ersetzt den großen Schnitt, nach dem ein Agent seinen ursprünglichen Auftrag erneut vorgesetzt bekommt und von vorn beginnt. Aus: Goose fasst erst zusammen, wenn das Kontextfenster fast voll ist, und zwar den ganzen Verlauf.</div>
+          {s.werkzeugpaarWartet && <div style={css('margin-top:6px;font-size:12.5px;color:var(--warn)')}>Noch nicht übernommen: Die Einstellung greift, sobald Goose neu startet. Das passiert von selbst, sobald kein Chat mehr läuft.</div>}
+        </div>
       </section>
       </>}
     </div>
