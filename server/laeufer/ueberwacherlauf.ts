@@ -22,6 +22,8 @@ export type Weiter = {
   liegen: (grund: string, sperren?: string[]) => void;
   // Den Prüfer für dieses eine Vorhaben abschalten und das Vorhaben ungeprüft übernehmen.
   abschalten: (begruendung: string, pruefung: string) => void;
+  // Die Prüfung anpassen und neu prüfen, ohne neu zu bauen.
+  pruefungAnpassen: (a: ueberwacher.Aenderung, begruendung: string) => void;
   zurueck: () => void;
 };
 
@@ -37,7 +39,7 @@ export function rufen(h: Haupt, pid: string, c: RunCur, folder: string, why: str
   ueberwacher.starten({
     haupt: h, pid, c, folder, itemId: c.itemId, titel: titel || 'Nr. ' + c.itemId.slice(2), why, stille,
     post: (t) => post(pid, t), setNote: (t) => setNote(pid, t),
-    aktiv: w.aktiv, weiter: w.weiter, liegen: w.liegen, abschalten: w.abschalten, zurueck: w.zurueck,
+    aktiv: w.aktiv, weiter: w.weiter, liegen: w.liegen, abschalten: w.abschalten, pruefungAnpassen: w.pruefungAnpassen, zurueck: w.zurueck,
   });
 }
 

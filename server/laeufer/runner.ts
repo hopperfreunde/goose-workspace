@@ -435,7 +435,7 @@ export const runner = {
       aktiv: () => RS(pid).cur === c && RS(pid).active,
       weiter: () => this.weiterNachUeberwacher(pid, c),
       liegen: (grund, sperren) => this.liegenLassen(pid, c, grund, sperren),
-      abschalten: (begruendung, pruefung) => this.abschalten(pid, c, begruendung, pruefung),
+      abschalten: (begruendung, pruefung) => this.abschalten(pid, c, begruendung, pruefung), pruefungAnpassen: (a, begruendung) => this.pruefungAnpassen(pid, c, a, begruendung),
       zurueck: () => this.halt(pid, why, true),
     });
   },
@@ -470,7 +470,7 @@ export const runner = {
     }
   },
   // Die beiden Folgen eines Überwacher-Urteils stehen in ueberwacherfolgen.ts; hier bleibt die Verbindung zum Laufzustand.
-  abschalten(pid: string, c: RunCur, begruendung: string, pruefung: string) { ueberwacherfolgen.abschalten(this.boden(pid, c), begruendung, pruefung); },
+  abschalten(pid: string, c: RunCur, begruendung: string, pruefung: string) { ueberwacherfolgen.abschalten(this.boden(pid, c), begruendung, pruefung); }, pruefungAnpassen(pid: string, c: RunCur, a: ueberwacherfolgen.Aenderung, begruendung: string) { ueberwacherfolgen.pruefungAnpassen(this.boden(pid, c), a, begruendung); },
   liegenLassen(pid: string, c: RunCur, why: string, sperren: string[] = []) { ueberwacherfolgen.liegenLassen(this.boden(pid, c), why, sperren); },
   // Was die Folgen vom Lauf brauchen: melden, weiterfahren (im Direktlauf ist schon gebaut) und abschließen.
   boden(pid: string, c: RunCur) {

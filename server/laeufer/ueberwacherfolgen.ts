@@ -1,7 +1,10 @@
 // Was nach dem Urteil des Überwachers im Lauf geschieht: den Prüfer für dieses eine Vorhaben abschalten oder das
 // Vorhaben liegen lassen. Der Ablauf selbst und der Laufzustand bleiben in runner.ts, hier stehen nur die beiden Folgen.
 // Ausgelagert, damit der Läufer unter der Größengrenze bleibt und jeder Teil für sich lesbar ist.
+import fs from 'node:fs';
+import path from 'node:path';
 import * as plan from '../plan.ts';
+import { konfig } from '../pruefung.ts';
 import * as nacht from './nachtbetrieb.ts';
 import type { RunCur } from './zustand.ts';
 import type { Haupt } from '../main.ts';
@@ -51,4 +54,52 @@ export function liegenLassen(d: Boden, why: string, sperren: string[] = []) {
     } catch { /* Plan unlesbar: der Lauf endet trotzdem nicht in einer Frage */ }
   }
   d.naechstes('Nr. ' + d.c.itemId.slice(2) + ' liegt (Nachtbetrieb), es geht mit dem nächsten weiter');
+}
+
+// Die Prüfung anpassen: Befehle und Zeitgrenze (plan/pruefung.json) und der Wortlaut einzelner Kriterien. Danach wird das
+// Vorhaben neu geprüft, ohne neu zu bauen. Der Anspruch an das Ergebnis bleibt: es wird nur ersetzt, nie gelöscht, und jede
+// Änderung steht mit altem und neuem Wortlaut am Vorhaben. Höchstens dreimal je Vorhaben, danach entscheidet der Überwacher
+// wieder frei (liegen lassen).
+export type Aenderung = { kommandos?: string[]; timeoutSec?: number; kriterien?: { k: string; text: string }[] };
+export function pruefungAnpassen(d: Boden, a: Aenderung, begruendung: string) {
+  const p = d.haupt.db.project(d.pid); if (!p) return;
+  const protokoll: string[] = [];
+  try {
+    const alt = konfig(p.folder);
+    const datei = path.join(p.folder, 'plan', 'pruefung.json');
+    let j: any = {};
+    try { j = JSON.parse(fs.readFileSync(datei, 'utf8').replace(/^\uFEFF/, '')); } catch { j = {}; }
+    if (a.kommandos?.length) { j.kommandos = a.kommandos.slice(0, 6); protokoll.push('Befehle ersetzt. Alt: ' + alt.kommandos.join(' ;; ') + ' | Neu: ' + j.kommandos.join(' ;; ')); }
+    else if (!Array.isArray(j.kommandos)) j.kommandos = alt.kommandos;
+    if (a.timeoutSec) { j.timeoutSec = Math.min(900, Math.max(10, Math.round(a.timeoutSec))); protokoll.push('Zeitgrenze je Befehl ' + alt.timeoutSec + ' s auf ' + j.timeoutSec + ' s'); }
+    else if (!j.timeoutSec) j.timeoutSec = alt.timeoutSec;
+    delete j.aus; // die Prüfung bleibt an
+    if (a.kommandos?.length || a.timeoutSec) fs.writeFileSync(datei, JSON.stringify(j, null, 2) + '\n', 'utf8');
+  } catch (e: any) { protokoll.push('Konfiguration nicht geschrieben: ' + String(e?.message || e).slice(0, 120)); }
+  try {
+    const pl = plan.loadPlan(p.folder); const it = pl.items.find((x) => x.id === d.c.itemId);
+    if (it && a.kriterien?.length) {
+      let doc = plan.readDoc(p.folder, d.c.itemId); let geaendert = false;
+      for (const kr of a.kriterien) {
+        const re = new RegExp('^([ \\t]*(?:[-*][ \\t]+)?)' + kr.k + '\\b(.*)$', 'm');
+        const m = re.exec(doc); if (!m) { protokoll.push(kr.k + ' nicht im Dokument gefunden, nicht geändert'); continue; }
+        const neu = /^K\d+\b/i.test(kr.text) ? kr.text : kr.k + ' ' + kr.text;
+        doc = doc.replace(re, (_x, pre) => pre + neu); geaendert = true;
+        protokoll.push(kr.k + ' neu gefasst. Alt: ' + (kr.k + m[2]).trim().slice(0, 220) + ' | Neu: ' + neu.slice(0, 220));
+      }
+      if (geaendert) plan.writeDoc(p.folder, pl, d.c.itemId, doc);
+    }
+  } catch (e: any) { protokoll.push('Kriterien nicht geschrieben: ' + String(e?.message || e).slice(0, 120)); }
+  (d.c as any).pruefungAngepasst = Number((d.c as any).pruefungAngepasst || 0) + 1;
+  const text = 'Überwacher: Prüfung angepasst, nicht übergangen. ' + String(begruendung || '').trim().slice(0, 400) + (protokoll.length ? ' [' + protokoll.join('; ').slice(0, 900) + ']' : '');
+  d.post('🛠 Prüfung für Nr. ' + d.c.itemId.slice(2) + ' angepasst: ' + (protokoll.join('; ').slice(0, 500) || 'keine Änderung nötig') + '. Es wird neu geprüft, nichts wird neu gebaut.');
+  try {
+    const pl = plan.loadPlan(p.folder); const it = pl.items.find((x) => x.id === d.c.itemId);
+    if (it) { plan.addTalk(it, 'du', text); plan.savePlan(p.folder, pl); }
+  } catch { /* Plan unlesbar: der Lauf läuft trotzdem weiter */ }
+  d.c.wait = null;
+  d.c.revision = undefined;
+  d.setNote('Prüfung angepasst, Nr. ' + d.c.itemId.slice(2) + ' wird neu geprüft');
+  if (d.c.modus === 'direkt') (d.c as any).needRun = false;
+  d.fahre('Fehler nach der Anpassung der Prüfung');
 }

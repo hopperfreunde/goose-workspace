@@ -12,6 +12,7 @@ import path from 'node:path';
 import * as planner from '../planner.ts';
 import * as lage from './ueberwacherlage.ts';
 import type { Haupt } from '../main.ts';
+import { konfig } from '../pruefung.ts';
 
 const AUSZUG = 6000; // Zeichen Verlauf, die das Modell sieht
 // Der Überwacher steht selbst vor demselben Risiko wie der Lauf: ein Modellaufruf, der nie antwortet. Damit aus dem
@@ -21,7 +22,10 @@ export const FRIST = 4 * 60000;
 // gehören fehlende Werkzeuge und Zugänge und Fehler der App selbst (ein Absturz im eigenen Code ist keine Planungsfrage).
 const HOFFNUNGSLOS = /agentctl\.py nicht gefunden|agentctl liegt nicht im Projektordner|LiteLLM nicht erreichbar|Kein LiteLLM Hauptschl|Datenbank|SQLITE|Cannot find module|ENOENT|EACCES|Cannot read propert|is not a function/i;
 
-export type Art = 'nachbessern' | 'anders' | 'liegen' | 'abschalten';
+export type Art = 'nachbessern' | 'anders' | 'liegen' | 'abschalten' | 'pruefung';
+// Eine Änderung an der Prüfung selbst (nicht an der Arbeit): Befehle und Zeitgrenze in plan/pruefung.json, Wortlaut einzelner
+// Kriterien. Sie macht ein Vorhaben prüfbar, ohne den Anspruch an das Ergebnis zu senken.
+export type Aenderung = { kommandos?: string[]; timeoutSec?: number; kriterien?: { k: string; text: string }[] };
 // Ein Fall, in dem der Prüfer das letzte Wort gehabt hat. Nur dort darf der Überwacher ihn abschalten: sonst wäre
 // «abschalten» ein Freibrief, an einer echten Lücke vorbeizukommen.
 const PRUEFERFALL = /prüfer sieht abnahmekriterien|pruefer sieht abnahmekriterien|prüfer.*nicht erfüllt|pruefer.*nicht erfuellt/i;
@@ -32,7 +36,7 @@ export const EBENEN: Record<Ebene, string> = {
 };
 // Was mit dem Rest der Reihe geschieht, wenn ein Vorhaben liegen bleibt.
 export type Folge = { weiter: boolean; betroffen: string[]; begruendung: string };
-export type Urteil = { art: Art; ebene: Ebene; diagnose: string; revision: string; sicherheit: string; folge: Folge };
+export type Urteil = { art: Art; ebene: Ebene; diagnose: string; revision: string; sicherheit: string; folge: Folge; pruefung?: Aenderung };
 
 // Der Schalter im Automodus-Menü. Ohne ihn verhält sich der Lauf wie bisher.
 // Gespeichert wird 'on'/'off' (siehe PUT /api/settings), deshalb hier genau darauf prüfen.
@@ -82,17 +86,52 @@ function standAuszug(folder: string): string {
 const SYSTEM = [
   'Du bist der Überwacher eines automatischen Ablaufs. Ein Vorhaben sollte ohne Rückfragen durchlaufen und ist stehen geblieben. Du siehst von außen auf den Verlauf und stellst die Ferndiagnose.',
   'Du arbeitest nicht am Code, du änderst keine Dateien und du gibst keinen Code aus. Du sagst, wo der Fehler sitzt und wie es weitergehen soll.',
-  'Erste Frage: Ist das Vorhaben so, wie es dasteht, überhaupt erfüllbar? Widersprechen sich Ziel, Grenzen und Abnahmekriterien? Verlangt ein Kriterium etwas, das laut Grenzen ausdrücklich nicht dazugehört? Ist ein Kriterium so unbestimmt, dass niemand es prüfen kann? Dann sitzt der Fehler in den Kriterien. Du änderst die Kriterien nicht selbst und du baust auch nicht daran vorbei: du benennst den Widerspruch, dann bleibt das Vorhaben liegen.',
+  'Erste Frage: Ist das Vorhaben so, wie es dasteht, überhaupt erfüllbar? Widersprechen sich Ziel, Grenzen und Abnahmekriterien? Verlangt ein Kriterium etwas, das laut Grenzen ausdrücklich nicht dazugehört? Ist ein Kriterium so unbestimmt, dass niemand es prüfen kann? Dann sitzt der Fehler in den Kriterien. Das ist kein Grund, das Vorhaben liegen zu lassen: du korrigierst den Wortlaut des betroffenen Kriteriums mit art «pruefung». Du senkst dabei nie den Anspruch an das Ergebnis, du machst nur das Kriterium eindeutig und prüfbar. Die Kette läuft dann geprüft weiter.',
   'Zweite Frage: Wo sitzt der Fehler? auftrag = die Anweisung ist mehrdeutig, zu groß oder lässt eine Annahme offen; umsetzer = er hat etwas anderes gebaut oder eine Vorgabe ignoriert; pruefer = er beanstandet etwas, das im Verlauf nachweisbar da ist, oder er besteht auf etwas, das nie gefordert war; plan = Reihenfolge, fehlende Abhängigkeit, Paket zu groß; umgebung = Werkzeug, Zugang, Absturz; vorhaben = das Vorhaben ist in dieser Form nicht sinnvoll.',
   'Belege deine Diagnose mit einer Stelle aus dem Verlauf oder dem Protokoll (Fehlermeldung, Stille, derselbe Fehler zweimal, Abweichung zwischen Kriterium und Ergebnis). Ohne Beleg ist es eine Vermutung, und eine Vermutung ist kein Eingriff.',
   'Dritte Frage: Was folgt? nachbessern = eine kleine Korrektur am Auftrag (fehlender Schritt, falscher Prüfbefehl, Annahme festhalten, schon Gebautes nicht noch einmal bauen). anders = anderer Zuschnitt oder anderer Weg (Paket kleiner schneiden, Reihenfolge ändern, Teil weglassen und später bauen). liegen = das Vorhaben kann so nicht weiterlaufen.',
-  'Vierte Möglichkeit: abschalten. Sie ist für genau einen Fall da: der Prüfer setzt etwas durch, das so nicht prüfbar ist. Etwa er führt einen Befehl wörtlich aus, der in dieser Umgebung nicht laufen kann (Werkzeug nur unter einem anderen Pfad, «not found», exit 127), er verlangt ein Kriterium, das den Grenzen des Vorhabens widerspricht, oder er besteht auf etwas, das nie gefordert war, während der Verlauf belegt, dass die Arbeit da ist und die Kriterien inhaltlich erfüllt sind. Dann schaltest du den Prüfer für dieses eine Vorhaben ab: die Arbeit wird übernommen, das Vorhaben gilt als ungeprüft, deine Begründung bleibt am Vorhaben stehen, und der Lauf macht weiter. Das ist kein Weg an einer echten Lücke vorbei: fehlt die Arbeit oder ist ein Kriterium inhaltlich nicht erfüllt, heißt die Antwort nachbessern.',
-  'Nimm «abschalten» nur, wenn der Prüfer im Spiel war und du seinen Fehler belegen kannst. Ist in diesem Fall das ganze Vorhaben sinnlos, nimm lieber liegen.',
-  'Wenn du «liegen» sagst, beurteile die Nachfolger: Baue nicht auf einer kaputten Grundlage weiter. Bauen spätere Vorhaben nachweislich auf diesem auf und ergeben ohne es keinen Sinn, dann setze weiter auf false und nenne ihre Nummern in betroffen. Sind sie unabhängig, setze weiter auf true. Im Zweifel sperren, nicht durchwinken.',
+  'Vierte Möglichkeit: pruefung. Sie ist für den häufigsten Fall im Nachtbetrieb da: die Arbeit ist offenbar da, aber die Prüfung selbst ist das Hindernis. Etwa die Zeitgrenze der maschinellen Prüfung ist zu kurz für alle Prüfskripte zusammen («Zeitgrenze von N s überschritten», ohne inhaltlichen Fehler), ein Befehl läuft in dieser Umgebung nicht (not found, exit 127, falscher Pfad), ein Befehl prüft etwas anderes als das Kriterium verlangt, oder ein Kriterium ist so formuliert, dass es sich nicht prüfen lässt. Dann änderst du die Prüfung: «kommandos» ersetzt die Befehle der maschinellen Prüfung (höchstens sechs, jeder muss einzeln laufen und bei Erfolg Exit 0 liefern), «timeoutSec» setzt die Zeitgrenze je Befehl (höchstens 900), «kriterien» ersetzt den Wortlaut einzelner Kriterien. Das Vorhaben wird danach nicht neu gebaut, nur neu geprüft.',
+  'Grenzen für «pruefung»: Der Anspruch an das Ergebnis bleibt gleich streng. Du ersetzt einen Befehl nur durch einen, der dasselbe oder mehr prüft (zum Beispiel alle Prüfskripte parallel statt nacheinander), du löschst keine Kriterien, du schwächst keines ab, du schaltest keine Prüfung ab. Fehlt die Arbeit oder ist ein Kriterium inhaltlich nicht erfüllt, heißt die Antwort nachbessern. Stütze jede Änderung auf einen Beleg aus dem Verlauf oder auf die Zahlen der Prüfung.',
+  'Der Prüfer darf nie ausgeschaltet werden und nichts darf ungeprüft in den Hauptzweig kommen. Ist die Prüfung das Hindernis, änderst du sie, damit sie läuft, statt an ihr vorbeizugehen.',
+  'Wenn du «liegen» sagst, beurteile die Nachfolger: Baue nicht auf einer kaputten Grundlage weiter. Bauen spätere Vorhaben nachweislich auf diesem auf und ergeben ohne es keinen Sinn, dann setze weiter auf false und nenne ihre Nummern in betroffen. Sind sie unabhängig, setze weiter auf true. Liegen ist der letzte Ausweg. Bevor du es sagst, frage dich, ob eine Änderung der Prüfung (art «pruefung») oder des Auftrags das Vorhaben prüfbar macht: ein Vorhaben wegen eines Prüfproblems zurückzustellen, das sich beheben lässt, hält die ganze Kette auf und ist falsch. Nur wenn das Vorhaben selbst sinnlos oder unlösbar ist, bleibt es liegen. Im Zweifel sperren, nicht durchwinken.',
   'Du darfst so oft eingreifen, wie du eine neue Ursache mit einem neuen Beleg benennen kannst. Ist dein Rat derselbe wie beim letzten Mal, war er wirkungslos, sonst stünde der Lauf nicht wieder hier: dann bleibt das Vorhaben liegen.',
-  'Antworte ausschließlich mit JSON in dieser Form: {"art":"nachbessern"|"anders"|"liegen"|"abschalten","ebene":"auftrag"|"kriterien"|"pruefer"|"umsetzer"|"plan"|"vorhaben"|"umgebung","diagnose":"zwei bis vier Sätze, was schiefgeht und woran du es siehst","revision":"die Anweisung an den Planer; bei «abschalten» stattdessen, welche Prüfung entfällt und warum, zwei bis drei Sätze, kein Code, keine erfundenen Dateinamen","sicherheit":"hoch"|"mittel"|"niedrig","nachfolger":{"weiter":true|false,"betroffen":["v-7"],"begruendung":"ein Satz"}}',
+  'Antworte ausschließlich mit JSON in dieser Form: {"art":"nachbessern"|"anders"|"liegen"|"pruefung","ebene":"auftrag"|"kriterien"|"pruefer"|"umsetzer"|"plan"|"vorhaben"|"umgebung","diagnose":"zwei bis vier Sätze, was schiefgeht und woran du es siehst","revision":"die Anweisung an den Planer; bei «pruefung» stattdessen, warum die Änderung nötig ist und warum der Anspruch an das Ergebnis derselbe bleibt, zwei bis drei Sätze, kein Code, keine erfundenen Dateinamen. Das Feld pruefung steht nur bei art «pruefung», alle drei Teile darin sind optional, mindestens einer ist nötig","sicherheit":"hoch"|"mittel"|"niedrig","pruefung":{"kommandos":["Befehl"],"timeoutSec":900,"kriterien":[{"k":"K6","text":"neuer Wortlaut des Kriteriums"}]},"nachfolger":{"weiter":true|false,"betroffen":["v-7"],"begruendung":"ein Satz"}}',
   'Regeln: diagnose nennt das beobachtete Zeichen, nicht nur eine Vermutung. revision ist eine Aufforderung an den Planer in einfachem Deutsch und bleibt bei art «liegen» leer. Erfinde keine Dateien, Pakete, Befehle oder Nummern, die im Auszug nicht vorkommen. nachfolger.betroffen enthält nur Nummern aus der Liste der Nachfolger.',
 ].join('\n');
+
+// Die maschinelle Prüfung des Projekts in einer Zeile, damit das Modell sieht, woran die Prüfung hängt.
+function pruefungText(folder: string): string {
+  try { const k = konfig(folder); return k.kommandos.length ? 'Befehle: ' + k.kommandos.join(' ;; ') + '. Zeitgrenze je Befehl: ' + k.timeoutSec + ' s.' : '(keine maschinelle Prüfung eingerichtet)'; } catch { return '(unlesbar)'; }
+}
+
+// Liest und bereinigt die Änderung der Prüfung aus dem Urteil des Modells; ohne brauchbaren Teil gibt es nichts.
+export function pruefungLesen(roh: any): Aenderung | undefined {
+  if (!roh || typeof roh !== 'object') return undefined;
+  const a: Aenderung = {};
+  if (Array.isArray(roh.kommandos)) {
+    const k = roh.kommandos.map((x: any) => String(x ?? '').replace(/\s+$/, '').trim()).filter((x: string) => x && x.length <= 800).slice(0, 6);
+    if (k.length) a.kommandos = k;
+  }
+  const z = Number(roh.timeoutSec);
+  if (Number.isFinite(z) && z > 0) a.timeoutSec = Math.min(900, Math.max(10, Math.round(z)));
+  if (Array.isArray(roh.kriterien)) {
+    const kr = roh.kriterien.map((x: any) => ({ k: String(x?.k ?? '').trim().toUpperCase(), text: String(x?.text ?? '').replace(/\s+/g, ' ').trim() }))
+      .filter((x: { k: string; text: string }) => /^K\d{1,3}$/.test(x.k) && x.text.length >= 10 && x.text.length <= 900).slice(0, 8);
+    if (kr.length) a.kriterien = kr;
+  }
+  return a.kommandos || a.timeoutSec || a.kriterien ? a : undefined;
+}
+
+// Fester Fall ohne Modell: die maschinelle Prüfung ist an ihrer Zeitgrenze gescheitert, nicht an einem Fehler. Dann wird die
+// Grenze angehoben (bis 900 s, so viel erlaubt die Prüfung), statt die Arbeit noch einmal zu bauen oder liegen zu lassen.
+export function zeitgrenzeAnheben(folder: string, why: string): number | null {
+  const m = /Zeitgrenze von (\d+) s überschritten/.exec(String(why || ''));
+  if (!m) return null;
+  let aktuell = 0; try { aktuell = konfig(folder).timeoutSec; } catch { return null; }
+  const von = Math.max(Number(m[1]) || 0, aktuell);
+  if (von >= 900) return null;
+  return Math.min(900, Math.max(von + 120, Math.round(von * 1.5)));
+}
 
 // Ein Modellaufruf mit Frist: antwortet er nicht, gilt der Eingriff als nicht zustande gekommen.
 function mitFrist<T>(p: Promise<T>, ms: number): Promise<T | null> {
@@ -111,6 +150,7 @@ export async function befragen(haupt: Haupt, folder: string, titel: string, item
     'Vorhaben: ' + titel,
     nr > 1 ? 'Das ist dein ' + nr + '. Blick auf dieses Vorhaben.' : '',
     'Grund des Anhaltens: ' + why,
+    'So ist die maschinelle Prüfung dieses Projekts eingerichtet (plan/pruefung.json): ' + pruefungText(folder),
     darfAbschalten ? 'Hier hat der Prüfer das letzte Wort gehabt: du darfst ihn für dieses eine Vorhaben abschalten, wenn sein Urteil nachweislich falsch ist. Prüfe dafür zuerst, ob die bemängelte Stelle im Verlauf belegt ist.' : '',
     stille ? 'Beobachtung: ' + stille : '',
     letzte ? 'Dein früherer Eingriff bei diesem Vorhaben (er hat nicht geholfen): ' + letzte : '',
@@ -140,7 +180,9 @@ export function deuten(j: any, erlaubt: string[] = [], darfAbschalten = false): 
   // Den Prüfer abschalten: nur im Prüferfall. Sonst fällt das Urteil auf «nachbessern» zurück, damit «abschalten»
   // niemals als Freibrief wirkt. Der Text bleibt als Anweisung brauchbar.
   const willAus = /abschalt|ausschalt|überstimm|ueberstimm|prüfer.*\baus\b|pruefer.*\baus\b/.test(roh);
-  const art: Art = willAus && darfAbschalten ? 'abschalten'
+  const aend = pruefungLesen(j?.pruefung);
+  const willPruefung = !!aend && /^pr(ue|ü)fung|pr(ue|ü)f.*(anpass|änder|aender)|kriterien/.test(roh);
+  const art: Art = willPruefung ? 'pruefung' : willAus && darfAbschalten ? 'abschalten'
     : /liegen|aufgeben|zurück|zurueck|stop/.test(roh) ? 'liegen'
       : /anders|neu|umweg/.test(roh) || (!roh && zerleg) ? 'anders' : 'nachbessern';
   const ebeneRoh = String(j?.ebene || '').toLowerCase();
@@ -154,7 +196,7 @@ export function deuten(j: any, erlaubt: string[] = [], darfAbschalten = false): 
   const weiter = entschieden === null ? erlaubt.length === 0 : entschieden;
   const betroffen = weiter ? [] : (genannt.length ? genannt : erlaubt);
   const folge: Folge = { weiter, betroffen, begruendung: String(nf.begruendung || '').replace(/\s+/g, ' ').trim().slice(0, 400) };
-  return { art, ebene, diagnose, revision, sicherheit, folge };
+  return { art, ebene, diagnose, revision, sicherheit, folge, ...(art === 'pruefung' ? { pruefung: aend } : {}) };
 }
 
 // Zwei Ratschläge sind derselbe, wenn sie fast dieselben Wörter benutzen. Derselbe Rat noch einmal ist kein neuer
@@ -169,7 +211,7 @@ export function gleich(a: string, b: string): boolean {
 }
 
 export type Umgebung = {
-  haupt: Haupt; pid: string; c: { ueberwacher?: number; ueberwacherRat?: string; ueberwacherLetzte?: string; ueberwacherAktiv?: boolean; revision?: string; itemId: string; stilleAbbruch?: { name: string; paket?: string; at: number } };
+  haupt: Haupt; pid: string; c: { pruefungAngepasst?: number; ueberwacher?: number; ueberwacherRat?: string; ueberwacherLetzte?: string; ueberwacherAktiv?: boolean; revision?: string; itemId: string; stilleAbbruch?: { name: string; paket?: string; at: number } };
   folder: string; itemId: string; titel: string; why: string; stille?: string;
   // Wie lange sein eigener Modellaufruf höchstens dauern darf; im Betrieb die Vorgabe, im Test kurz.
   fristMs?: number;
@@ -182,6 +224,8 @@ export type Umgebung = {
   liegen: (grund: string, sperren?: string[]) => void;
   // Den Prüfer für dieses eine Vorhaben abschalten: die Arbeit wird ungeprüft übernommen und der Lauf läuft weiter.
   abschalten: (begruendung: string, pruefung: string) => void;
+  // Die Prüfung anpassen (Befehle, Zeitgrenze, Wortlaut von Kriterien) und das Vorhaben neu prüfen, ohne es neu zu bauen.
+  pruefungAnpassen: (a: Aenderung, begruendung: string) => void;
   // Nichts Brauchbares gefunden: es gilt das bisherige Verhalten.
   zurueck: () => void;
 };
@@ -199,6 +243,14 @@ export function starten(u: Umgebung) {
   u.setNote('Überwacher prüft Nr. ' + u.itemId.slice(2));
   setTimeout(() => {
     (async () => {
+      // Feste Regel ohne Modell: scheitert die maschinelle Prüfung nur an der Zeit, wird die Grenze angehoben.
+      const z = zeitgrenzeAnheben(u.folder, u.why);
+      if (z && Number(u.c.pruefungAngepasst || 0) < 3) {
+        if (!u.aktiv()) { ende(); return; }
+        u.post('🛠 Die maschinelle Prüfung ist an ihrer Zeitgrenze gescheitert, nicht an einem Fehler. Die Grenze wird auf ' + z + ' s angehoben, dann wird neu geprüft; gebaut wird nichts neu.');
+        ende(); u.pruefungAnpassen({ timeoutSec: z }, 'Die Prüfung brauchte länger als ihre Zeitgrenze und meldete keinen inhaltlichen Fehler. Zeitgrenze auf ' + z + ' s angehoben.');
+        return;
+      }
       let ur: Urteil | null = null;
       try { ur = await befragen(u.haupt, u.folder, u.titel, u.itemId, u.why, u.stille, u.c.ueberwacherLetzte, nr, u.fristMs); } catch { ur = null; }
       if (!u.aktiv()) { ende(); return; } // inzwischen gestoppt oder neues Vorhaben
@@ -224,6 +276,13 @@ export function starten(u: Umgebung) {
       const anweisung = ur.art === 'anders' && !/teil|kleiner|aufteil|zerleg|schneid/i.test(ur.revision)
         ? ur.revision + ' Schneide das gescheiterte Paket kleiner und verteile die Arbeit auf mehrere Pakete, damit der nächste Versuch eine echte Chance hat.'
         : ur.revision;
+      // Die Prüfung selbst ist das Hindernis: sie wird angepasst und das Vorhaben neu geprüft, ohne neu zu bauen.
+      if (ur.art === 'pruefung' && ur.pruefung && Number(u.c.pruefungAngepasst || 0) < 3) {
+        u.post('🛠 Er passt die Prüfung an, damit das Vorhaben geprüft werden kann (der Anspruch an das Ergebnis bleibt gleich).\n' + ur.revision);
+        ende(); u.pruefungAnpassen(ur.pruefung, ur.diagnose + ' ' + ur.revision);
+        return;
+      }
+      if (ur.art === 'pruefung') { ende(); u.liegen('Überwacher: die Prüfung wurde schon dreimal angepasst und reicht nicht. ' + ur.diagnose, []); return; }
       // Prüfer abschalten: das Vorhaben läuft weiter und wird ungeprüft übernommen. Kein «liegen», denn die Arbeit ist da.
       if (ur.art === 'abschalten') {
         u.post('⏻ Er schaltet den Prüfer für dieses Vorhaben ab.\n' + anweisung);
