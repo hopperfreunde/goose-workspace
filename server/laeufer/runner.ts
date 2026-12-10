@@ -1,5 +1,6 @@
 // Aus server/main.ts ausgelagert (verhaltensgleich, Schritt S4). Gemeinsame Werte von main.ts kommen über haupt.
 import { RS, stopLinie, stopZiel, werLive, runs, setNote, setStopLinie, lastTurnText, type RunCur, direktInfo, waechter, STILLE_KILL, fragenErklaeren } from './zustand.ts';
+import * as vorarbeit from './vorarbeit.ts';
 import { abschlussSatz, nimmUrteil } from './urteil.ts';
 import * as plan from '../plan.ts';
 import path from 'node:path';
@@ -498,15 +499,13 @@ export const runner = {
       const base = (await haupt.git(p.folder, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim();
       const baseCommit = (await haupt.git(p.folder, ['rev-parse', 'HEAD'])).trim();
       const branch = 'vorhaben/' + it.id; const wtPath = p.folder.replace(/[\\/]+$/, '') + '.wt' + path.sep + it.id;
-      await haupt.raeumeArbeitsordner(p.folder, wtPath); // alten Arbeitsordner samt Resten des letzten Laufs entfernen
-      try { await haupt.git(p.folder, ['branch', '-D', branch]); } catch { /* gab es nicht */ }
-      await haupt.git(p.folder, ['-c', 'core.autocrlf=false', 'worktree', 'add', '-b', branch, wtPath, baseCommit], 60000);
+      const vor = await vorarbeit.arbeitsordnerBereiten(haupt, p.folder, wtPath, branch, baseCommit, it.id); // Vorarbeit des letzten Laufs fortsetzen, sonst frisch anlegen
       plan.setStatus(pl, it, 'bearbeitung'); plan.addTalk(it, 'du', 'Direktlauf gestartet (ohne Planer)' + (n.vorgezogen ? ', vorgezogen: ' + n.grund : '')); plan.savePlan(p.folder, pl);
       // Auftrag als Datei im nicht versionierten plan/ des Projekts, damit er nicht im Arbeitszweig landet
       // Derselbe Auftrag wie im Ablauf (Slice Block, Einschätzung), dazu Beschreibung, Arbeitsordner und Schutzhinweis
       const task = auftrag.erneuern(p.folder, it.id, 'direkt', { start: true, pl, direkt: direktInfo(p.folder, wtPath) }) || auftrag.dateiVon(p.folder, it.id, 'direkt');
       r.cur = { itemId: it.id, chatId: ablaufChat(pid), start: Date.now(), netMs: 0, waitMs: 0, inTok: 0, outTok: 0, turns: 0, other: false, modus: 'direkt', procs: new Set(), wait: null, wt: { path: wtPath, branch, base, baseCommit } };
-      (r.cur as any).task = task;
+      (r.cur as any).task = task; if (vor) post(pid, '↺ ' + vor);
       post(pid, `▶ Nr. ${it.id.slice(2)} · ${it.titel}\nProfil ${profile.PROFILE.find((x) => x.id === profile.effektiv(it))!.name}, ein Agent${n.vorgezogen ? ' (vorgezogen: ' + n.grund + ')' : ''}, Arbeitszweig ${branch}.`);
       setNote(pid, 'Arbeitet an Nr. ' + it.id.slice(2) + ' im Direktlauf');
       this.driveDirect(pid).catch((e) => this.halt(pid, 'Fehler im Direktlauf: ' + String(e?.message || e).slice(0, 300)));

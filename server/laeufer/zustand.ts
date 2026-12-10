@@ -1,5 +1,6 @@
 // Aus server/main.ts ausgelagert (verhaltensgleich, Schritt S4). Gemeinsame Werte von main.ts kommen über haupt.
 import { type ChildProcess } from 'node:child_process';
+import { vorarbeitHinweis } from './vorarbeit.ts';
 import * as usage from '../usage.ts';
 import * as rollen from '../rollen.ts';
 import * as ll from '../litellm.ts';
@@ -128,4 +129,4 @@ export function lastTurnText(chatId: string): string {
   for (let i = ev.length - 1; i >= 0; i--) { const e = ev[i]; if (e.sessionUpdate === 'user_message_chunk') break; if (e.sessionUpdate === 'agent_message_chunk' && e.content?.type === 'text') parts.unshift(e.content.text); }
   return parts.join('');
 }
-export const direktInfo = (folder: string, wtPath: string): auftrag.DirektInfo => ({ arbeitsordner: wtPath, schutz: pruefung.schutzHinweis(folder) });
+export const direktInfo = (folder: string, wtPath: string): auftrag.DirektInfo => ({ arbeitsordner: wtPath, schutz: pruefung.schutzHinweis(folder) + vorarbeitHinweis(folder, wtPath) });
