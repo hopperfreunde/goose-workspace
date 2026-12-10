@@ -103,7 +103,10 @@ export async function befragen(haupt: Haupt, folder: string, titel: string, item
   const cx = await haupt.plannerContext(); const rolle = rolleFuer(cx.roles); if (!rolle) return null;
   const nf = lage.nachfolger(folder, itemId);
   // Nur wenn der Prüfer der Anlass war, steht ihm das Abschalten offen. Sonst wäre es ein Freibrief.
-  const darfAbschalten = PRUEFERFALL.test(String(why || ''));
+  // Standard: der Ueberwacher darf den Pruefer NICHT abschalten, sonst wird Arbeit ohne Pruefung in den Hauptzweig
+  // uebernommen (so geschehen bei Nr. 55 und Nr. 67 wegen der Zeitgrenze). Erst die Einstellung
+  // ueberwacherDarfPrueferAus auf on erlaubt es wieder; ohne sie bleibt es beim Nachbessern und dann beim Liegenlassen.
+  const darfAbschalten = PRUEFERFALL.test(String(why || '')) && haupt.db.getSetting('ueberwacherDarfPrueferAus') === 'on';
   const teile = [
     'Vorhaben: ' + titel,
     nr > 1 ? 'Das ist dein ' + nr + '. Blick auf dieses Vorhaben.' : '',
