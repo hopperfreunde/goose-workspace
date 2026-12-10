@@ -69,7 +69,7 @@ export function pruefungAnpassen(d: Boden, a: Aenderung, begruendung: string) {
     const datei = path.join(p.folder, 'plan', 'pruefung.json');
     let j: any = {};
     try { j = JSON.parse(fs.readFileSync(datei, 'utf8').replace(/^\uFEFF/, '')); } catch { j = {}; }
-    if (a.kommandos?.length) { j.kommandos = a.kommandos.slice(0, 6); protokoll.push('Befehle ersetzt. Alt: ' + alt.kommandos.join(' ;; ') + ' | Neu: ' + j.kommandos.join(' ;; ')); }
+    if (a.kommandos?.length) { j.kommandos = a.kommandos.slice(0, 6); protokoll.push('Befehle ersetzt. Alt: ' + alt.kommandos.map((x: string, n: number) => '[' + (n + 1) + '] ' + x).join('   ') + '   Neu: ' + j.kommandos.map((x: string, n: number) => '[' + (n + 1) + '] ' + x).join('   ')); }
     else if (!Array.isArray(j.kommandos)) j.kommandos = alt.kommandos;
     if (a.timeoutSec) { j.timeoutSec = Math.min(900, Math.max(10, Math.round(a.timeoutSec))); protokoll.push('Zeitgrenze je Befehl ' + alt.timeoutSec + ' s auf ' + j.timeoutSec + ' s'); }
     else if (!j.timeoutSec) j.timeoutSec = alt.timeoutSec;
