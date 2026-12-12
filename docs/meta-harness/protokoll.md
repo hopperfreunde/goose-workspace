@@ -30,3 +30,4 @@
    tools/*.test.mjs` 87 von 88 grün. Der eine Fehlschlag ist die bekannte Altlast `server/main.ts` (1915 Zeilen bei
    Grenze 1889), unabhängig von dieser Aufgabe.
 | 2026-12-12 | Aufgabe 4: Schleifenbremse | fertig | b020fb4 | eine Auslegung: nur fehlerhafte Aufrufe zählen in die Schwellen (Erfolge haben eine eigene Signatur, damit «wiederhole das nicht» nicht auf normaler Arbeit anschlägt) |
+| 2026-12-12 | Aufgabe 5: JSON Reparatur | fertig | 0ae807f | Reparaturen werden schrittweise angewandt und nach jeder Stufe erneut geparst; dadurch wird eine gültige Zeichenkette nie durch eine weitere Stufe beschädigt |
