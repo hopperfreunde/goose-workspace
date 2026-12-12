@@ -57,3 +57,20 @@
    dass bei ausgeschaltetem Gate die Gate-Funktion nicht aufgerufen wird, und ein echter Prozessabbruch durch die
    Schleifenbremse (rund 10 Sekunden Laufzeit). `node tools/groesse.mjs` meldet nur noch die bekannte Altlast
    `server/main.ts` (1915 Zeilen bei Grenze 1889), unabhängig von dieser Aufgabe.
+| 2026-12-12 | Aufgabe 9: Rückblickende Fehleranalyse | fertig | 61963a8 | Auslegungen siehe unten |
+
+## Auslegungen zu Aufgabe 9
+
+1. **Woher die Fehlschläge kommen.** Gelesen werden `data/pruefstand/laeufe.jsonl` (je gescheitertem Ergebnis ein
+   Fehlschlag) und `data/pruefstand/versuche.jsonl` sowie `plan/leiter.jsonl` des übergebenen Projekts, soweit
+   vorhanden. Die Umsetzerläufe aus `plan/leiter.jsonl` tragen keinen Belegtext; sie zählen deshalb als Modellfehler
+   ohne mechanisches Kennzeichen.
+2. **Klasse ohne gespeicherte Klasse.** Kein Altlauf führt `modellstand` oder `fehlerklasse`; die Einordnung kommt
+   daher aus dem Text. `429` gilt für sich, eine 5xx Zahl nur mit HTTP Bezug – sonst wurde eine Testzahl «500» aus
+   einem Beleg fälschlich als Serverfehler gelesen (beim ersten Lauf genau so passiert, danach geschärft).
+3. **Ein Modellstand, zwanzig Fehlschläge.** Alle Altläufe gelten als `unbekannt` und bilden damit eine Gruppe. Die
+   vorgeschriebene Grenze von zwanzig je Modellstand greift, von 108 Fehlschlägen in den Ablagen werden die jüngsten
+   20 ausgewertet. Ergebnis: 0 mechanisch (0,0 Prozent); die Gruppe liegt mit 20 über der Mindestzahl von 8, ist aber
+   nur ein Ausschnitt. Das ist der Stand vor Aufgabe 10 und keine Aussage über die Gates.
+4. **Prüflauf.** `npx tsc --noEmit` sauber; `node --test server/test/*.test.ts` 85 Tests grün (6 davon neu);
+   `node --test tools/*.test.mjs` nur die bekannte Altlast `server/main.ts` rot (1915 Zeilen bei Grenze 1889).
