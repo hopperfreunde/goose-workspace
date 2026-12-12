@@ -29,3 +29,4 @@
 7. **Prüflauf.** `npx tsc --noEmit` sauber; `node --test server/test/*.test.ts` 22 Tests grün; `node --test
    tools/*.test.mjs` 87 von 88 grün. Der eine Fehlschlag ist die bekannte Altlast `server/main.ts` (1915 Zeilen bei
    Grenze 1889), unabhängig von dieser Aufgabe.
+| 2026-12-12 | Aufgabe 4: Schleifenbremse | fertig | b020fb4 | eine Auslegung: nur fehlerhafte Aufrufe zählen in die Schwellen (Erfolge haben eine eigene Signatur, damit «wiederhole das nicht» nicht auf normaler Arbeit anschlägt) |
