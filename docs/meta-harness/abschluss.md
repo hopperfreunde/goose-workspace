@@ -32,7 +32,9 @@ Ausgewertet wurden 20 Fehlschläge: alle Altläufe tragen keinen Modellstand und
 
 ## Prüfstand mit und ohne Gates
 
-Aufgabe 10 wurde nicht ausgeführt. Die Bedingung (b) des Auftrags ist nicht erfüllt: für den Messknopf gibt es keine abrufbare Kostenschätzung. Im Prüfstand steht nur der Satz, dass ein Lauf ein Vielfaches einer Stufe kostet, aber keine Zahl, die sich ins Protokoll schreiben ließe. Bedingung (a) wäre mit einem eigenen Messlauf erfüllbar, der den Abo-Stand leert, und Bedingung (c) ist erfüllt, weil kein Haltegrund vorliegt. Ohne die geforderte Kostenschätzung wäre eine Messung über sechs Stufen mit zwei Durchgängen je Einstellung ein Blindflug auf Kosten des Nutzers, deshalb unterbleibt sie, und die Zahlen mit und ohne Gates fehlen in diesem Bericht.
+Aufgabe 10 wurde nicht ausgeführt, weil die Bedingung (b) des Auftrags zunächst nicht erfüllt war: für den Messknopf gab es keine abrufbare Kostenschätzung. Im Prüfstand stand nur der Satz, dass ein Lauf ein Vielfaches einer Stufe kostet, aber keine Zahl, die sich ins Protokoll schreiben ließe. Bedingung (a) wäre mit einem eigenen Messlauf erfüllbar, der den Abo-Stand leert, und Bedingung (c) ist erfüllt, weil kein Haltegrund vorliegt.
+
+Auf Wunsch von Chris wurde die fehlende Schätzung am 12. Dezember nachgerüstet (Commit `e8616e1`): `server/pruefstand/kosten.ts` rechnet vor jedem der drei Messknöpfe aus, wie viele Läufe es werden und was sie voraussichtlich kosten. Die Tokens kommen als Median der bisherigen Läufe, zuerst aus derselben Kombination aus Aufgabe und Aufbau, sonst aus derselben Vorhabensgröße, sonst aus derselben Aufgabe. Der Preis je Token stammt aus dem Verbrauchsprotokoll, also aus tatsächlich abgerechneten Kosten; fehlt es, gilt der teuerste eingetragene Preis als Obergrenze, und die Anzeige sagt das auch. Gibt es für einen geplanten Lauf keine Erfahrung, steht dort, dass keine Schätzung möglich ist, statt einer erfundenen Zahl. Die Zahlen mit und ohne Gates fehlen trotzdem, denn eine Messung wurde ausdrücklich noch nicht gestartet; Bedingung (b) ist damit erfüllt, sobald jemand den Knopf drückt, und dann steht die Schätzung im Protokoll.
 
 ## Gate-Schalter
 
