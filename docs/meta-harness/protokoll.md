@@ -75,4 +75,4 @@
 4. **Prüflauf.** `npx tsc --noEmit` sauber; `node --test server/test/*.test.ts` 85 Tests grün (6 davon neu);
    `node --test tools/*.test.mjs` nur die bekannte Altlast `server/main.ts` rot (1915 Zeilen bei Grenze 1889).
 | 2026-12-12 | Aufgabe 10: Prüfstand mit und ohne Gates | übersprungen | – | Bedingung (b) fehlt: keine abrufbare Kostenschätzung für den Messknopf (`web/src/Pruefstand.tsx` nennt keine Zahl, `server/pruefstand/` rechnet keine). Bedingung (a) wäre erfüllbar, (c) erfüllt. Ohne Schätzung keine 24 Läufe auf Kosten des Nutzers |
-| 2026-12-12 | Aufgabe 11: Abschlussbericht | fertig | f61bfb5 | Empfehlung nach Entscheidungsregel: 0,0 Prozent mechanisch, also Gates beibehalten und keine weiteren Pakete bauen |
+| 2026-12-12 | Aufgabe 11: Abschlussbericht | fertig | 655415b | Empfehlung nach Entscheidungsregel: 0,0 Prozent mechanisch, also Gates beibehalten und keine weiteren Pakete bauen |
