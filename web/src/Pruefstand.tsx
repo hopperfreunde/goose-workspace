@@ -165,7 +165,7 @@ export function Pruefstand({ notify }: { notify: (t: string) => void }) {
           <button style={css(btn + 'border-color:var(--acc);color:var(--acc)')} disabled={arbeitet || !!(d.verbund && d.verbund.laeuft)} onClick={verbundMessen}>
             {d.verbund && d.verbund.laeuft ? 'läuft …' : 'Verbund messen'}
           </button>
-          <span style={css(sub)} title={herkunft(d.kosten?.verbund)}>Jeder Lauf kostet ein Vielfaches einer Stufe, weil fünf Pakete durch die ganze Architektur gehen.
+          <span style={css(sub)} title={herkunft(d.kosten?.verbund) + ' Bezogen auf die Stufen der letzten Messung; andere Zahlen im Feld ändern die Schätzung.'}>Jeder Lauf kostet ein Vielfaches einer Stufe, weil fünf Pakete durch die ganze Architektur gehen.
             {!!d.kosten?.verbund && <> Geschätzt: {geschaetzt(d.kosten.verbund)}</>}</span>
         </div>
         {d.verbund && d.verbund.laeuft && <div style={css(sub + 'color:var(--acc)')}>{d.verbund.schritt || 'Vorbereitung'}</div>}
