@@ -6,10 +6,38 @@ import * as pruefstand from '../pruefstand/index.ts';
 import * as verbundMessung from '../pruefstand/verbundMessung.ts';
 import * as aufbauMessung from '../pruefstand/aufbauMessung.ts';
 import * as aufbau from '../aufbau.ts';
+import * as kosten from '../pruefstand/kosten.ts';
+import { daten } from '../pruefstand/pfade.ts';
+import * as usage from '../usage.ts';
 import * as hueter from '../hueter.ts';
 import * as werkstatt from '../werkstatt.ts';
 import type { Haupt } from '../main.ts';
 import { WEITER } from './weiter.ts';
+
+// Was ein Knopf voraussichtlich kostet. Die Zahl kommt aus den bisherigen Läufen und dem Verbrauchsprotokoll; sie
+// steht in der Anzeige neben dem Knopf, damit niemand eine Messung im Blindflug startet. Ohne Protokoll und ohne
+// eingetragene Preise bleibt der Preis unbekannt – dann steht das dort, statt einer erfundenen Zahl.
+function kostenschaetzung(haupt: Haupt) {
+  const hist = kosten.historie(daten());
+  let satz: { wert: number | null; obergrenze: boolean } = { wert: null, obergrenze: false };
+  try {
+    const meta = haupt.llMeta();
+    const credits: Record<string, { since?: string } | undefined> = {};
+    for (const [k, a] of Object.entries<any>(meta.accounts || {})) credits[k] = a?.credit;
+    satz = kosten.satz(haupt.preiseOf(meta), usage.usageView(haupt.llDir(), credits, haupt.preiseOf(meta)));
+  } catch { satz = kosten.satz({}, null); }
+  const fest = (k: aufbau.Klasse) => aufbau.ausZahl(hueter.wert('aufbau.' + k));
+  const planAufbau = aufbauMessung.paare(aufbauMessung.AUFGABEN, [], fest)
+    .flatMap((x) => x.stufen.map((id) => ({ aufgabe: x.aufgabe, klasse: x.klasse, aufbau: id })));
+  const stufen = verbundMessung.stand().stufen?.length ? verbundMessung.stand().stufen : [3];
+  const planVerbund = [...stufen.map(() => ({ aufgabe: 'verbund', klasse: 'gross', aufbau: 'geprueft' })), { aufgabe: 'verbund', klasse: 'gross', aufbau: 'solo' }];
+  const planNormal = pruefstand.aufgabenListe().map((a) => ({ aufgabe: a.id }));
+  const schaetze = (laeufe: { aufgabe?: string; klasse?: string; aufbau?: string }[]) => {
+    const s = kosten.schaetze(laeufe, hist, satz);
+    return { ...s, text: kosten.text(s) };
+  };
+  return { aufbau: schaetze(planAufbau), verbund: schaetze(planVerbund), normal: schaetze(planNormal) };
+}
 
 export async function routenPruefstand(haupt: Haupt, req: http.IncomingMessage, res: http.ServerResponse, url: URL, m: string, parts: string[]) {
   if (parts[1] !== 'pruefstand') return WEITER;
@@ -46,6 +74,8 @@ export async function routenPruefstand(haupt: Haupt, req: http.IncomingMessage, 
       // Gegen wen gemessen wird: je Größe genau eine Stufe, nicht alle drei. Ohne diesen Satz steht in der Anzeige nur
       // «Einzelagent gegen tiefe Architektur», und niemand weiß, welche Stufe gemeint ist.
       aufbauGegner: aufbau.gegnerSatz((k) => aufbau.ausZahl(hueter.wert('aufbau.' + k))),
+      // Vor dem Start sichtbar: wie viele Läufe es werden und was sie voraussichtlich kosten (server/pruefstand/kosten.ts).
+      kosten: kostenschaetzung(haupt),
     });
   }
 

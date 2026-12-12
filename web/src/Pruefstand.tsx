@@ -24,7 +24,10 @@ type Verbund = { laeuft: boolean; schritt: string; at: string; stufen: number[];
 type AufbauZug = { aufbau: string; aufgabe: string; klasse: string; at: string; ok: boolean; dauer: number; tokens: number; versuche: number; umfang?: number; beleg?: string };
 type AufbauPaar = { aufgabe: string; klasse: string; pakete: number; stufe: string; stufeName: string };
 type AufbauStand = { laeuft: boolean; schritt: string; at: string; aufgaben: string[]; zuege: AufbauZug[]; text: string; hinweis?: string; plan?: AufbauPaar[] };
-type Daten = { verbund?: Verbund; aufbau?: AufbauStand; aufbauWahl?: string; aufbauGegner?: string; stand: Stand; belege: Beleg[]; leerlauf: { ruhe: boolean; stilleSek: number }; ziel: string; dateien: { key: string; name: string }[]; varianten: Ablage[]; entwuerfe?: Entwurf[]; ablehnungen?: { name: string; grund: string }[]; aufgaben?: Aufgabe[]; bewaehrung?: { jetzt: Offen | null; wartend: Offen[] }; ablage: string; front?: { key: string; eintraege: FrontEintrag[]; pfad: string } };
+// Was ein Messknopf voraussichtlich kostet, bevor jemand ihn drückt. Die Zahl kommt vom Server
+// (server/pruefstand/kosten.ts): Tokens aus den bisherigen Läufen, Preis aus dem Verbrauchsprotokoll.
+type Kosten = { laeufe: number; tokens: number | null; kosten: number | null; proLauf: number | null; obergrenze: boolean; grundlage: string; text: string };
+type Daten = { kosten?: { normal?: Kosten; verbund?: Kosten; aufbau?: Kosten }; verbund?: Verbund; aufbau?: AufbauStand; aufbauWahl?: string; aufbauGegner?: string; stand: Stand; belege: Beleg[]; leerlauf: { ruhe: boolean; stilleSek: number }; ziel: string; dateien: { key: string; name: string }[]; varianten: Ablage[]; entwuerfe?: Entwurf[]; ablehnungen?: { name: string; grund: string }[]; aufgaben?: Aufgabe[]; bewaehrung?: { jetzt: Offen | null; wartend: Offen[] }; ablage: string; front?: { key: string; eintraege: FrontEintrag[]; pfad: string } };
 
 // Die vier Aufbauten in Kurzform. Der Einzelagent ist der Vergleichsmaßstab, die anderen sind die Stufen der tiefen
 // Architektur – in der Anzeige soll stehen, welche Rollen gemeint sind, nicht nur ein Schlüsselwort.
@@ -35,6 +38,10 @@ const btn = 'padding:5px 9px;border:1px solid var(--bd);border-radius:7px;backgr
 const mono = "font-family:'JetBrains Mono',monospace;font-size:11.5px;";
 const inp = 'flex:1 1 120px;min-width:0;padding:4px 7px;border:1px solid var(--bd);border-radius:7px;background:transparent;color:var(--tx);font-size:11.5px;';
 const wann = (iso?: string) => { if (!iso) return ''; const d = new Date(iso); return isNaN(d.getTime()) ? '' : d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) + ' ' + d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }); };
+// Ein Satz zur Schätzung, mit der Herleitung im Tooltip. Fehlt sie, steht dort nichts – eine Lücke ist besser als
+// eine erfundene Zahl.
+const geschaetzt = (k?: Kosten) => !k ? '' : k.text;
+const herkunft = (k?: Kosten) => k ? k.grundlage : '';
 const dauer = (ms: number) => ms < 60000 ? Math.round(ms / 1000) + ' s' : Math.round(ms / 60000) + ' min';
 
 export function Pruefstand({ notify }: { notify: (t: string) => void }) {
@@ -104,6 +111,9 @@ export function Pruefstand({ notify }: { notify: (t: string) => void }) {
           : s.letzterLauf ? <>Letzter Lauf {wann(s.letzterLauf)}: <b>{s.gewaehlt || 'ohne Ergebnis'}</b></> : <>Noch kein Lauf. Gemessen wird mit <span style={css(mono)}>{d.ziel}</span>.</>}
         {' · '}{ruhe}
       </div>
+      {!!d.kosten?.normal && <div style={css(sub)} title={herkunft(d.kosten.normal)}>
+        Geschätzt für einen Lauf über alle Aufgaben: {geschaetzt(d.kosten.normal)}
+      </div>}
       {(d.aufgaben || []).length > 0 && <div style={css(sub)}>
         Gemessen wird in jedem Lauf an: {(d.aufgaben || []).map((a) => a.name.split(':')[0] + ' (' + a.kurz + ')').join(', ')}. Bestanden ist nur, wer alle besteht; eine zusätzliche Aufgabe zu bestehen ist der eigentliche Fortschritt.
         {' '}Jede Stufe vertritt einen Fehler aus echter Arbeit; keine Aufgabe kommt ohne diese Herkunft auf die Leiter.
@@ -155,7 +165,8 @@ export function Pruefstand({ notify }: { notify: (t: string) => void }) {
           <button style={css(btn + 'border-color:var(--acc);color:var(--acc)')} disabled={arbeitet || !!(d.verbund && d.verbund.laeuft)} onClick={verbundMessen}>
             {d.verbund && d.verbund.laeuft ? 'läuft …' : 'Verbund messen'}
           </button>
-          <span style={css(sub)}>Jeder Lauf kostet ein Vielfaches einer Stufe, weil fünf Pakete durch die ganze Architektur gehen.</span>
+          <span style={css(sub)} title={herkunft(d.kosten?.verbund)}>Jeder Lauf kostet ein Vielfaches einer Stufe, weil fünf Pakete durch die ganze Architektur gehen.
+            {!!d.kosten?.verbund && <> Geschätzt: {geschaetzt(d.kosten.verbund)}</>}</span>
         </div>
         {d.verbund && d.verbund.laeuft && <div style={css(sub + 'color:var(--acc)')}>{d.verbund.schritt || 'Vorbereitung'}</div>}
         {d.verbund && d.verbund.zuege.length > 0 && <div style={css('display:flex;flex-direction:column;gap:2px')}>
@@ -190,7 +201,8 @@ export function Pruefstand({ notify }: { notify: (t: string) => void }) {
           <button style={css(btn + 'border-color:var(--acc);color:var(--acc)')} disabled={arbeitet || !!(d.aufbau && d.aufbau.laeuft)} onClick={aufbauMessen}>
             {d.aufbau && d.aufbau.laeuft ? 'läuft …' : 'Einzelagent gegen Aufteilung messen'}
           </button>
-          <span style={css(sub)}>Sechs Läufe: zwei Aufbauten auf drei Größen (2, 3 und 5 Pakete). Jeder Lauf geht durch den Prüfstand wie ein echter Lauf.</span>
+          <span style={css(sub)} title={herkunft(d.kosten?.aufbau)}>Sechs Läufe: zwei Aufbauten auf drei Größen (2, 3 und 5 Pakete). Jeder Lauf geht durch den Prüfstand wie ein echter Lauf.
+            {!!d.kosten?.aufbau && <> Geschätzt: {geschaetzt(d.kosten.aufbau)}</>}</span>
         </div>
         {d.aufbauGegner && <div style={css(sub)}>{d.aufbauGegner}</div>}
         {d.aufbauWahl && <div style={css(sub + 'color:var(--tx)')}>Es gilt: {d.aufbauWahl}.</div>}
