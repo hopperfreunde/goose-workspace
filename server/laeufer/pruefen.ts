@@ -19,6 +19,8 @@ import * as pruefweg from '../pruefweg.ts';
 import * as erfahrung from '../erfahrung.ts';
 import * as hueter from '../hueter.ts';
 import * as urteil from './urteil.ts';
+// Gates (Meta-Harness, Aufgabe 8): nur die JSON-Reparatur greift hier, alles andere bleibt unberührt.
+import { leseGates, urteilMitReparatur } from './gates/verdrahtung.ts';
 import type { Haupt } from '../main.ts';
 
 let haupt: Haupt;
@@ -48,7 +50,7 @@ export async function verify(p: { folder: string }, c: RunCur, st: any, dir?: st
   vorPruefer?.();
   const v = await verifyKriterien(p, c, st, wdir);
   karteMerken(p.folder, c.itemId, pruefkarte.ausBericht({ urteil: v.urteil, info: { mitPruefer: true, abgeschnitten: v.abgeschnitten, kriterien: v.kriterien } }));
-  return { urteil: v.urteil, einwand: v.einwand, text: maschine + v.text, info: { mitPruefer: true, kriterien: v.kriterien, maschine: mr, abgeschnitten: v.abgeschnitten, hinweis: [v.hinweis, groessenHinweis].filter(Boolean).join(' ') || undefined } };
+  return { urteil: v.urteil, einwand: v.einwand, text: maschine + v.text, info: { mitPruefer: true, kriterien: v.kriterien, maschine: mr, abgeschnitten: v.abgeschnitten, jsonRepariert: v.jsonRepariert, hinweis: [v.hinweis, groessenHinweis].filter(Boolean).join(' ') || undefined } };
 }
 // Prüfkarte am Vorhaben ablegen (S10). Sie ist nur ein Merkzettel für die Anzeige: Fehler hier dürfen den Lauf nicht kippen.
 function karteMerken(folder: string, id: string, karte: pruefkarte.Pruefkarte) {
@@ -136,7 +138,7 @@ async function prueferChat(key: string, role: string, messages: any[]): Promise<
   if (typeof txt !== 'string' || !txt.trim()) throw new Error('Der Pruefer hat eine leere Antwort geliefert (Denkbudget aufgebraucht)');
   return txt;
 }
-export async function verifyKriterien(p: { folder: string }, c: RunCur, st: any, wdir = ''): Promise<{ urteil: urteil.Urteil; text: string; kriterien: bericht.Kriterium[]; hinweis?: string; abgeschnitten?: boolean; einwand?: boolean }> {
+export async function verifyKriterien(p: { folder: string }, c: RunCur, st: any, wdir = ''): Promise<{ urteil: urteil.Urteil; text: string; kriterien: bericht.Kriterium[]; hinweis?: string; abgeschnitten?: boolean; einwand?: boolean; jsonRepariert?: boolean }> {
   const doc = plan.readDoc(p.folder, c.itemId);
   // Gemeinsamer Leser (server/kriterien.ts): dieselben Kriterien wie Zähler und Haken, je mit Kennung K1 …
   const liste = kriterien.lesen(doc); const crit = kriterien.alsPrueferListe(liste);
@@ -178,7 +180,7 @@ export async function verifyKriterien(p: { folder: string }, c: RunCur, st: any,
     { role: planRole, grenze: DIFF_MAX / 4, zusatz: KNAPP },
   ].filter((x) => !!x.role);
   const frist = Date.now() + 20 * 60000;
-  let j: any = null; let fehler = '';
+  let j: any = null; let fehler = ''; let reparatur = false;
   for (const anlauf of anlaeufe) {
     if (Date.now() > frist) { fehler += ' Die Frist fuer das Urteil war erreicht.'; break; }
     let text = '';
@@ -189,8 +191,10 @@ export async function verifyKriterien(p: { folder: string }, c: RunCur, st: any,
       if (/nicht erreichbar|abgebrochen|Frist/.test(fehler)) break;
       continue;
     }
-    const urteil = urteilAusJson(text, liste.map((k) => k.id));
-    if (urteil) { j = urteil; break; }
+    // Erst der bisherige Weg. Ist das Gate an, darf die Reparatur einspringen (Zäune, Kommafehler, abgeschnittener
+    // Text). Nur wenn auch sie scheitert, geht es wie bisher mit dem nächsten Anlauf und später der Planerrolle weiter.
+    const auswertung = urteilMitReparatur(text, leseGates(haupt.db.getSetting('gates')).jsonReparatur, (t) => urteilAusJson(t, liste.map((k) => k.id)));
+    if (auswertung.urteil) { j = auswertung.urteil; reparatur = auswertung.repariert; break; }
     fehler = 'Antwort ohne Urteil in JSON (Anfang: ' + text.trim().replace(/\s+/g, ' ').slice(0, 110) + ')';
   }
   if (!j) throw new Error('Der Prüfer hat kein auswertbares Urteil geliefert: ' + fehler);
@@ -237,7 +241,7 @@ export async function verifyKriterien(p: { folder: string }, c: RunCur, st: any,
   const gescheitert = ks.filter((k) => k.erfuellt === false && k.befehl).map((k) => k.k + '\nBefehl: ' + k.befehl + '\nAusgangscode: ' + k.code + '\nLetzte Ausgabe: ' + k.auszug);
   const einwaende = ks.filter((k) => k.einwand).map((k) => k.k + ' ' + String(k.grund).slice(0, 600));
   const zusatz = (gescheitert.length ? '\n\nGescheiterte Befehle im Wortlaut:\n' + gescheitert.join('\n') : '') + (einwaende.length ? '\n\nOhne Beweis, bitte selbst entscheiden:\n' + einwaende.join('\n') : '');
-  return { urteil: e.urteil, einwand: e.urteil !== 'FAIL' && einwaende.length > 0, text: text + zusatz, hinweis: e.urteil === 'UNGEPRUEFT' ? 'Ungeprüft: ' + e.grund + '.' : undefined, abgeschnitten: diff.length > DIFF_MAX, kriterien: ks.map((k, i) => ({ k: String(k?.k || ''), kriterium: String(k?.kriterium || '').slice(0, 300), erfuellt: k?.erfuellt === false ? false : k?.erfuellt === true ? true : null, grund: String(k?.grund || '').slice(0, 300), ...(k?.beleg ? { beleg: k.beleg } : {}), ...(lagen[i]?.gegenprobe ? { gegenprobe: lagen[i].gegenprobe } : {}), ...(k?.fundstelle ? { fundstelle: String(k.fundstelle).slice(0, 300) } : {}) })) };
+  return { urteil: e.urteil, einwand: e.urteil !== 'FAIL' && einwaende.length > 0, jsonRepariert: reparatur, text: text + zusatz, hinweis: e.urteil === 'UNGEPRUEFT' ? 'Ungeprüft: ' + e.grund + '.' : undefined, abgeschnitten: diff.length > DIFF_MAX, kriterien: ks.map((k, i) => ({ k: String(k?.k || ''), kriterium: String(k?.kriterium || '').slice(0, 300), erfuellt: k?.erfuellt === false ? false : k?.erfuellt === true ? true : null, grund: String(k?.grund || '').slice(0, 300), ...(k?.beleg ? { beleg: k.beleg } : {}), ...(lagen[i]?.gegenprobe ? { gegenprobe: lagen[i].gegenprobe } : {}), ...(k?.fundstelle ? { fundstelle: String(k.fundstelle).slice(0, 300) } : {}) })) };
 }
 // Prüferbericht in den Arbeitsverlauf (nur dorthin, nie in Auftragsdateien). Regler laut Chatverhalten, falls eingeschaltet.
 export async function berichtPosten(pid: string, folder: string, id: string, v: Pruefung, diffVon: string, diffBis: string, abschluss: string) {

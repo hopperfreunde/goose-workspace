@@ -112,10 +112,12 @@ export async function fragenErklaeren(folder: string, itemId: string, fragen: st
 // deshalb bedeutet lange Stille: Aufruf hängt oder das Modell läuft in eine Endlosschleife. Nach 4 Minuten Warnung, nach 8 Minuten wird der Schritt beendet.
 export const STILLE_WARN = 240;
  export const STILLE_KILL = 480;
-export function waechter(pid: string, c: RunCur, wtPath: string, label: string): ablauf.Watch {
+export function waechter(pid: string, c: RunCur, wtPath: string, label: string, bremse?: () => string | null): ablauf.Watch {
   const t0 = Date.now(); c.schritt = label; c.stille = 0;
   return {
     quietKillMs: STILLE_KILL * 1000,
+    // Schleifenbremse (Meta-Harness, Aufgabe 8): Sie meldet im Takt dieses Wächters einen Grund, dann endet der Schritt.
+    ...(bremse ? { abbruch: bremse } : {}),
     last: async () => {
       let last = Math.max(t0, usage.lastTs(haupt.llDir(), t0 - 2000));
       try { const st = await haupt.git(wtPath, ['status', '--porcelain', '-z', '--untracked-files=all']); for (const e of st.split('\0')) { const f = e.slice(3).trim(); if (!f) continue; try { last = Math.max(last, fs.statSync(path.join(wtPath, f)).mtimeMs); } catch { /* gelöscht */ } } } catch { /* kein Worktree */ }

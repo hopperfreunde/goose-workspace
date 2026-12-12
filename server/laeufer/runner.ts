@@ -37,6 +37,9 @@ import * as hueterlauf from './hueterlauf.ts';
 import { repoBereit, startGrund } from './repo.ts';
 import * as stopplinie from './stopplinie.ts';
 import * as projektwache from './projektwache.ts';
+// Gates (Meta-Harness, Aufgabe 8): alles Weitere steht in gates/laufgates.ts, hier bleibt nur der Aufruf.
+import * as laufgates from './gates/laufgates.ts';
+import * as mergeLauf from './merge.ts';
 import type { Haupt } from '../main.ts';
 
 let haupt: Haupt;
@@ -515,8 +518,7 @@ export const runner = {
       setNote(pid, 'Direktlauf konnte nicht starten: ' + String(e?.message || e).slice(0, 300));
     }
   },
-  // Direktlauf: eine Umsetzung als Kindprozess im Arbeitszweig, dann Commit, Prüfung der Abnahmekriterien gegen den Diff,
-  // bei FAIL einmal automatisch nachbessern, bei PASS zusammenführen. Alles erscheint im Arbeitsverlauf.
+  // Direktlauf: Umsetzung als Kindprozess im Arbeitszweig, dann Commit, Prüfung gegen den Diff, bei FAIL einmal nachbessern, bei PASS zusammenführen.
   async driveDirect(pid: string) {
     const r = RS(pid); const c = r.cur; const p = haupt.db.project(pid); if (!c || !p || c.modus !== 'direkt' || c.driving) return;
     const wt = c.wt!; const task = (c as any).task || path.join(p.folder, 'plan', 'lauf', c.itemId + '-direkt.md'); const id = c.itemId;
@@ -525,6 +527,9 @@ export const runner = {
     try {
       if (!wt.baseCommit) { wt.base = (await haupt.git(p.folder, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim(); wt.baseCommit = (await haupt.git(p.folder, ['merge-base', wt.base, wt.branch])).trim(); }
       const ident = ['-c', 'user.name=Goose WebUI', '-c', 'user.email=goose-webui@localhost'];
+      // Die Gates gelten je Lauf; die Schleifenbremse liest im Takt des Stillewächters den Ereignispuffer (Befund 2).
+      const g = laufgates.fuer(haupt.db);
+      const schleife = g.schleife(() => haupt.L(ablaufChat(pid)).events, (t) => post(pid, t));
       for (let round = 0; round < 3; round++) {
         if ((c as any).needRun !== false) {
           post(pid, round === 0 && !(c as any).retried ? '… Umsetzung läuft.' : '… Nachbesserung läuft.');
@@ -537,25 +542,27 @@ export const runner = {
           post(pid, '… Teilrezept ' + pf1.name + ' mit ' + (aboStd ? (aboPos > 0 ? 'Zugängen zuerst, Abo ' + aboStd.model + ' als Rückfall, ' : 'Abo ' + aboStd.model + ', Rückfall ') : '') + rollen.anzeigeName(rolleAlias) + '.');
           auftrag.erneuern(p.folder, id, 'direkt', { direkt: direktInfo(p.folder, wt.path) }); // jeder Durchgang bekommt den Auftrag frisch aus dem aktuellen Stand
           let tText = ''; try { tText = fs.readFileSync(task, 'utf8'); } catch { /* */ }
-          const dOpts = { vorspann: await kontext.fuerDirekt(wt.path, tText), maxTurns: an.maxTurns };
-          const ausfuehren = (zug: { provider: string; model: string } | null) => ablauf.runRecipe(haupt.GOOSE_BIN, dir, pf1.datei, { auftrag: task }, wt.path, path.join(p.folder, 'plan', 'rezepte'), an.timeoutMin * 60000, c.procs!, waechter(pid, c, wt.path, 'Nr. ' + c.itemId.slice(2) + ' · Direktlauf'), { ...dOpts, zugang: zug });
+          const dOpts = { vorspann: await g.vorspann(wt.path, tText), maxTurns: an.maxTurns };
+          const ausfuehren = (zug: { provider: string; model: string } | null) => ablauf.runRecipe(haupt.GOOSE_BIN, dir, pf1.datei, { auftrag: task }, wt.path, path.join(p.folder, 'plan', 'rezepte'), an.timeoutMin * 60000, c.procs!, waechter(pid, c, wt.path, 'Nr. ' + c.itemId.slice(2) + ' · Direktlauf', schleife), { ...dOpts, zugang: zug });
           const x = await haupt.lauf(aboKey, ausfuehren, (t) => post(pid, t), (e) => { (c.wer ||= []).push(e); });
           c.schritt = undefined; c.stille = undefined;
           try { fs.appendFileSync(path.join(p.folder, 'plan', 'lauf', id + '.log'), '[' + new Date().toISOString() + '] Direktlauf -> ' + x.res.code + '\n' + x.res.out.slice(-4000) + x.res.err.slice(-2000) + '\n', 'utf8'); } catch { /* */ }
           if (gone()) return;
           if (x.json?.status === 'BLOCKIERT') { (c as any).needRun = true; return this.halt(pid, 'Die Umsetzung meldet blockiert: ' + String(x.json.zusammenfassung || '').slice(0, 300)); }
-          if (x.json?.zusammenfassung) post(pid, '✓ ' + String(x.json.zusammenfassung).slice(0, 500));
+          if (x.json?.zusammenfassung) { (c as any).bericht = String(x.json.zusammenfassung); post(pid, '✓ ' + String(x.json.zusammenfassung).slice(0, 500)); }
+          const ab = g.abbruch(x.res); if (ab) return this.halt(pid, ab);
         }
         (c as any).needRun = true;
         await haupt.git(wt.path, ['add', '-A']); const stx = (await haupt.git(wt.path, ['status', '--porcelain'])).trim();
         if (stx) await haupt.git(wt.path, [...ident, 'commit', '-m', 'Nr. ' + id.slice(2) + ' (Direktlauf)'], 60000);
         const ahead = Number((await haupt.git(p.folder, ['rev-list', '--count', wt.baseCommit + '..' + wt.branch])).trim()) || 0;
+        // Gate 3: behauptet der Bericht Dateien, die im Diff fehlen, gibt es genau eine Korrektur (nie einen Abbruch).
+        if (await g.absolviere({ bericht: String((c as any).bericht || ''), git: haupt.git, folder: p.folder, diff: wt.baseCommit + '..' + wt.branch, melde: (t) => post(pid, t), nachbessern: (t) => { auftrag.erneuern(p.folder, id, 'direkt', { notiz: { art: 'pruefer', text: t }, direkt: direktInfo(p.folder, wt.path) }); (c as any).needRun = true; } }) && round < 2) continue;
         if (!ahead) return this.halt(pid, 'Der Direktlauf hat nichts geändert');
         const mitPruefer = (() => { const it = plan.loadPlan(p.folder).items.find((x) => x.id === id); return !!profile.PROFILE.find((x) => x.id === (it ? profile.effektiv(it) : 'quick'))?.pruefer; })();
         post(pid, '… Maschinelle Prüfung (Typprüfung und Build).'); setNote(pid, 'Maschinelle Prüfung von Nr. ' + id.slice(2));
         const vorPr = () => { post(pid, '… Prüfer kontrolliert die Abnahmekriterien.'); setNote(pid, 'Prüfer kontrolliert die Abnahmekriterien von Nr. ' + id.slice(2)); };
-        let v: Pruefung;
-        const aus = c.prueferAus;
+        let v: Pruefung; const aus = c.prueferAus;
         if (aus) {
           // Der Überwacher hat den Prüfer für dieses Vorhaben abgeschaltet: gebaut ist gebaut, es wird nur noch zusammengeführt.
           post(pid, '◻ Prüfer für Nr. ' + id.slice(2) + ' abgeschaltet (Überwacher), die Abnahme wird nicht noch einmal verlangt.');
@@ -580,13 +587,7 @@ export const runner = {
           if (!(c as any).retried) { (c as any).retried = true; continue; }
           return this.halt(pid, 'Der Prüfer sieht Abnahmekriterien auch nach einer Nachbesserung nicht erfüllt');
         }
-        let merged = '';
-        try {
-          const head = (await haupt.git(p.folder, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim(); const dirty = (await haupt.git(p.folder, ['status', '--porcelain', '--untracked-files=no', '--', '.', ':(exclude)plan'])).trim();
-          if (head === wt.base && !dirty && mergeErlaubt() && !v.einwand) { await haupt.git(p.folder, [...ident, 'merge', '--no-ff', '-m', 'Merge ' + wt.branch + ' (Goose Weboberfläche)', wt.branch], 120000); const sn = await projektstand.setzen(haupt.git, p.folder, [id], 'Standard'); merged = ' In ' + wt.base + ' zusammengeführt' + (sn ? ', Projekt Stand ' + sn : '') + '.'; }
-          else merged = ' Zweig ' + wt.branch + ' wartet auf Übernahme (' + (v.einwand ? 'Einwand des Prüfers, du entscheidest' : head !== wt.base ? 'anderer Zweig ausgecheckt' : dirty ? 'ungesicherte Änderungen im Projektordner' : mergeAus()) + ').';
-        } catch (e: any) { try { await haupt.git(p.folder, ['merge', '--abort']); } catch { /* */ } merged = ' Merge fehlgeschlagen, Zweig ' + wt.branch + ' bleibt liegen: ' + String(e.message).slice(0, 120); }
-        if (merged.startsWith(' In ')) { try { await haupt.git(p.folder, ['worktree', 'remove', '--force', wt.path], 60000); } catch { /* */ } }
+        const merged = await mergeLauf.zusammenfuehren({ git: haupt.git, folder: p.folder, ident, id, wt, einwand: v.einwand, erlaubt: mergeErlaubt(), ausGrund: mergeAus(), stand: async (f, ids) => String((await projektstand.setzen(haupt.git, f, ids, 'Standard')) ?? '') || null });
         this.pause(c);
         await berichtPosten(pid, p.folder, id, v, wt.baseCommit, wt.branch, 'Nr. ' + id.slice(2) + ' umgesetzt.' + merged);
         // Spätere Vorhaben sollen nicht auf einem Stand ohne diese Arbeit weiterbauen: die Reihe hält nach diesem an.

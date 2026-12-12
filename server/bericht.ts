@@ -16,7 +16,7 @@ export type BerichtDaten = {
 };
 export type Stufe = 'einfach' | 'mittel' | 'fach';
 // Was die Prüfung im Läufer zusätzlich zum Urteil mitliefert
-export type PruefInfo = { mitPruefer: boolean; kriterien: Kriterium[]; maschine: BerichtDaten['maschine']; hinweis?: string; abgeschnitten?: boolean };
+export type PruefInfo = { mitPruefer: boolean; kriterien: Kriterium[]; maschine: BerichtDaten['maschine']; hinweis?: string; abgeschnitten?: boolean; jsonRepariert?: boolean };
 
 // Abnahmekriterien aus der Beschreibung (für Läufe ohne Prüfer: dann prüft Chris sie selbst)
 function kriterienAus(doc: string): string[] {

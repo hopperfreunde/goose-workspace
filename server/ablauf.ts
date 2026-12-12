@@ -7,9 +7,10 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { extractJson } from './planner.ts';
 import * as werkstatt from './werkstatt.ts';
 
-export type Res = { code: number; out: string; err: string; timedOut: boolean; stalled?: boolean };
+export type Res = { code: number; out: string; err: string; timedOut: boolean; stalled?: boolean; abbruch?: string };
 // Stillewächter: last() liefert den Zeitpunkt der letzten erkennbaren Aktivität (ms), onTick bekommt alle 10 s die Stille in Sekunden, bei quietKillMs ohne Aktivität wird der Prozess beendet
-export type Watch = { quietKillMs: number; last: () => Promise<number> | number; onTick?: (quietSec: number) => void };
+// abbruch (Meta-Harness, Aufgabe 8): Liefert der Wächter einen Grund, wird der Schritt wie bei der Stille beendet; der Grund steht danach in Res.abbruch.
+export type Watch = { quietKillMs: number; last: () => Promise<number> | number; onTick?: (quietSec: number) => void; abbruch?: () => string | null };
 
 // Zeilenenden: Die Arbeitsordner der Läufe bekommen LF statt CRLF (core.autocrlf=false nur für diese Kindprozesse). Das Edit Werkzeug von Goose vergleicht Text genau; mehrzeilige Ersetzungen mit LF fanden in CRLF Dateien nie eine Stelle (am 21.11. Auslöser der Fehlerkette vor der Endlosschleife).
 // Läuft ein Kindprozess und liefert Ausgabe und Exit Code, ohne bei Code ungleich 0 abzubrechen (agentctl meldet FAIL so)
@@ -19,16 +20,22 @@ export function exec(cmd: string, args: string[], cwd: string, timeoutMs: number
     // ohne das überlebte ein hängender Gradle- oder Kotlin-Bau das Ende der Zeitgrenze und blockierte den nächsten Lauf.
     const p = spawn(cmd, args, { cwd, windowsHide: true, detached: process.platform !== 'win32', env: { ...process.env, GIT_TERMINAL_PROMPT: '0', PYTHONIOENCODING: 'utf-8', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.autocrlf', GIT_CONFIG_VALUE_0: 'false', ...env } });
     track?.add(p);
-    let out = ''; let err = ''; let timedOut = false; let stalled = false; let busy = false;
+    let out = ''; let err = ''; let timedOut = false; let stalled = false; let busy = false; let abbruch: string | undefined;
     p.stdout.on('data', (d) => { out += d.toString(); if (out.length > 2_000_000) out = out.slice(-1_000_000); });
     p.stderr.on('data', (d) => { err += d.toString(); if (err.length > 200_000) err = err.slice(-100_000); });
     const t = setTimeout(() => { timedOut = true; kill(p); }, timeoutMs);
     p.on('error', (e) => { err += String(e.message); });
     const w = watch ? setInterval(async () => {
       if (busy || stalled) return; busy = true;
-      try { const last = Math.max(0, Number(await watch.last()) || 0); const q = Math.max(0, Math.round((Date.now() - last) / 1000)); watch.onTick?.(q); if (q * 1000 >= watch.quietKillMs) { stalled = true; kill(p); } } catch { /* Wächter darf den Lauf nie stören */ } finally { busy = false; }
+      try {
+        const last = Math.max(0, Number(await watch.last()) || 0); const q = Math.max(0, Math.round((Date.now() - last) / 1000)); watch.onTick?.(q);
+        // Die Schleifenbremse meldet sich hier: ein wiederholter Aufruf beendet den Schritt, aber erst nach dem Stillewächter-Takt.
+        const grund = watch.abbruch ? watch.abbruch() : null;
+        if (grund) { abbruch = grund; stalled = true; kill(p); }
+        else if (q * 1000 >= watch.quietKillMs) { stalled = true; kill(p); }
+      } catch { /* Wächter darf den Lauf nie stören */ } finally { busy = false; }
     }, 10000) : null;
-    p.on('close', (code) => { clearTimeout(t); if (w) clearInterval(w); track?.delete(p); resolve({ code: code ?? -1, out, err, timedOut, stalled }); });
+    p.on('close', (code) => { clearTimeout(t); if (w) clearInterval(w); track?.delete(p); resolve({ code: code ?? -1, out, err, timedOut, stalled, abbruch }); });
   });
 }
 // Ganzen Prozessbaum beenden (goose startet eigene Unterprozesse, gradlew einen Daemon und einen Übersetzer).
