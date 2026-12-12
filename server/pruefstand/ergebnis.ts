@@ -6,7 +6,7 @@
 // Frage, ob sich die Aufteilung in Planer, Umsetzer und Prüfer überhaupt rechnet – ein Kandidat zur Übernahme ist er
 // nie, deshalb steht er außerhalb des Urteils.
 export type Variante = { slug: string; name: string; herkunft: 'jetzt' | 'hueter' | 'ablage' | 'rueckprobe' | 'vergleich'; key?: string; dateien: Record<string, string>; solo?: boolean };
-export type AufgabeTeil = { id: string; name: string; ok: boolean; punkte: number; dauer: number; versuche: number; pakete: number; fehler?: string; beleg?: string; treffer?: number };
+export type AufgabeTeil = { id: string; name: string; ok: boolean; punkte: number; dauer: number; versuche: number; pakete: number; fehler?: string; beleg?: string; treffer?: number; modellstand?: string; fehlerklasse?: 'INFRA' | 'MODELL' | 'UNKLAR'; gewertet?: boolean };
 // «tokens» ist der Verbrauch während dieses Durchgangs, aus dem LiteLLM-Protokoll gelesen. Er entscheidet nicht über
 // den Sieg – das tut die Trefferquote –, sondern hat ein Veto: eine Fassung, die eine Aufgabe häufiger besteht, aber
 // dafür ein Vielfaches kostet, ist im Alltag kein Fortschritt.
@@ -22,6 +22,9 @@ export type Ergebnis = {
   // Die Zahl der geänderten Codezeilen (server/pruefstand/umfang.ts). Sie rauscht nicht wie Tokens und Zeit und ist
   // deshalb der einzige Aufwandswert, der schon nach wenigen Durchgängen einen Unterschied belegen kann.
   umfang?: number;
+  // Gleich zu gleich messen (Aufgabe 3): welcher Modellstand in diesem Versuch geantwortet hat, wie ein Fehlschlag
+  // einzuordnen ist (INFRA wiederholen und nicht werten, MODELL werten) und ob er als Messwert zählt.
+  modellstand?: string; fehlerklasse?: 'INFRA' | 'MODELL' | 'UNKLAR'; gewertet?: boolean;
   // Die Kennung des Prüfstandslaufs, in dem diese Messung entstand. Zwei Fassungen lassen sich nur vergleichen, wenn
   // sie im selben Lauf gemessen wurden; daran hängt das Urteil (server/pruefstand/streuung.ts).
   lauf?: string;
@@ -33,7 +36,10 @@ export function punkte(ok: boolean, versuche: number, dauer: number) {
   return (ok ? 100 : 0) - Math.min(6, versuche) * 6 - Math.min(20, Math.round(dauer / 60000));
 }
 
-export const teil = (r: Ergebnis): AufgabeTeil => ({ id: r.slug, name: r.variante, ok: r.ok, punkte: r.punkte, dauer: r.dauer, versuche: r.versuche, pakete: r.pakete, fehler: r.fehler, beleg: r.beleg });
+export const teil = (r: Ergebnis): AufgabeTeil => ({
+  id: r.slug, name: r.variante, ok: r.ok, punkte: r.punkte, dauer: r.dauer, versuche: r.versuche, pakete: r.pakete,
+  fehler: r.fehler, beleg: r.beleg, modellstand: r.modellstand, fehlerklasse: r.fehlerklasse, gewertet: r.gewertet,
+});
 
 // Das Ergebnis eines Laufs aus den gemessenen Aufgaben. Wird an zwei Stellen gebraucht: am Ende des ganzen Laufs und
 // beim Vorab-Abbruch nach der leichtesten Stufe. «vorab» markiert den zweiten Fall, damit ein kurzer Lauf in der
@@ -53,6 +59,12 @@ export function zusammen(teile: Ergebnis[], v: Variante, vorab = false, teilweis
     ...(teile.some((r) => r.umfang != null) ? { umfang: teile.reduce((s, r) => s + (r.umfang || 0), 0) } : {}),
     ...(vorab ? { vorab: true } : {}),
     ...(teilweise ? { teilweise: true } : {}),
+    // Ein Stand gilt nur, wenn ihn alle Versuche des Laufs teilen. Sonst bleibt er weg und der Lauf wird mit nichts
+    // verglichen – ein gemittelter Stand würde eine Vergleichbarkeit behaupten, die es nicht gibt.
+    modellstand: teile.length && teile.every((r) => r.modellstand && r.modellstand === teile[0].modellstand) ? teile[0].modellstand : undefined,
+    // Zählt der ganze Lauf als Messwert? Nur wenn jeder Versuch gewertet wurde; ein nicht gewerteter Versuch (INFRA
+    // nach den Wiederholungen) macht die Quote des Laufs unbrauchbar, nicht die des Versuchs.
+    gewertet: teile.every((r) => r.gewertet !== false),
     fehler: schlecht ? '[' + schlecht.variante + '] ' + (schlecht.fehler || 'nicht bestanden') : undefined,
     beleg: schlecht?.beleg,
     aufgaben: teile.map(teil),

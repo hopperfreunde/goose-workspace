@@ -9,6 +9,8 @@ import * as parallel from '../parallel.ts';
 import * as aufbau from '../aufbau.ts';
 import * as usage from '../usage.ts';
 import * as aufgabe from './aufgabe.ts';
+import * as versuchsstand from './versuchsstand.ts';
+import { mitWiederholung } from '../laeufer/gates/fehlerklasse.ts';
 import { punkte, zusammen, teil, type Ergebnis, type Variante } from './ergebnis.ts';
 import * as umfang from './umfang.ts';
 import { artVon, grundAusfuehrlich } from '../laeufer/abnahmefehler.ts';
@@ -90,7 +92,14 @@ export async function spiele(h: Haupt, v: Variante, arbeitsordner: string, rezep
   const teile: Ergebnis[] = [];
   const liste = nur && nur.length ? [...aufgabe.aufgaben(), ...aufgabe.zusatz()].filter((a) => nur.includes(a.id)) : aufgabe.aufgaben();
   for (const a of liste) {
-    const r = await spieleAufgabe(h, v, path.join(arbeitsordner, a.id), rezeptquelle, weiter, a, gang);
+    // Der Versuch läuft über die Wiederholung: ein Infrastrukturfehler (429, kein Modellaufruf, leere Antwort) wird
+    // bis zu zweimal wiederholt, mit den Wartezeiten aus Aufgabe 1, und danach als «nicht gewertet» geführt. Er
+    // erscheint dann in keiner Quote – ein Aussetzer der Leitung ist kein Urteil über das Rezept.
+    const w = await mitWiederholung(
+      () => spieleAufgabe(h, v, path.join(arbeitsordner, a.id), rezeptquelle, weiter, a, gang),
+      (x) => x.fehlerklasse || null,
+    );
+    const r = { ...w.ergebnis, gewertet: w.gewertet };
     teile.push(r);
     // Wer mittendrin Platz machen muss, bricht den ganzen Lauf ab: halbe Messungen sind nicht vergleichbar.
     if (r.abgebrochen) return { ...r, aufgaben: teile.map(teil) };
@@ -107,12 +116,14 @@ export async function spiele(h: Haupt, v: Variante, arbeitsordner: string, rezep
 // Der Verbrauch während eines Durchgangs, aus dem LiteLLM-Protokoll. Während der Prüfstand läuft, arbeitet niemand
 // sonst (er ist Gast), deshalb gehört das Fenster zu diesem Lauf. Fehlt das Protokoll oder die Angabe am Haupt, bleibt
 // der Wert 0 und das Aufwandsurteil stützt sich allein auf die Dauer.
-function tokensSeit(h: Haupt, seit: number): number {
+// Das Fenster liefert zugleich die Modelle, die in diesem Versuch geantwortet haben; daraus entsteht der Modellstand
+// für die Gleich-zu-gleich-Messung (Aufgabe 3, server/messung.ts).
+function fenster(h: Haupt, seit: number): versuchsstand.Fenster {
   try {
     const dir = typeof (h as any).llDir === 'function' ? (h as any).llDir() : '';
-    if (!dir) return 0;
-    return Math.round(usage.sumWindow(dir, seit, Date.now()).tok);
-  } catch { return 0; }
+    if (!dir) return versuchsstand.leeresFenster();
+    return usage.sumWindow(dir, seit, Date.now());
+  } catch { return versuchsstand.leeresFenster(); }
 }
 
 // Eine Aufgabe für eine Rezeptfassung im Sandkasten durchspielen.
@@ -121,7 +132,12 @@ async function spieleAufgabe(h: Haupt, v: Variante, arbeitsordner: string, rezep
   const roh: Ergebnis = { variante: a.name, slug: a.id, herkunft: v.herkunft, ok: false, punkte: 0, dauer: 0, versuche: 0, pakete: 0 };
   const ende = (x: Partial<Ergebnis>): Ergebnis => {
     const r = { ...roh, ...x }; r.dauer = Date.now() - t0; r.punkte = punkte(r.ok, r.versuche, r.dauer);
-    r.tokens = tokensSeit(h, t0);
+    const u = fenster(h, t0);
+    r.tokens = Math.round(u.tok);
+    // Modellstand und Fehlerklasse gehören zum Versuch, nicht zur Anzeige: an ihnen entscheidet sich später, ob dieser
+    // Lauf überhaupt als Messwert zählt und mit welchen Läufen er verglichen werden darf.
+    r.modellstand = versuchsstand.standAus(u);
+    r.fehlerklasse = versuchsstand.klasse(r, u) || undefined;
     // Eine Zeile für den Aufbau (server/aufbau.ts): welcher Aufbau diese Aufgabe gespielt hat, ob sie bestand und was
     // sie gekostet hat. Hier und nicht im Messblock weiter unten, weil erst hier feststeht, ob der Lauf bestanden ist.
     // Abgebrochene Läufe zählen nicht: sie sagen nichts über den Aufbau, nur über die Zeit, die jemand hatte.

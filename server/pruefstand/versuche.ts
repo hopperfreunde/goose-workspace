@@ -8,6 +8,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { daten } from './pfade.ts';
+import * as messung from '../messung.ts';
 
 export type Versuch = {
   at: string;
@@ -21,7 +22,17 @@ export type Versuch = {
   punkte: number;
   klasse?: string;        // Fehlerklasse aus der Diagnose
   aufgaben?: { id: string; ok: boolean }[];
+  // Gleich zu gleich messen (Aufgabe 3): Stand der Modelle, Einordnung des Fehlschlags und ob er als Messwert zählt.
+  // Alle drei Felder sind freiwillig, damit alte Zeilen gültig bleiben.
+  modellstand?: string;
+  fehlerklasse?: 'INFRA' | 'MODELL' | 'UNKLAR';
+  gewertet?: boolean;
 };
+
+// Eine gelesene Zeile mit den Feldern, die erst Aufgabe 3 einführt: alt heißt «unbekannt» und «gewertet». Damit
+// müssen weder alte Dateien noch alte Aufrufer angepasst werden, und der Vergleich kann trotzdem erkennen, dass er
+// eine solche Zeile nicht mit einer anderen vergleichen darf.
+function mitStand(v: Versuch): Versuch { return { ...v, modellstand: messung.stand(v), gewertet: messung.wirdGewertet(v) }; }
 
 const datei = () => path.join(daten(), 'versuche.jsonl');
 const GRENZE = 120;
@@ -48,7 +59,7 @@ export function merke(v: Versuch): void {
 export function lies(hoechstens = GRENZE): Versuch[] {
   let roh = ''; try { roh = fs.readFileSync(datei(), 'utf8'); } catch { return []; }
   return roh.split(/\r?\n/).filter(Boolean).slice(-hoechstens)
-    .map((l) => { try { const v = JSON.parse(l); return v && typeof v === 'object' && typeof v.stempel === 'string' ? v as Versuch : null; } catch { return null; } })
+    .map((l) => { try { const v = JSON.parse(l); return v && typeof v === 'object' && typeof v.stempel === 'string' ? mitStand(v as Versuch) : null; } catch { return null; } })
     .filter(Boolean) as Versuch[];
 }
 
@@ -69,10 +80,13 @@ const dateien = (v: Versuch) => (v.dateien || []).map((k) => k.replace(/^subreci
 // Für den Hüter: was in dieser Richtung schon versucht wurde, neueste zuerst. Mit Fehlerklasse und Ausgang, damit er
 // eine andere Stelle probiert statt denselben Gedanken neu zu formulieren.
 export function hinweis(key: string, hoechstens = 6): string {
-  const passend = lies().filter((v) => (v.dateien || []).some((d) => d === key || d === key.replace(/\.ya?ml$/i, '')));
+  const passend = lies().filter((v) => (v.dateien || []).some((d) => d === key || d === key.replace(/\.ya?ml$/i, '')))
+    // Der Belegkasten: Infrastrukturfehler bleiben draußen, weil sie nichts über das Rezept sagen. Unklare bleiben
+    // stehen, aber mit Kennzeichen – eine Lehre lässt sich daraus nicht ziehen, eine Wiederholung schon.
+    .filter((v) => messung.belegkasten([v]).length > 0 || v.ok);
   return passend.slice(-hoechstens).reverse()
     .map((v) => '- ' + wann(v.at) + ' «' + v.name + '» auf ' + dateien(v) + ' · ' + (v.ok ? 'bestanden' : 'gescheitert')
-      + (v.klasse ? ' (' + v.klasse + ')' : '') + (v.grund ? ': ' + v.grund : ''))
+      + (v.fehlerklasse === 'UNKLAR' ? ' (unklar)' : '') + (v.klasse ? ' (' + v.klasse + ')' : '') + (v.grund ? ': ' + v.grund : ''))
     .join('\n');
 }
 

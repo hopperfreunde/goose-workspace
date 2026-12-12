@@ -19,6 +19,7 @@ import * as leiter from './leiter.ts';
 import * as plan from './plan.ts';
 import * as werkstatt from './werkstatt.ts';
 import * as parallel from './parallel.ts';
+import * as messung from './messung.ts';
 
 export type Regler = { schluessel: string; name: string; min: number; max: number; jetzt: number; zweck: string; ruht?: boolean; namen?: string[] };
 
@@ -139,7 +140,9 @@ export type OffenRezept = Offen & { key: string; von: number; nach: number; roll
 // «warteschlange» gibt es, weil pro Lauf oft ein ganzer Rezeptsatz übernommen wird (Umsetzer und Prüfer zusammen),
 // aber immer nur eine Fassung gleichzeitig bewertet werden kann: eine Messung zur Zeit, sonst lässt sich Ursache
 // und Wirkung nicht mehr trennen. Die übrigen Fassungen warten und kommen danach an die Reihe.
-export type Stand = { zaehler: number; seitAenderung: number; letzterVorschlag: number; offen: OffenZahl | null; offenRezept: OffenRezept | null; warteschlange: OffenRezept[] };
+// «profilGemeldet» hält den Modellstand, für den der Hüter schon «neues Profil, noch keine Messung» gesagt hat:
+// sonst stünde diese Meldung nach jedem Lauf erneut im Protokoll.
+export type Stand = { zaehler: number; seitAenderung: number; letzterVorschlag: number; offen: OffenZahl | null; offenRezept: OffenRezept | null; warteschlange: OffenRezept[]; profilGemeldet?: string };
 
 // Welche Fassung ist gerade die Datei? Die höchste Nummer im Fassungsverzeichnis. Ein Zurücksetzen legt ebenfalls
 // eine neue Fassung an, deshalb ist das immer der geltende Stand.
@@ -165,6 +168,7 @@ export function stand(): Stand {
     offen: o && typeof o === 'object' && typeof o.schluessel === 'string' ? { schluessel: String(o.schluessel), alt: Number(o.alt), neu: Number(o.neu), at: String(o.at || ''), quoteVorher: Number(o.quoteVorher) || 0, versucheVorher: Number(o.versucheVorher) || 0 } : null,
     offenRezept: offenRezept && gilt(offenRezept) ? offenRezept : null,
     warteschlange: wartend.filter(gilt),
+    profilGemeldet: typeof j?.profilGemeldet === 'string' ? j.profilGemeldet : undefined,
   };
 }
 
@@ -295,11 +299,14 @@ async function parallelPruefen(h: Haken) {
 
 async function bewerten(h: Haken, st: Stand) {
   const o = st.offen!; const es = alleEintraege(h.folders);
-  const nach = es.filter((e) => String(e.at) >= o.at); const vor = es.filter((e) => String(e.at) < o.at).slice(-12);
-  const qn = quote(nach); const qv = vor.length ? quote(vor) : o.quoteVorher;
+  // Nur gleicher Modellstand wird verglichen (Aufgabe 3): sonst sähe ein Modellwechsel wie ein Rückfall der gedrehten
+  // Stellschraube aus, und der Hüter nähme eine Zahl zurück, die nichts damit zu tun hat.
+  const v = messung.vorNach(es, o.at);
+  const nach = v.nach;
+  const qn = v.quote; const qv = v.vor.length ? messung.quote(v.vor).quote : o.quoteVorher;
   // Ohne Messdaten wird nichts behauptet: die Änderung bleibt stehen, die Bewertung wartet auf den nächsten Lauf.
   if (nach.length < MINDESTVERSUCHE) { st.seitAenderung = st.zaehler - 1; return; }
-  const belegt = rueckfallBelegt(qv, nach.filter((e) => e.erfolg).length, nach.length);
+  const belegt = rueckfallBelegt(qv, v.erfolge, nach.length);
   if (!belegt && qn < qv - 0.05 && nach.length < HOECHSTVERSUCHE) { st.seitAenderung = st.zaehler - 1; return; }
   if (belegt) {
     const r = stellen(o.schluessel, o.alt, 'Rücknahme durch den Hüter, Erfolg von ' + qv + ' auf ' + qn + ' gefallen');
@@ -318,12 +325,26 @@ async function bewerten(h: Haken, st: Stand) {
 async function bewerteRezept(h: Haken, st: Stand) {
   const o = st.offenRezept!; const es = alleEintraege(h.folders);
   const m = o.rolle;
-  const nach = es.filter((e) => String(e.rolle || '').replace(/^rolle-/, '') === m && String(e.at) >= o.at);
-  const vor = es.filter((e) => String(e.rolle || '').replace(/^rolle-/, '') === m && String(e.at) < o.at).slice(-12);
+  // Verglichen wird nur mit Zeilen desselben Modellstands (Aufgabe 3). Ein Ausweichmodell in einem einzelnen Lauf
+  // gehörte sonst zur Quote, und die Fassung trüge die Schuld für ein Modell.
+  const v = messung.vorNach(es.filter((e) => String(e.rolle || '').replace(/^rolle-/, '') === m), o.at);
+  const nach = v.nach;
   if (nach.length < MINDESTVERSUCHE) { st.seitAenderung = st.zaehler - 1; return; }
-  const qn = quote(nach); const qv = vor.length ? quote(vor) : o.quoteVorher;
+  // Dauerhafter Modellwechsel: für diesen Stand gibt es noch keine Zeile vor der Änderung. Dann wird nichts
+  // verglichen und nichts zurückgenommen; der Hüter sagt es einmal und wartet weiter.
+  if (v.neu) {
+    if (st.profilGemeldet !== v.referenz) {
+      st.profilGemeldet = v.referenz;
+      schreib(standDatei(), JSON.stringify(st, null, 2) + '\n');
+      h.post('🆕 Hüter: neues Profil, noch keine Messung. Die Rolle ' + m + ' läuft unter ' + v.referenz
+        + '; die Fassung ' + o.key + ' bleibt stehen, verglichen wird erst mit derselben Modellbesetzung.');
+    }
+    st.seitAenderung = st.zaehler - 1;
+    return;
+  }
+  const qn = v.quote; const qv = v.vor.length ? messung.quote(v.vor).quote : o.quoteVorher;
   const prozent = (x: number) => Math.round(x * 100);
-  const erfolge = nach.filter((e) => e.erfolg).length;
+  const erfolge = v.erfolge;
   const belegt = rueckfallBelegt(qv, erfolge, nach.length);
   // Sieht es schlechter aus, ist aber noch nicht belegt, wird weiter gemessen statt vorschnell entschieden. Nur wenn
   // sich auch nach HOECHSTVERSUCHE Versuchen nichts zeigt, bleibt die Fassung stehen.

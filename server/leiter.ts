@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as ll from './litellm.ts';
 import * as usage from './usage.ts';
+import { modellstand } from './laeufer/gates/modellstand.ts';
 
 export type Stufe = { nr: number; rolle: string; name: string; warum: string };
 
@@ -60,6 +61,9 @@ export function versucheSichern(folder: string): number {
 export type Eintrag = {
   at: string; paket: string; versuch: number; stufe: number; rolle: string; modell: string;
   erfolg: boolean; tokens: number; dauerS: number; kosten: number;
+  // Modellstand dieses Versuchs (<rolle>:<modelle>). Nur Läufe mit gleichem Stand dürfen als Erfolgsquote
+  // verglichen werden; fehlt die Angabe, gilt der Lauf als «unbekannt» (Aufgabe 3, server/messung.ts).
+  modellstand?: string;
 };
 const datei = (folder: string) => path.join(folder, 'plan', 'leiter.jsonl');
 
@@ -71,12 +75,16 @@ export function merken(folder: string, e: Eintrag) {
 // Laufen zwei Pakete derselben Stufe gleichzeitig, teilen sie sich das Fenster; die Erfolgsquote bleibt brauchbar.
 export function messe(folder: string, dir: string, e: { paket: string; versuch: number; stufe: Stufe; seit: number; erfolg: boolean }) {
   let tok = 0; let kosten = 0; let modell = alias(e.stufe.rolle);
+  // Die Modelle dieses Versuchs, für den Modellstand: sprang ein Ausweichmodell ein, stehen zwei Namen darin.
+  let stand = modellstand(alias(e.stufe.rolle), []);
   try {
     const u = usage.sumWindow(dir, e.seit, Date.now());
     const g = u.roles[modell]; if (g) { tok = Math.round(g.tok); kosten = Math.round(g.cost * 10000) / 10000; }
     const mm = Object.values(u.modelle).find((x: any) => x.rolle === modell); if (mm) modell = String((mm as any).modell);
+    const ms = Object.values(u.modelle).filter((x: any) => x.rolle === alias(e.stufe.rolle)).map((x: any) => String(x.modell));
+    if (ms.length) stand = modellstand(alias(e.stufe.rolle), ms);
   } catch { /* ohne Protokoll bleibt die Zeile ohne Tokens */ }
-  merken(folder, { at: new Date(e.seit).toISOString(), paket: e.paket, versuch: e.versuch, stufe: e.stufe.nr, rolle: e.stufe.rolle, modell, erfolg: e.erfolg, tokens: tok, dauerS: Math.round((Date.now() - e.seit) / 1000), kosten });
+  merken(folder, { at: new Date(e.seit).toISOString(), paket: e.paket, versuch: e.versuch, stufe: e.stufe.nr, rolle: e.stufe.rolle, modell, erfolg: e.erfolg, tokens: tok, dauerS: Math.round((Date.now() - e.seit) / 1000), kosten, modellstand: stand });
 }
 
 export function lies(folder: string): Eintrag[] {
