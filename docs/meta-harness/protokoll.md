@@ -31,3 +31,29 @@
    Grenze 1889), unabhängig von dieser Aufgabe.
 | 2026-12-12 | Aufgabe 4: Schleifenbremse | fertig | b020fb4 | eine Auslegung: nur fehlerhafte Aufrufe zählen in die Schwellen (Erfolge haben eine eigene Signatur, damit «wiederhole das nicht» nicht auf normaler Arbeit anschlägt) |
 | 2026-12-12 | Aufgabe 5: JSON Reparatur | fertig | 0ae807f | Reparaturen werden schrittweise angewandt und nach jeder Stufe erneut geparst; dadurch wird eine gültige Zeichenkette nie durch eine weitere Stufe beschädigt |
+| 2026-12-12 | Aufgabe 6: Abschlussgate | fertig | 9db853d | eine Auslegung: nur Sätze mit Änderungsverb gelten als Behauptung, verneinte Sätze und bloße Beispiele lösen nichts aus |
+| 2026-12-12 | Aufgabe 7: Umgebungsschnappschuss | fertig | 0e0f67d | eine Auslegung: ein Fehler im Schnappschuss darf den Lauf nicht aufhalten, der Vorspann bleibt dann unverändert |
+| 2026-12-12 | Aufgabe 8: Verdrahtung hinter Schaltern | fertig | 20a4b38 | Auslegungen siehe unten |
+
+## Auslegungen zu Aufgabe 8
+
+1. **Welcher Weg für die Schleifenbremse gilt: der Beobachter, nicht der Ereignisstrom.** Der Rezeptlauf startet
+   Goose als Kindprozess (`goose run --recipe … -q`). Dessen Werkzeugaufrufe erreichen den Server nicht als
+   Ereignisstrom; `l.events` füllt sich nur bei Sitzungen, die der Server selbst führt (Befund 2). Der Beobachter
+   (`server/laeufer/gates/beobachter.ts`) liest deshalb im Takt des Stillewächters (alle 10 Sekunden) den
+   Ereignispuffer des Arbeitsverlaufs und erzeugt daraus `Werkzeugereignis`-Objekte. Grenze, ehrlich benannt: Für
+   einen reinen Kindprozesslauf ohne Sitzung im Server bleibt der Puffer leer, dann meldet die Bremse nichts.
+2. **Abbruch statt Warnung.** Der Stillewächter hat dafür ein Feld `abbruch` bekommen (`server/ablauf.ts`): liefert es
+   einen Grund, wird der Schritt wie bei der Stille beendet, und `Res.abbruch` trägt den Grund. Im Läufer endet der
+   Lauf dann mit „Schleifenbremse (Abbruchart schleife)"; gewertet wird das als Modellfehler, nicht als Infrastruktur.
+3. **Kein Abbruch durch das Abschlussgate.** Es gibt höchstens eine Korrektur je Lauf, über den vorhandenen
+   Nachbesserungsweg. Ohne Bericht oder ohne Behauptung passiert nichts.
+4. **Ein Lesezeitpunkt je Lauf.** Die Schalter werden einmal beim Start des Direktlaufs gelesen; ein Umschalten mitten
+   im Lauf wirkt erst beim nächsten.
+5. **Zwei neue Dateien wegen der Größensperre.** Die Gate-Logik je Lauf liegt in `gates/laufgates.ts`, das
+   Zusammenführen nach bestandener Prüfung in `laeufer/merge.ts` (verhaltensgleich ausgelagert). `runner.ts` bleibt
+   damit bei 600 Zeilen, der Sperre entsprechend.
+6. **Prüflauf.** `npx tsc --noEmit` sauber; `node --test server/test/*.test.ts` 79 Tests grün, darunter der Beweis,
+   dass bei ausgeschaltetem Gate die Gate-Funktion nicht aufgerufen wird, und ein echter Prozessabbruch durch die
+   Schleifenbremse (rund 10 Sekunden Laufzeit). `node tools/groesse.mjs` meldet nur noch die bekannte Altlast
+   `server/main.ts` (1915 Zeilen bei Grenze 1889), unabhängig von dieser Aufgabe.
