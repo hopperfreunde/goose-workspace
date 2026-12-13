@@ -11,6 +11,10 @@ export type Rahmen = {
   koordinator: Zeile | null;
   geleitet: Zeile[];
   eintraege: number;
+  offen: number;                       // offene Fragen, die der Koordinator an Chris gestellt hat
+  freigabe: string | null;             // gilt 30 Minuten und nur einmal
+  freigeben: () => void;
+  freigabeWeg: () => void;
   ueber: boolean;
   dragover: (e: any) => void;
   dragleave: (e: any) => void;
@@ -51,6 +55,24 @@ export function KoordinatorRahmen({ k }: { k: Rahmen | null }) {
             style={css('flex:0 0 auto;width:22px;height:22px;border:0;border-radius:6px;background:transparent;color:var(--mu);cursor:pointer;line-height:1')}>×</button>
         </div>
       ))}
+
+      {(k.offen > 0 || k.freigabe) && (
+        <div style={css('display:flex;align-items:center;gap:6px;margin-top:3px;padding:5px 2px 0;border-top:1px solid var(--bd)')}>
+          {k.freigabe ? (
+            <>
+              <span title="Der Koordinator darf jetzt einen Chat starten" style={css('flex:1 1 0;min-width:0;font-size:11.5px;color:var(--ok);overflow:hidden;text-overflow:ellipsis;white-space:nowrap')}>Freigabe gilt</span>
+              <button onClick={k.freigabeWeg} title="Freigabe zurücknehmen" aria-label="Freigabe zurücknehmen"
+                style={css('flex:0 0 auto;width:22px;height:22px;border:0;border-radius:6px;background:transparent;color:var(--mu);cursor:pointer;line-height:1')}>×</button>
+            </>
+          ) : (
+            <>
+              <span style={css('flex:1 1 0;min-width:0;font-size:11.5px;color:var(--mu);overflow:hidden;text-overflow:ellipsis;white-space:nowrap')}>{k.offen === 1 ? 'Eine Frage offen' : k.offen + ' Fragen offen'}</span>
+              <button onClick={k.freigeben} title="Der Koordinator darf danach einen Chat starten. Gilt 30 Minuten und nur einmal."
+                style={css('flex:0 0 auto;height:22px;padding:0 8px;border:1px solid var(--bd);border-radius:6px;background:var(--pan2);color:var(--tx);cursor:pointer;font-size:11.5px')}>Freigeben</button>
+            </>
+          )}
+        </div>
+      )}
 
       {k.geleitet.length === 0 && (
         <div style={css('padding:2px 9px 1px;font-size:11.5px;color:var(--mu);line-height:1.45')}>

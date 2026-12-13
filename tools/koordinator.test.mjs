@@ -73,3 +73,29 @@ test('Stand als Text: Ziel, Gruppen und Auftraege kommen vor', () => {
   assert.match(text, /Ziel:/);
   assert.match(text, /Chats, die du leitest \(1\)/);
 });
+
+// Freigabe: Chris sagt Ja, dann darf der Koordinator starten. Ein Ja, ein Start, 30 Minuten.
+test('Freigabe: setzen, einmal einloesen, danach weg', () => {
+  const db = basis();
+  assert.equal(koord.freigabe(db, 'p1'), null);
+  const at = koord.freigeben(db, 'p1');
+  assert.equal(koord.freigabe(db, 'p1'), at);
+  assert.equal(koord.freigabeVerbrauchen(db, 'p1'), true);
+  assert.equal(koord.freigabe(db, 'p1'), null);
+  assert.equal(koord.freigabeVerbrauchen(db, 'p1'), false, 'ein zweiter Start ohne neues Ja geht nicht');
+});
+
+test('Freigabe: abgelaufen gilt nicht mehr und wird weggeraeumt', () => {
+  const db = basis();
+  const alt = new Date(Date.now() - koord.FREIGABE_MS - 60000).toISOString();
+  db.setSetting('koordinator.freigabe.p1', alt);
+  assert.equal(koord.freigabe(db, 'p1'), null);
+  assert.equal(db.getSetting('koordinator.freigabe.p1'), '', 'die abgelaufene wird geloescht');
+});
+
+test('Freigabe: zuruecknehmen wirkt sofort', () => {
+  const db = basis();
+  koord.freigeben(db, 'p1');
+  koord.freigabeWeg(db, 'p1');
+  assert.equal(koord.freigabe(db, 'p1'), null);
+});

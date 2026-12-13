@@ -49,13 +49,50 @@ export function loesen(db: Db, projectId: string, chatId: string): Stand {
 }
 
 // Alles auf einmal für den ersten Aufbau der Oberfläche.
-export function alle(db: Db): Record<string, Stand & { name: string }> {
-  const raus: Record<string, Stand & { name: string }> = {};
+// Mit dabei, was die Seitenleiste sonst noch braucht: offene Meldungen und die geltende Freigabe.
+export function alle(db: Db): Record<string, Stand & { name: string; offen: number; freigabe: string | null }> {
+  const raus: Record<string, Stand & { name: string; offen: number; freigabe: string | null }> = {};
   for (const p of db.projects()) {
     const s = lies(db, p.id);
-    if (s.chat || s.geleitet.length) raus[p.id] = { ...s, name: p.name };
+    if (!s.chat && !s.geleitet.length) continue;
+    raus[p.id] = {
+      ...s, name: p.name,
+      offen: berichte(db, p.id).filter((b) => b.art === 'frage').length,
+      freigabe: freigabe(db, p.id),
+    };
   }
   return raus;
+}
+
+// Freigabe: Der Koordinator schlaegt vor, Chris gibt frei, dann darf gestartet werden.
+// Abgelegt in den Einstellungen («koordinator.freigabe.<projektId>»), gilt 30 Minuten und nur einmal.
+export const FREIGABE_MS = 30 * 60 * 1000;
+const freigabeSchluessel = (projectId: string) => 'koordinator.freigabe.' + projectId;
+
+export function freigeben(db: Db, projectId: string): string {
+  const at = new Date().toISOString();
+  db.setSetting(freigabeSchluessel(projectId), at);
+  return at;
+}
+
+// Die geltende Freigabe, oder null. Eine abgelaufene wird gleich weggeraeumt.
+export function freigabe(db: Db, projectId: string): string | null {
+  const roh = db.getSetting(freigabeSchluessel(projectId));
+  if (!roh) return null;
+  const t = Date.parse(roh);
+  if (!t || Date.now() - t > FREIGABE_MS) { db.setSetting(freigabeSchluessel(projectId), ''); return null; }
+  return roh;
+}
+
+export function freigabeWeg(db: Db, projectId: string): void {
+  db.setSetting(freigabeSchluessel(projectId), '');
+}
+
+// Eine Freigabe einlösen: gilt sie, ist sie danach verbraucht (ein Ja, ein Start).
+export function freigabeVerbrauchen(db: Db, projectId: string): boolean {
+  if (!freigabe(db, projectId)) return false;
+  freigabeWeg(db, projectId);
+  return true;
 }
 
 // Berichte an Chris: Fragen und Meldungen des Koordinators, die nicht in einem Chat untergehen sollen.

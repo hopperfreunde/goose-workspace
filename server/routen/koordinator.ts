@@ -24,6 +24,7 @@ export async function routenKoordinator(haupt: Haupt, req: any, res: any, url: U
       geleitet: stand.geleitet,
       eintraege: koord.anzahl(p.folder, stand),
       berichte: koord.berichte(haupt.db, projectId).length,
+      freigabe: koord.freigabe(haupt.db, projectId),
     };
   };
 
@@ -66,6 +67,18 @@ export async function routenKoordinator(haupt: Haupt, req: any, res: any, url: U
     haupt.broadcast({ type: 'reload' });
     const neu = haupt.db.chat(c.id)!;
     return haupt.json(res, 201, { chat: haupt.chatView(neu), neu: true, ...antwort() });
+  }
+
+  // Freigabe: Chris sagt Ja, dann darf der Koordinator Chats starten. Gilt 30 Minuten und nur einmal.
+  if (parts[4] === 'freigabe' && m === 'POST') {
+    const at = koord.freigeben(haupt.db, projectId);
+    haupt.broadcast({ type: 'reload' });
+    return haupt.json(res, 200, { freigabe: at, giltBis: new Date(Date.parse(at) + koord.FREIGABE_MS).toISOString() });
+  }
+  if (parts[4] === 'freigabe' && m === 'DELETE') {
+    koord.freigabeWeg(haupt.db, projectId);
+    haupt.broadcast({ type: 'reload' });
+    return haupt.json(res, 200, { freigabe: null });
   }
 
   if (m === 'POST' && parts[4]) {

@@ -8,12 +8,17 @@
 //   POST /api/werkzeuge/bericht     legt Chris eine Meldung oder Frage vor
 //   POST /api/werkzeuge/chat-start  startet einen Chat mit eigenem Zweig, nur mit Chris' Freigabe
 // Die Schluesselroute ist in main.ts vom App-Token ausgenommen, weil sie ihr eigenes Geheimnis traegt.
+import fs from 'node:fs';
+import path from 'node:path';
 import { WEITER } from './weiter.ts';
 import type { Haupt } from '../main.ts';
 import * as schluessel from '../chatwerkzeuge/schluessel.ts';
 import { anhaengen, basisUrl } from '../chatwerkzeuge/anhaengen.ts';
 import * as koordw from '../chatwerkzeuge/koordinator.ts';
 import * as koord from '../koordinator.ts';
+import * as abl from '../registerablage.ts';
+import * as register from '../register.ts';
+import { welle } from '../register.ts';
 
 const SCHLUESSELKOPF = 'x-werkzeug-schluessel';
 
@@ -114,5 +119,91 @@ export async function routenWerkzeuge(haupt: Haupt, req: any, res: any, url: URL
     return haupt.json(res, 201, { ok: true, art });
   }
 
+  // Chat starten: nur nach Chris' Freigabe, nur mit eigenem Arbeitszweig, hoechstens drei gleichzeitig
+  // und hoechstens zwei ungepruefte Wellen. Der Chat wird sofort in den Rahmen uebergeben und bekommt den Auftrag.
+  if (parts[2] === 'chat-start' && m === 'POST') {
+    const nein = nurKoordinator(); if (nein) return nein;
+    const b = await haupt.readBody(req);
+    const p = haupt.db.project(projektId);
+    if (!p) return haupt.json(res, 404, { error: 'Projekt nicht gefunden' });
+    const auftrag = String(b.auftrag || '').trim();
+    if (!auftrag) return haupt.json(res, 400, { error: 'Der Auftrag ist leer' });
+    const titel = (String(b.titel || '').trim() || 'Auftrag des Koordinators').slice(0, 120);
+    const eintragId = String(b.eintrag || '').trim();
+
+    if (!koord.freigabe(haupt.db, projektId)) {
+      return haupt.json(res, 409, { error: 'Ohne Chris\' Freigabe entsteht kein Chat. Er gibt im Rahmen des Koordinators frei, danach gilt das Ja 30 Minuten.' });
+    }
+
+    // Grenzen: drei Chats gleichzeitig, zwei ungepruefte Wellen.
+    const stand = koord.lies(haupt.db, projektId);
+    const laufend = stand.geleitet.filter((id) => haupt.L(id).prompting);
+    if (laufend.length >= 3) return haupt.json(res, 409, { error: 'Es laufen schon drei Chats. Halte einen an, dann starte den naechsten.' });
+    const neueWelle = welle({ titel: eintragId ? (liesEintrag(p.folder, eintragId)?.titel || titel) : titel });
+    if (neueWelle) {
+      const wellen = new Set<string>();
+      for (const e of register.clean(liesRegister(p.folder)).eintraege) {
+        if (e.ausfuehrer?.art === 'chat' && stand.geleitet.includes(e.ausfuehrer.id) && e.zustand === 'inArbeit') {
+          const w = welle(e); if (w) wellen.add(w);
+        }
+      }
+      if (wellen.size >= 2 && !wellen.has(neueWelle)) return haupt.json(res, 409, { error: 'Zwei ungepruefte Wellen laufen schon (' + [...wellen].join(', ') + '). Erst pruefen lassen.' });
+    }
+
+    // Eigenen Arbeitszweig anlegen: <projekt>.wt/chat-<id> auf Zweig chat/<id>, ausgehend vom aktuellen Stand.
+    const cid = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    const wt = p.folder.replace(/[\\/]+$/, '') + '.wt' + path.sep + 'chat-' + cid;
+    try {
+      await haupt.raeumeArbeitsordner(p.folder, wt);
+      await haupt.git(p.folder, ['-c', 'core.autocrlf=false', 'worktree', 'add', '-b', 'chat/' + cid, wt, 'HEAD'], 60000);
+    } catch (e: any) {
+      return haupt.json(res, 409, { error: 'Der eigene Arbeitszweig liess sich nicht anlegen (Git mit mindestens einem Commit noetig): ' + String(e?.message || e).slice(0, 200) });
+    }
+
+    // Erst jetzt wird die Freigabe verbraucht: ein Ja, ein Start.
+    if (!koord.freigabeVerbrauchen(haupt.db, projektId)) return haupt.json(res, 409, { error: 'Die Freigabe ist abgelaufen' });
+
+    const c = haupt.createChat(projektId, false, undefined, wt);
+    haupt.db.setTitle(c.id, titel);
+    koord.uebergeben(haupt.db, projektId, c.id);
+    let reserviert = false;
+    if (eintragId) {
+      const r = abl.reserviere(p.folder, eintragId, { art: 'chat', id: c.id });
+      reserviert = !r.fehler;
+      if (r.fehler) haupt.broadcast({ type: 'reload' });
+    }
+    haupt.pushChat(c.id);
+    haupt.broadcast({ type: 'reload' });
+    const frisch = haupt.db.chat(c.id)!;
+    await haupt.ensureLoaded(frisch).catch(() => undefined);
+    haupt.runPrompt(frisch, auftragText(p.folder, auftrag, cid, wt));
+    return haupt.json(res, 202, { kennung: c.id, titel, zweig: 'chat/' + cid, ordner: wt, reserviert });
+  }
+
   return haupt.json(res, 404, { error: 'Unbekannter Endpunkt' });
+}
+
+function liesRegister(folder: string): register.Register {
+  try {
+    const roh = fs.readFileSync(path.join(folder, 'plan', 'register.json'), 'utf8').replace(/^\uFEFF/, '');
+    return register.clean(JSON.parse(roh));
+  } catch { return register.leer(); }
+}
+
+function liesEintrag(folder: string, id: string): register.Eintrag | null {
+  return liesRegister(folder).eintraege.find((e) => e.id === id) || null;
+}
+
+function zielText(folder: string): string {
+  try { return fs.readFileSync(path.join(folder, 'plan', 'ziel.md'), 'utf8').trim().slice(0, 3000); } catch { return ''; }
+}
+
+// Der erste Auftrag eines gestarteten Chats: Ziel, Auftrag und die Bedingungen des Laufs.
+function auftragText(folder: string, auftrag: string, cid: string, wt: string): string {
+  const ziel = zielText(folder);
+  const teile: string[] = [];
+  if (ziel) teile.push('Ziel des Projekts (plan/ziel.md):\n' + ziel, '');
+  teile.push('Auftrag:\n' + auftrag, '');
+  teile.push('Bedingungen: Du arbeitest in ' + wt + ' auf dem Zweig chat/' + cid + '. Ein Paket, ein Commit mit verstaendlichem Betreff. Nichts zusammenfuehren, nichts einspielen, keine Freigaben erteilen. Am Ende meldest du kurz, was fertig ist und was offen bleibt.');
+  return teile.join('\n');
 }

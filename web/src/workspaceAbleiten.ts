@@ -332,6 +332,11 @@ export function ableiten(v: any) {
     koordinator: koordZeile(koordStand.chat, false),
     geleitet: (koordStand.geleitet || []).filter((id) => !!d.chats[id]).map((id) => koordZeile(id, true)),
     eintraege: koordStand.eintraege || 0,
+    offen: koordStand.offen || 0,
+    freigabe: koordStand.freigabe || null,
+    // Freigeben: Chris sagt Ja, dann darf der Koordinator Chats starten. Gilt 30 Minuten und nur einmal.
+    freigeben: () => koordApi(koordPid, '/freigabe', { body: {} }),
+    freigabeWeg: () => koordApi(koordPid, '/freigabe', { method: 'DELETE' }),
     ueber: s.over === 'koord',
     dragover: over('koord', () => !!v._dnd && v._dnd.kind === 'chat' && v._dnd.id !== koordStand.chat),
     dragleave: leave,

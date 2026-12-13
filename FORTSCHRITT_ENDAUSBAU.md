@@ -88,9 +88,21 @@ Stand: 13.12.2026, Beginn im Arbeitszweig `endausbau` (Worktree `/home/Jinzo/goo
   («Dieser Chat liegt nicht im Bereich dieses Schlüssels»), `anhalten` ebenso; ein gewöhnlicher Chat bekommt
   weiterhin nur seine zwei Werkzeuge und keinen Stand.
 
-## Geplant: Bauschritt 7 – Koordinator verteilt und startet Chats
-- Nach Freigabe (Chris sagt Ja) startet Koordinator Chats mit Zweigpflicht (`chat/(id)`).
-- Stopp wirkt sofort. Höchstens 3 Chats gleichzeitig, 2 ungeprüfte Wellen.
+## Erledigt: Bauschritt 7 – Koordinator verteilt und startet Chats (Code fertig, Live-Probe offen)
+- Freigabe: Chris gibt im Rahmen in der Seitenleiste frei (Knopf «Freigeben», darunter die Zahl offener Fragen).
+  Das Ja liegt beim Projekt, gilt 30 Minuten und nur einmal (`freigabeVerbrauchen`), lässt sich mit «×» zurücknehmen.
+  Ohne geltendes Ja antwortet `chat_starten` mit 409 und es entsteht kein Chat.
+- `chat_starten` legt den Chat erst nach der Freigabe an: eigener Arbeitszweig `<projekt>.wt/chat-<id>` auf Zweig
+  `chat/<id>` von HEAD, Titel aus dem Auftrag, sofort in den Rahmen übergeben, Eintrag reserviert (Ausführer Chat),
+  erster Auftrag enthält Ziel aus `plan/ziel.md`, den Auftrag und die Bedingungen (ein Paket, ein Commit,
+  nichts zusammenführen, nichts einspielen, keine Freigaben erteilen).
+- Grenzen: höchstens drei gleichzeitig laufende Chats, höchstens zwei ungeprüfte Wellen (gezählt über die
+  reservierten Einträge der geleiteten Chats). Beides wird mit 409 und Begründung abgelehnt.
+- Stopp wirkt sofort: `anhalten` ruft denselben Abbruch wie der Stopp-Knopf im Chat (aus Bauschritt 6 geprüft).
+- Geprüft: `npm run typecheck` grün, `npm run build` grün, `tools/koordinator.test.mjs` 9 von 9 (neu: Freigabe
+  setzen/einlösen, abgelaufen, zurücknehmen), `tools/register.test.mjs` grün.
+- Offen: der Start mit echtem Modell an der Testinstanz. Die laufende Instanz 8448 hat noch den Stand vor diesen
+  Änderungen und wird auf Wunsch von Chris neu gestartet, nicht vom Agenten.
 
 ## Geplant: Bauschritt 8 – Chronist, Commitwache, Abnahmezettel, Wiedervorlage
 - `server/commitwache.ts` und `server/wiedervorholen.ts` verdrahten.
