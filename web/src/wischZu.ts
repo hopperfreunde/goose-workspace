@@ -60,7 +60,7 @@ export function useWischZu(offen: boolean, onZu: () => void, onWeiter?: (richtun
     if (!aktiv) return;
     const el = ref.current;
     if (!el) return;
-    try { (e.currentTarget as any).setPointerCapture(e.pointerId); } catch { /* ältere Browser */ }
+    // Noch nicht festhalten: ein Tippen auf einen Knopf in der Kopfzeile soll normal klicken.
     zug.current = { x: e.clientX, y: e.clientY, t: performance.now(), dx: 0, dy: 0, achse: '', id: e.pointerId };
     setZieht(true);
   };
@@ -82,6 +82,8 @@ export function useWischZu(offen: boolean, onZu: () => void, onWeiter?: (richtun
         z.achse = 'y';
         el.classList.add('wischt-zieht');
       }
+      // Erst wenn die Richtung feststeht, geht die Zeigerfolge an die Kopfzeile.
+      if (z.achse) { try { (e.currentTarget as any).setPointerCapture(e.pointerId); } catch { /* ältere Browser */ } }
     }
     if (z.achse === 'x') {
       if (!onWeiter) return; // im Leser gibt es keine Nachbarreiter

@@ -361,6 +361,8 @@ aside[aria-label="Projekte und Chats"] .row { animation: zeileAuf .18s ease-out 
 
 /* Der Griff oben am Leser: auf dem Rechner verborgen, auf dem Handy die Fläche zum Wegziehen. */
 .leseGriff { display: none; }
+/* Kopfzeile des Vollbildfensters: gleiche Wischflaeche wie der Griff, aber ohne Scrollen von dort. */
+.panKopf { touch-action: none; }
 .leseGriffStrich { display: block; width: 44px; height: 4px; border-radius: 2px; background: var(--bd); }
 /* Auf dem Handy und im flachen Fenster ist der Leser ein Vollbildfenster: kein Reiter daneben,
    sondern der Text über dem ganzen Schirm. Weggezogen wird er am Griff oben. */
