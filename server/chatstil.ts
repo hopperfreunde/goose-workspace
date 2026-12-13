@@ -42,9 +42,21 @@ const ARTEFAKT = 'Will der Nutzer eine Oberfläche, eine Seite oder einen Protot
 // Rezeptruns (Planer, Umsetzer, Pruefer) bekommen ihn nicht, weil anhaengen() dort gar nicht aufgerufen wird.
 const MITTEILEN = 'Melde dich beim Nutzer von selbst, in normalen Nachrichten und nicht nur im Denkprozess: Sag vor dem ersten Werkzeugschritt in einem Satz, was du jetzt tust und in welcher Reihenfolge, zum Beispiel „Ich sehe mir zuerst die Programmdaten an, danach kann ich dir mehr sagen.“ Bei mehreren Punkten nenne sie kurz und melde den Fortschritt, wenn du weitergehst, etwa „Ich bin jetzt bei Punkt 3.“ Wenn du länger als etwa zehn Minuten ohne Meldung arbeitest, schreib ein kurzes Lebenszeichen mit dem Grund, etwa „Es dauert etwas länger, weil ich an einer Stelle hänge.“ Halte diese Zwischenmeldungen knapp, ein bis zwei Sätze, als eigene Nachricht, und wiederhole nicht, was schon gesagt wurde.';
 
+// Der Artefakt-Hinweis lässt sich in den Einstellungen abschalten: Wer nie Vorschauen braucht, spart damit
+// bei jeder Nachricht die Zeichen. Werkseinstellung ist an, denn ohne den Hinweis entstehen keine Vorschauen.
+export function artefaktAn(db: { getSetting: (k: string) => string | null | undefined }): boolean {
+  return db.getSetting('artefaktHinweis') !== 'off';
+}
+
 export function anhaengen(text: string, db: { getSetting: (k: string) => string | null | undefined }): string {
   const { fach, laenge } = lesen(db);
-  const h = hinweis(fach, laenge) + ' ' + MARKE_AUF + ' ' + MITTEILEN + ' ' + ARTEFAKT + ' ' + MARKE_ZU;
-  return text + '\n\n' + h.trim().replace(/\s+/g, ' ');
+  // Zwei Blöcke bleiben es: der Stilregler und der Umgang. Beide verschwinden im Verlauf wieder.
+  const bloecke: string[] = [];
+  const stil = hinweis(fach, laenge);
+  if (stil) bloecke.push(stil);
+  const rest = [MITTEILEN];
+  if (artefaktAn(db)) rest.push(ARTEFAKT);
+  bloecke.push(MARKE_AUF + ' ' + rest.join(' ') + ' ' + MARKE_ZU);
+  return text + '\n\n' + bloecke.join(' ').trim().replace(/\s+/g, ' ');
 }
 

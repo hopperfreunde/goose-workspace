@@ -5,6 +5,7 @@ export type Fassung = { nr: number; code: string; ts: number; nachricht: number 
 export type Artefakt = { key: string; titel: string; art: string; fassungen: Fassung[] };
 // Ein Stück des Chats, wie es buildTranscript liefert: 'user' trennt die Antworten, 'agent' trägt den Text.
 export type ChatStueck = { kind?: string; text?: string; ts?: number };
+import { MITMACH } from './artefaktMitarbeit.ts';
 
 const BLOCK = /```artefakt([^\n]*)\n([\s\S]*?)```/g;
 // Schlüssel aus dem Titel: derselbe Titel ergibt immer denselben Schlüssel, damit aus einer neuen Antwort eine Fassung wird.
@@ -103,7 +104,9 @@ const STARTHILFE = '<script>setTimeout(function () {var r = document.getElementB
 
 const GRUND = '<style>html,body{margin:0;padding:0}body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#111;background:#fff}</style>';
 const KOPF = '<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">';
-const TAILWIND = '<script src="https://cdn.tailwindcss.com"><' + '/script>';
+// Tailwind liegt als Fertigbau neben der Oberfläche (/artefakt/tailwind.js, 450 kB, einmal im Zwischenspeicher).
+// Damit sieht die Vorschau auch ohne Internet richtig aus. Fehlt die Datei, wird das übliche Netz nachgeladen.
+const TAILWIND = '<script src="/artefakt/tailwind.js"><' + '/script>\n<script>if(!window.tailwind){var t=document.createElement("script");t.src="https://cdn.tailwindcss.com";document.head.appendChild(t);}<' + '/script>';
 const REACT = '<script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin><' + '/script>\n<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin><' + '/script>\n<script src="https://unpkg.com/@babel/standalone@7/babel.min.js"></' + 'script>';
 
 // Die Seite, die im Rahmen läuft. Volle HTML Dokumente bleiben, wie sie sind; Bruchstücke werden eingebettet.
@@ -118,7 +121,7 @@ export function baueSeite(code: string, art = ''): string {
 
   if (voll) {
     let seite = quelle;
-    const zugabe = KOPF + '\n' + tw + WACHE + '\n';
+    const zugabe = KOPF + '\n' + tw + WACHE + '\n' + MITMACH + '\n';
     if (/<head[^>]*>/i.test(seite)) seite = seite.replace(/<head[^>]*>/i, (m) => m + '\n' + zugabe);
     else if (/<html[^>]*>/i.test(seite)) seite = seite.replace(/<html[^>]*>/i, (m) => m + '\n<head>' + zugabe + '</head>');
     else seite = zugabe + seite;
@@ -127,11 +130,11 @@ export function baueSeite(code: string, art = ''): string {
 
   if (jsx) {
     return '<!doctype html><html lang="de"><head>' + KOPF + tw + GRUND + '</head><body>\n<div id="root"></div>\n'
-      + REACT + '\n' + WACHE + '\n'
+      + REACT + '\n' + WACHE + '\n' + MITMACH + '\n'
       + '<script type="text/babel" data-presets="react,env">\n' + ohneImporte(quelle) + '\n</' + 'script>\n' + STARTHILFE + '\n</body></html>';
   }
 
-  return '<!doctype html><html lang="de"><head>' + KOPF + tw + GRUND + '</head><body>\n' + quelle + '\n' + WACHE + '\n</body></html>';
+  return '<!doctype html><html lang="de"><head>' + KOPF + tw + GRUND + '</head><body>\n' + quelle + '\n' + WACHE + '\n' + MITMACH + '\n</body></html>';
 }
 
 // Text für die Vorhabenliste, wenn der Nutzer das Artefakt als Vorhaben übernimmt.

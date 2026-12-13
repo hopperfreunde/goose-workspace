@@ -126,4 +126,55 @@ const { sammle, baueSeite, attribut, schluessel, istJsx, vorhabenText, ohneImpor
   assert.ok(!/\bimport\s+React/.test(seite), 'der Import steht noch in der Seite');
 }
 
+// K17: Der Artefakt-Hinweis lässt sich abschalten. Dann geht weniger Text mit, der Stil bleibt aber erhalten.
+{
+  const cs = await import('../server/chatstil.ts');
+  const aus = { getSetting: (k) => (k === 'artefaktHinweis' ? 'off' : null) };
+  const ohne = cs.anhaengen('Hallo', aus);
+  assert.ok(!ohne.includes('artefakt titel='), 'der Artefakt-Hinweis geht trotzdem mit');
+  assert.equal(cs.artefaktAn(aus), false);
+  assert.equal(cs.artefaktAn({ getSetting: () => null }), true, 'Werkseinstellung ist an');
+  assert.ok(ohne.includes('<chatstil>'), 'der Stilhinweis muss bleiben');
+  assert.equal(cs.ohneHinweis(ohne).trim(), 'Hallo');
+  const an = cs.anhaengen('Hallo', { getSetting: () => null });
+  assert.ok(an.includes('artefakt titel='), 'eingeschaltet fehlt der Hinweis');
+}
+
 console.log('artefakt.test.mjs: alle Prüfungen bestanden');
+
+// K14: Zoom bleibt in seinen Grenzen, «Passend» holt eine breite Seite in eine schmale Fläche.
+{
+  const { zoome, passend, ZOOM_MIN, ZOOM_MAX } = await import('../web/src/artefaktLeinwand.ts');
+  assert.equal(zoome(1, 10), ZOOM_MAX);
+  assert.equal(zoome(1, 0.01), ZOOM_MIN);
+  assert.equal(zoome(1, 1.1), 1.1);
+  const z = passend(900, 700, 1180, 900, 1);
+  assert.ok(z > 0.2 && z <= 1, 'Zoom liegt im Rahmen: ' + z);
+  assert.ok(passend(900, 700, 1180, 900, 3) < z, 'Drei Fassungen brauchen mehr Platz als eine');
+  assert.equal(passend(2000, 2000, 390, 780, 1), 1, 'Kleine Geräte werden nicht künstlich vergrößert');
+}
+
+// K15: Der Auftrag an den Chat nennt Titel, Markierung, Text und Baustein und lässt alles Übrige unangetastet.
+{
+  const { baueAuftrag, BAUSTEINE, beschreibe } = await import('../web/src/artefaktLeinwand.ts');
+  const m = { nr: 1, selector: 'div:nth-of-type(2)', tag: 'div', text: 'Speisekarte', notiz: 'mehr Luft zum Rand',
+    masse: { abstand: 8, ecken: 4, schrift: 14 }, stil: { abstand: 18 } };
+  const t = baueAuftrag({ titel: 'Kasse', nr: 2, react: false, marker: [m], texte: [{ selector: 'h1', alt: 'Hallo', neu: 'Willkommen' }], bausteine: [BAUSTEINE[0]] });
+  assert.match(t, /Kasse/);
+  assert.match(t, /Fassung v2/);
+  assert.match(t, /mehr Luft zum Rand/);
+  assert.match(t, /Innenabstand 18px/);
+  assert.match(t, /„Hallo“ wird zu „Willkommen“/);
+  assert.match(t, /### Karte/);
+  assert.match(t, /bleibt unverändert/);
+  assert.match(beschreibe(m), /div:nth-of-type\(2\)/);
+  assert.ok(t.length < 20000, 'Der Auftrag bleibt kurz genug für die Eingabe');
+}
+
+// K16: Die fertige Seite bringt den Begleiter mit, damit Markierungen und Feinjustierung im Rahmen ankommen.
+{
+  const seite = baueSeite('<div class="p-4">Hallo</div>', 'html');
+  assert.ok(seite.includes('gooseArtefakt'), 'Der Begleiter ist eingebaut');
+  assert.ok(seite.includes('/artefakt/tailwind.js'), 'Tailwind kommt aus der eigenen App');
+  assert.ok(!seite.includes('cdn.tailwindcss.com"><'), 'Der Umweg über das Netz ist nur der Rückfall');
+}

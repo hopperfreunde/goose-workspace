@@ -34,6 +34,13 @@ export class Db {
         text_key TEXT NOT NULL DEFAULT '', datei TEXT NOT NULL, mime TEXT NOT NULL DEFAULT '',
         name TEXT NOT NULL DEFAULT '', ts INTEGER NOT NULL DEFAULT 0);
       CREATE INDEX IF NOT EXISTS bilder_chat ON bilder(chat_id, ts);
+      CREATE TABLE IF NOT EXISTS artefakte (
+        id TEXT PRIMARY KEY, chat_id TEXT NOT NULL, project_id TEXT,
+        key TEXT NOT NULL DEFAULT '', titel TEXT NOT NULL DEFAULT '', faellung INTEGER NOT NULL DEFAULT 1,
+        art TEXT NOT NULL DEFAULT 'html', code TEXT NOT NULL DEFAULT '', ts INTEGER NOT NULL DEFAULT 0,
+        stern INTEGER NOT NULL DEFAULT 0, hash TEXT NOT NULL DEFAULT '');
+      CREATE INDEX IF NOT EXISTS artefakte_chat ON artefakte(chat_id, key, ts);
+      CREATE INDEX IF NOT EXISTS artefakte_zeit ON artefakte(ts);
     `);
     // Spalten, die spaeter dazukamen
     const addCol = (t: string, col: string, def: string) => {
