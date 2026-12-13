@@ -186,8 +186,10 @@ svg[width="15"], svg[width="16"], svg[width="17"] { width: 18px; height: 18px; }
 .handyMehr{position:relative;flex:0 0 auto}
 .handyBar > button{min-width:0}
 .handyBar svg{flex:0 0 auto}
+/* Auf 320 Pixel waeren acht Ziele zu schmal zum Treffen: Laeufe wandert dort ins Mehr-Menue. */
+@media (max-width:340px) and (orientation:portrait){ .handyBar .handyErstAb341{display:none !important} }
 .handyMehrSchleier{position:fixed;inset:0;z-index:0;background:rgba(3,6,9,.35)}
-.handyMehrListe{position:absolute;right:0;bottom:calc(100% + 10px);z-index:1;width:min(86vw,300px);max-height:min(62dvh,520px);overflow-y:auto;overscroll-behavior:contain;box-sizing:border-box;padding:6px;background:var(--pan2);border:1px solid var(--bd);border-radius:14px;box-shadow:0 16px 44px rgba(0,0,0,.55)}
+.handyMehrListe{position:absolute;right:0;bottom:calc(100% + 10px);z-index:1;width:min(86vw,300px);max-height:min(70dvh,560px);overflow-y:auto;overscroll-behavior:contain;box-sizing:border-box;padding:6px;background:var(--pan2);border:1px solid var(--bd);border-radius:14px;box-shadow:0 16px 44px rgba(0,0,0,.55)}
 .handyMehrKopf{padding:8px 12px 10px;margin-bottom:4px;border-bottom:1px solid var(--bd);font-size:12.5px;color:var(--mu)}
 .handyMehrTrenner{height:1px;margin:6px 8px;background:var(--bd)}
 /* Auf sehr schmalen und niedrigen Schirmen passt die ganze Liste ins Bild, statt im Menü zu scrollen. */
