@@ -94,6 +94,8 @@ export function ableiten(v: any) {
     const mkey = where + ':' + c.id;
     const active = s.tab === 'chat' && d.current === c.id;
     const dis = c.status === 'error' || c.status === 'done';
+    // Vom Koordinator geleitet? Dann lässt sich die Leitung im Chatmenü wieder lösen.
+    const geleitet = !!c.project_id && ((koordinatoren[c.project_id] || {}).geleitet || []).includes(c.id);
     return {
       id: c.id, title: c.title, isPin: !!c.pinned, style: rowStyle(active),
       dotStyle: dot(c.status) + (dis ? ';padding:0;box-sizing:content-box;border:4px solid transparent;background-clip:padding-box;margin:-4px;cursor:pointer' : ''),
@@ -107,6 +109,13 @@ export function ableiten(v: any) {
       menuOpen: s.menu === mkey, closeMenu: set({ menu: null }),
       pin: () => { v.setState({ menu: null }); const was = !!c.pinned; api('/api/chats/' + c.id, { method: 'PATCH', body: { pinned: !was } }).then(() => pushUndo(was ? 'Pin lösen' : 'Anpinnen', () => api('/api/chats/' + c.id, { method: 'PATCH', body: { pinned: was } }))).catch((e) => v.notify(e.message)); },
       pinLabel: c.pinned ? 'Pin lösen' : 'Anpinnen',
+      geleitet,
+      koordLoesen: () => {
+        v.setState({ menu: null });
+        api('/api/projects/' + c.project_id + '/koordinator/' + c.id, { method: 'DELETE' })
+          .then(() => v.loadState()).then(() => v.notify('Der Koordinator leitet „' + c.title + '“ nicht mehr'))
+          .catch((e) => v.notify(e.message));
+      },
       rename: () => { v.setState({ menu: null }); d.renaming = { kind: 'chat', id: c.id, title: c.title, text: c.title }; v.touch(); },
       mv: set({ menu: null, mvs: c.id }),
       del: () => {
