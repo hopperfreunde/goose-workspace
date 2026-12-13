@@ -14,16 +14,17 @@ export type Kante = { von: string; nach: string };
 // FEDER die Stärke des Zugs. Sie ist absichtlich weich: ein weit weg gezogener Knoten bleibt
 // erst einmal dort und wandert nur langsam zurück, statt sofort an seinen Platz zu schnappen.
 const RUHE = 130;
-// Weiche Federn: ein weit weg gezogener Knoten bleibt erst einmal dort und wandert
-// langsam zurück. Früher war die Kraft so hoch, dass alles sofort zurückschnappte.
-const FEDER = 0.001;
-const FEDER_MAX = 0.5; // Deckel je Verweis, damit viele Verbindungen einen Knoten nicht wegreißen
+// Sehr weiche Federn: ein weit weg gezogener Knoten bleibt erst einmal dort und wandert
+// gedehnt zurück. Mit 0.001 war die Kraft rund viermal so hoch, dadurch schnappte alles
+// sofort an seinen alten Platz und man konnte nichts auseinanderziehen.
+const FEDER = 0.00012;
+const FEDER_MAX = 0.035; // Deckel je Verweis, damit viele Verbindungen einen Knoten nicht wegreißen
 const ABSTOSSUNG = 2400;
-const ABSTOSSUNG_MAX = 1.2;
-const MITTE = 0.00045; // leichter Zug zum Schwerpunkt, hält das Netz kompakt
-// Je 60stel Sekunde bleibt dieser Anteil der Geschwindigkeit. 0.978 ist deutlich
-// leichtfüßiger als die früheren 0.9: Bewegungen klingen weich aus statt abrupt zu bremsen.
-const DAEMPFUNG = 0.978;
+const ABSTOSSUNG_MAX = 1.0;
+const MITTE = 0.00007; // nur ein Hauch Zug zum Schwerpunkt, sonst zieht es alles in die Mitte zurück
+// Je 60stel Sekunde bleibt dieser Anteil der Geschwindigkeit. 0.986 lässt Bewegungen
+// länger ausklingen: der Knoten schwingt nach dem Ziehen noch ein Stück nach.
+const DAEMPFUNG = 0.986;
 const TEMPO = 16; // Obergrenze, damit nichts davonfliegt
 const KUEHLUNG = 0.988; // so schnell klingt die Bewegung ab
 const SCHLAF = 0.05; // darunter gilt das Netz als ruhig

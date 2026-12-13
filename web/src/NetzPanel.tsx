@@ -110,13 +110,15 @@ export function NetzPanel({ projectId, notify }: { projectId: string | null; not
       k.x = x; k.y = y;
       // Schwung begrenzen: ein hektischer Wischer soll den Knoten nach dem Loslassen
       // nicht quer durchs Bild reißen.
-      k.vx = Math.max(-8, Math.min(8, vx)); k.vy = Math.max(-8, Math.min(8, vy));
-      starte(0.9);
+      k.vx = Math.max(-2.5, Math.min(2.5, vx)); k.vy = Math.max(-2.5, Math.min(2.5, vy));
+      // Nur so viel Wärme wie nötig: die Nachbarn machen Platz, das übrige Netz bleibt ruhig.
+      // Mit 0.9 zuckte beim Ziehen das ganze Netz um den gehaltenen Knoten herum.
+      starte(0.35);
     },
     knotenLos: (id, bewegt) => {
       const k = lage.current.get(id);
       if (k) { k.fest = false; if (!bewegt) { k.vx = 0; k.vy = 0; } }
-      if (bewegt) starte(1);
+      if (bewegt) starte(0.7);
       else setWahl((w) => (w === id ? null : id));
     },
     knotenLage: (id) => { const k = lage.current.get(id); return k ? { x: k.x, y: k.y } : null; },
