@@ -182,12 +182,20 @@ svg[width="15"], svg[width="16"], svg[width="17"] { width: 18px; height: 18px; }
 }
 /* Nur auf dem Handy sichtbar: Projekte-Knopf im Kopf und die Werkzeugleiste unten */
 .nurHandy{display:none !important}
-.handyBar{display:none;position:fixed;left:0;right:0;bottom:0;height:calc(54px + env(safe-area-inset-bottom));box-sizing:border-box;padding:0 6px env(safe-area-inset-bottom);align-items:center;gap:2px;background:var(--pan);border-top:1px solid var(--bd);z-index:60;box-shadow:0 -6px 18px rgba(0,0,0,.25)}
-.handyMehr{position:relative;flex:0 0 auto;margin-left:auto}
+.handyBar{display:none;position:fixed;left:0;right:0;bottom:0;height:calc(54px + env(safe-area-inset-bottom));box-sizing:border-box;padding:0 4px env(safe-area-inset-bottom);align-items:center;gap:1px;background:var(--pan);border-top:1px solid var(--bd);z-index:60;box-shadow:0 -6px 18px rgba(0,0,0,.25)}
+.handyMehr{position:relative;flex:0 0 auto}
+.handyBar > button{min-width:0}
+.handyBar svg{flex:0 0 auto}
 .handyMehrSchleier{position:fixed;inset:0;z-index:0;background:rgba(3,6,9,.35)}
 .handyMehrListe{position:absolute;right:0;bottom:calc(100% + 10px);z-index:1;width:min(86vw,300px);max-height:min(62dvh,520px);overflow-y:auto;overscroll-behavior:contain;box-sizing:border-box;padding:6px;background:var(--pan2);border:1px solid var(--bd);border-radius:14px;box-shadow:0 16px 44px rgba(0,0,0,.55)}
 .handyMehrKopf{padding:8px 12px 10px;margin-bottom:4px;border-bottom:1px solid var(--bd);font-size:12.5px;color:var(--mu)}
 .handyMehrTrenner{height:1px;margin:6px 8px;background:var(--bd)}
+/* Auf sehr schmalen und niedrigen Schirmen passt die ganze Liste ins Bild, statt im Menü zu scrollen. */
+@media (max-width:380px), (max-height:700px){
+  .handyMehrListe{max-height:min(74dvh,560px)}
+  .handyMehrListe [role="menuitem"]{padding-top:7px !important;padding-bottom:7px !important;font-size:13.5px !important}
+  .handyMehrKopf{padding:6px 12px 8px}
+}
 /* Senkrechte Fassung: nur im Hochformat bis 900 Pixel, also Handy und Tablet hochkant.
    Quer gehalten bleibt es bei der gewohnten Ansicht, auch auf einem schmalen Gerät. */
 @media (max-width:900px) and (orientation:portrait){
@@ -315,6 +323,18 @@ svg[width="15"], svg[width="16"], svg[width="17"] { width: 18px; height: 18px; }
 .seitenlinks > * { width: var(--sbF, 100%); max-width: var(--sbF, 100%); box-sizing: border-box; }
 /* Während am Griff gezogen wird, gibt es keinen Übergang; sonst würde er dem Zeiger nachhinken. */
 .seitenlinks.ziehen { transition: none; }
+/* Projektleiste mit dem Finger nach links wegwischen: nur am inneren Rand ansetzen,
+   damit das senkrechte Scrollen der Liste unberührt bleibt. */
+.seitenlinks { touch-action: pan-y; }
+@media (max-width:900px) and (orientation:portrait){
+  .seitenlinks.wischt-links {
+    transform: translateX(var(--wischx, 0px)) !important;
+    opacity: 1 !important;
+    transition: transform .22s cubic-bezier(.2,.7,.2,1), opacity .18s ease !important;
+    will-change: transform;
+  }
+  .seitenlinks.wischt-links.zieht { transition: none !important; }
+}
 /* Der Schleier über dem Chat erscheint und verschwindet mit der Leiste. */
 .projektSchleier { transition: opacity .2s ease; }
 .projektSchleier.zu { opacity: 0; pointer-events: none; }
