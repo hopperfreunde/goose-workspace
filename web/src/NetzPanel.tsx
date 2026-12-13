@@ -36,6 +36,9 @@ export function NetzPanel({ projectId, notify }: { projectId: string | null; not
   const [pos, setPos] = useState<Record<string, Punkt>>({});
   const [sicht, setSicht] = useState<Sicht>({ x: -100, y: -100, w: 200, h: 200 });
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const wurzelRef = useRef<HTMLDivElement | null>(null);
+  // Wenig Hoehe (Tablet quer, kleines Fenster): Leisten kompakt halten, damit Netz und Auswahl Platz haben
+  const [eng, setEng] = useState(false);
 
   // Bewegung: die Lage ist die Wahrheit, pos nur der Einstieg fürs erste Zeichnen
   const lage = useRef<Lage>(new Map());
@@ -143,6 +146,14 @@ export function NetzPanel({ projectId, notify }: { projectId: string | null; not
     return () => cancelAnimationFrame(r);
   }, [ids.join('|'), kanten.length]);
 
+  useEffect(() => {
+    const el = wurzelRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const beob = new ResizeObserver(() => setEng(el.clientHeight < 560));
+    beob.observe(el);
+    return () => beob.disconnect();
+  }, []);
+
   const treffer = suche.trim().toLowerCase();
   const passt = (k: Knoten) => !treffer || k.titel.toLowerCase().includes(treffer) || k.id.toLowerCase().includes(treffer) || k.tags.some((t) => t.includes(treffer));
   const nachbarn = useMemo(() => { const s = new Set<string>(); if (wahl) for (const k of kanten) { if (k.von === wahl) s.add(k.nach); if (k.nach === wahl) s.add(k.von); } return s; }, [wahl, kanten]);
@@ -162,39 +173,42 @@ export function NetzPanel({ projectId, notify }: { projectId: string | null; not
   const stelle = (id: string) => lage.current.get(id) || pos[id];
 
   return (
-    <div style={css('display:flex;flex-direction:column;flex:1 1 0;min-height:0')}>
-      <div style={css('display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--bd)')}>
+    <div ref={wurzelRef} style={css('display:flex;flex-direction:column;flex:1 1 0;min-height:0')}>
+      <div style={css('display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--bd)')}>
         <input value={suche} onChange={(e) => setSuche(e.target.value)} placeholder="Suchen (Titel, Pfad, #Tag)" aria-label="Im Netz suchen" style={css('flex:1 1 140px;min-width:0;padding:6px 9px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);font:inherit;font-size:13px')} />
         <button onClick={laden} disabled={laedt} style={css(knopf)}>{laedt ? 'Lädt …' : 'Neu einlesen'}</button>
         {netz && <a href={obsidianAdresse(netz.ordner)} style={css(knopf + 'text-decoration:none')} title="Öffnet den Projektordner in Obsidian (muss dort einmal als Tresor geöffnet worden sein)">In Obsidian öffnen</a>}
       </div>
       {netz && !netz.vault && (
-        <div style={css('display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 16px;border-bottom:1px solid var(--bd);' + mu)}>
-          <span style={css('flex:1 1 200px;min-width:0')}>Der Projektordner ist noch kein Obsidian Tresor. Einrichten legt nur den leeren Ordner .obsidian an.</span>
+        <div style={css('display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:6px 12px;border-bottom:1px solid var(--bd);' + mu)}>
+          <span title="Einrichten legt nur den leeren Ordner .obsidian an, keine Inhalte werden verändert." style={css('flex:1 1 120px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap')}>Noch kein Obsidian-Tresor</span>
           <button onClick={tresor} style={css(knopf)}>Als Tresor einrichten</button>
           <button onClick={() => kopieren(netz.ordner)} style={css(knopf)}>Pfad kopieren</button>
         </div>
       )}
       {gruppen.length > 0 && (
-        <div style={css('display:flex;flex-wrap:wrap;gap:5px;padding:8px 16px;border-bottom:1px solid var(--bd)')}>
+        <div style={css('display:flex;align-items:center;flex-wrap:nowrap;gap:5px;padding:6px 12px;border-bottom:1px solid var(--bd);overflow-x:auto;overflow-y:hidden;scrollbar-width:thin')}>
           {gruppen.map((g) => (
-            <button key={g} onClick={() => setAus((a) => ({ ...a, [g]: !a[g] }))} aria-pressed={!aus[g]} title={aus[g] ? 'Einblenden' : 'Ausblenden'} style={css('display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border:1px solid var(--bd);border-radius:999px;background:transparent;cursor:pointer;font-size:11.5px;color:' + (aus[g] ? 'var(--mu);opacity:.55' : 'var(--tx)'))}>
+            <button key={g} onClick={() => setAus((a) => ({ ...a, [g]: !a[g] }))} aria-pressed={!aus[g]} title={aus[g] ? 'Einblenden' : 'Ausblenden'} style={css('flex:0 0 auto;align-self:center;display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border:1px solid var(--bd);border-radius:999px;background:transparent;cursor:pointer;font-size:11.5px;line-height:1.5;color:' + (aus[g] ? 'var(--mu);opacity:.55' : 'var(--tx)'))}>
               <span style={css('width:8px;height:8px;border-radius:50%;background:' + farbe(g, gruppen))} />{g === '.' ? 'Wurzel' : g}
             </button>
           ))}
-          <label style={css('display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--mu);cursor:pointer')}><input type="checkbox" checked={einzeln} onChange={() => setEinzeln(!einzeln)} style={css('accent-color:var(--acc)')} />ohne Verweise zeigen</label>
+          <label title="Nur Dateien mit Verweisen anzeigen" style={css('flex:0 0 auto;align-self:center;display:inline-flex;align-items:center;gap:5px;font-size:11.5px;line-height:1.5;color:var(--mu);cursor:pointer;white-space:nowrap')}><input type="checkbox" checked={einzeln} onChange={() => setEinzeln(!einzeln)} style={css('accent-color:var(--acc);margin:0')} />ohne Verweise</label>
         </div>
       )}
       {fehler && <div style={css('padding:12px 16px;font-size:13px;color:var(--err)')}>{fehler}</div>}
-      <div style={css('position:relative;flex:1 1 0;min-height:220px;background:var(--bg)')}>
+      <div style={css('position:relative;flex:1 1 0;min-height:' + (eng ? 150 : 200) + 'px;background:var(--bg)')}>
         <svg ref={svgRef} preserveAspectRatio="none" viewBox={sicht.x + ' ' + sicht.y + ' ' + sicht.w + ' ' + sicht.h} onWheel={geste.rad} onPointerDown={geste.runter} onPointerMove={geste.bewegen} onPointerUp={geste.hoch} onPointerCancel={geste.hoch} style={css('position:absolute;top:0;left:0;width:100%;height:100%;touch-action:none;cursor:' + (geste.zieht ? 'grabbing' : 'grab') + ';user-select:none')} role="img" aria-label="Netz der Projektdokumentation">
           {kanten.map((k, i) => { const a = stelle(k.von); const b = stelle(k.nach); if (!a || !b) return null; const hell = wahl && (k.von === wahl || k.nach === wahl);
             return <line key={i} ref={(el) => { linien.current.set(i, { l: el, von: k.von, nach: k.nach }); }} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={hell ? 'var(--acc)' : 'var(--bd)'} strokeWidth={hell ? linie * 2 : linie} opacity={wahl && !hell ? 0.35 : 0.9} />; })}
           {sichtbar.map((k) => { const p = stelle(k.id); if (!p) return null; const r = 3 + Math.min(9, Math.sqrt(grad[k.id] || 0) * 2);
+            // Trefferflaeche: rund 20 Pixel Radius, unabhaengig vom Zoom. Sonst sind kleine Punkte kaum zu treffen.
+            const pxPro = (svgRef.current?.clientWidth || 360) / Math.max(1, sicht.w); const rHit = Math.max(r + 6, 20 / Math.max(0.02, pxPro));
             const blass = (wahl && k.id !== wahl && !nachbarn.has(k.id)) || (treffer && !passt(k));
             const zeigeText = k.id === wahl || nachbarn.has(k.id) || (treffer && passt(k)) || (grad[k.id] || 0) >= 4;
             return (
               <g key={k.id} onPointerDown={(e) => geste.knotenRunter(e, k.id)} style={css('cursor:grab')} opacity={blass ? 0.2 : 1}>
+                <circle cx={p.x} cy={p.y} r={rHit} fill="#000" fillOpacity={0} style={css('pointer-events:all')} />
                 <circle ref={(el) => { const alt = kreise.current.get(k.id); kreise.current.set(k.id, { c: el, t: alt?.t || null, r }); }} cx={p.x} cy={p.y} r={r} fill={farbe(k.gruppe, gruppen)} stroke={k.id === wahl ? 'var(--tx)' : 'none'} strokeWidth={1.5} />
                 <title>{k.titel + '\n' + k.id}</title>
                 {zeigeText && <text ref={(el) => { const alt = kreise.current.get(k.id); kreise.current.set(k.id, { c: alt?.c || null, t: el, r }); }} x={p.x} y={p.y + r + 9} textAnchor="middle" fontSize={Math.max(8, sicht.w / 70)} fill="var(--tx)" style={css('pointer-events:none')}>{k.titel.length > 28 ? k.titel.slice(0, 27) + '…' : k.titel}</text>}
@@ -216,7 +230,7 @@ export function NetzPanel({ projectId, notify }: { projectId: string | null; not
         {netz && netz.knoten.length === 0 && <div style={css('position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:20px;text-align:center;' + mu)}>In diesem Projekt gibt es noch keine Markdown Dateien.</div>}
       </div>
       {gewaehlt && (
-        <div style={css('padding:12px 16px;border-top:1px solid var(--bd);display:flex;flex-direction:column;gap:6px;max-height:40%;overflow:auto')}>
+        <div style={css('flex:0 0 auto;padding:10px 14px;border-top:1px solid var(--bd);display:flex;flex-direction:column;gap:6px;min-height:' + (eng ? 104 : 132) + 'px;max-height:' + (eng ? '52%' : '46%') + ';overflow:auto')}>
           <div style={css('font-weight:600;font-size:13.5px;overflow-wrap:anywhere')}>{gewaehlt.titel}</div>
           <div style={css(mu + "font-family:'JetBrains Mono',monospace;overflow-wrap:anywhere")}>{gewaehlt.id}</div>
           {gewaehlt.tags.length > 0 && <div style={css(mu)}>{gewaehlt.tags.map((t) => '#' + t).join(' ')}</div>}
