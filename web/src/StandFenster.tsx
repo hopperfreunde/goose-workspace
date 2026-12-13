@@ -13,6 +13,8 @@ type Daten = {
   eintrag: StandEintrag;
   kapitel: Kapitel[];
   vorhaben: { item: any; verbund: { id: string; titel: string } | null; teile: any[]; abnahme: { ok: number; von: number } | null } | null;
+  // Abnahmezettel: was Chris prüfen muss, bevor der Auftrag abgenommen ist (nur bei laufenden Aufträgen).
+  zettel: { kopf: string; punkte: string[]; ort: string; dateien: string[] } | null;
 };
 
 export function StandFenster({ projectId, eintragId, breite, onClose }: Props) {
@@ -134,6 +136,19 @@ export function StandFenster({ projectId, eintragId, breite, onClose }: Props) {
             </div>
           </div>
         : <div style={css('flex:1 1 0;min-height:0;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px')}>
+            {v.zettel && (
+              <div style={css(fach)}>
+                <div style={css(kopf)}>Abnahmezettel</div>
+                <div style={css('margin-top:6px;' + klein)}>{v.zettel.kopf}</div>
+                <ul style={css('margin:6px 0 0;padding-left:18px;font-size:12.5px;line-height:1.5;color:var(--tx)')}>
+                  {v.zettel.punkte.map((x, i) => <li key={i}>{x}</li>)}
+                </ul>
+                <div style={css('margin-top:6px;' + zeileKlein)}>
+                  <span style={css('color:var(--mu)')}>Ergebnis liegt: {v.zettel.ort}</span>
+                  {v.zettel.dateien.length > 0 && <span style={css('color:var(--mu)')}> · Beschrieben in {v.zettel.dateien.join(', ')}</span>}
+                </div>
+              </div>
+            )}
             {e.text.trim() && <div style={css('font-size:12.5px;line-height:1.55;color:var(--tx);overflow-wrap:anywhere')}><Markdown text={e.text} /></div>}
             <details open style={css(fach)}>
               <summary style={css(kopf)}>Verknüpftes Vorhaben</summary>

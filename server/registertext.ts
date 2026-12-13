@@ -23,6 +23,7 @@ export function abschnitt(doc: string, ueberschrift: string): string {
 // Der Absatz, der mit der Marke beginnt (etwa H2). «H2» trifft nicht auf «H2b» zu.
 export function absatz(koerper: string, marke: string): string {
   const m = String(marke || '').trim(); if (!m) return '';
+  if (istStandmarke(m)) { const t = absatzMarke(koerper, m); if (t) return t; }
   const teile = String(koerper || '').split(/\n\s*\n/);
   const esc = m.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   // Erst am Absatzanfang (saubere Marke), sonst irgendwo im Absatz an einer Wortgrenze.
@@ -31,6 +32,19 @@ export function absatz(koerper: string, marke: string): string {
   if (i < 0) i = teile.findIndex((t) => new RegExp('\\b' + esc + '\\b', 'i').test(t.trim()));
   if (i < 0) return '';
   return teile[i].trim();
+}
+
+// Unsichtbare Marke im Dokument: <!-- stand:w8e2 -->. Sie bleibt im Text stehen, ist aber nicht zu sehen.
+// Die Marke gilt für den Absatz, in dem sie steht, und für die Überschrift darüber.
+const istStandmarke = (marke: string) => /^stand:/i.test(String(marke || '').trim());
+const markenMuster = (marke: string) => '<!--\\s*' + String(marke).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*-->';
+
+// Der Absatz mit der unsichtbaren Marke (oder der Absatz, der die Marke als Wort enthält).
+export function absatzMarke(doc: string, marke: string): string {
+  const rx = new RegExp(markenMuster(marke), 'i');
+  const teile = String(doc || '').replace(/\r\n/g, '\n').split(/\n\s*\n/);
+  const i = teile.findIndex((t) => rx.test(t));
+  return i < 0 ? '' : teile[i].trim();
 }
 
 // Alle Kapitel einer Beschreibung: jede Überschrift zweiter Stufe mit ihrem Text. Für Vorhaben ohne Registerverweis.
@@ -49,6 +63,14 @@ export function kapitel(doc: string): { id: string; titel: string; text: string 
 // Die Überschrift, unter der eine Marke steht. Für die Registerdatei, damit niemand sie von Hand suchen muss.
 export function ueberschriftVon(doc: string, marke: string): string {
   const m = String(marke || '').trim(); if (!m) return '';
+  if (istStandmarke(m)) {
+    const rx = new RegExp(markenMuster(m), 'i'); let letzte = '';
+    for (const l of String(doc || '').replace(/\r\n/g, '\n').split('\n')) {
+      if (stufe(l) > 0) { letzte = ohneHashtag(l); continue; }
+      if (rx.test(l)) return letzte;
+    }
+    return '';
+  }
   const rx = new RegExp('^' + m.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w])', 'i');
   let letzteStufe = 0; let letzte = '';
   for (const l of String(doc || '').replace(/\r\n/g, '\n').split('\n')) {

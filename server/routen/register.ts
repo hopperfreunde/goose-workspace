@@ -22,6 +22,8 @@ import * as plan from '../plan.ts';
 import * as tor from '../tor.ts';
 import * as abl from '../registerablage.ts';
 import * as ein from '../einordnung.ts';
+import * as chronist from '../chronist.ts';
+import * as zettel from '../zettel.ts';
 
 const DATEI = (folder: string) => path.join(folder, 'plan', 'register.json');
 const START = (folder: string) => path.join(folder, 'plan', 'register-start.json');
@@ -121,6 +123,17 @@ export async function routenRegister(haupt: Haupt, req: any, res: any, url: URL,
   // Lesende Routen
   if (m === 'GET') {
     if (!parts[4]) {
+      // Der Chronist sieht bei Gelegenheit nach (gedrosselt): er ergänzt fehlende Verweise und meldet
+      // Überholtes und Liegengebliebenes. Er verschiebt nichts; Chris entscheidet über die Vorschläge.
+      let vorschlaege: chronist.Vorschlag[] = [];
+      const schluessel = 'chronist.' + p.id;
+      const zuletzt = Date.parse(haupt.db.getSetting(schluessel) || '');
+      if (!zuletzt || Date.now() - zuletzt > chronist.DROSSEL_MS) {
+        const c = chronist.lauf(p.folder, reg);
+        if (c.geaendert) { try { abl.sichereRegister(p.folder, c.reg); } catch { /* ohne Schreibrecht bleibt der gerechnete Stand */ } }
+        vorschlaege = c.vorschlaege;
+        haupt.db.setSetting(schluessel, new Date().toISOString());
+      }
       const g = register.gruppen(reg);
       return haupt.json(res, 200, {
         ziel: zielZeile(p.folder), frisch, vorhanden: fs.existsSync(DATEI(p.folder)),
@@ -128,6 +141,7 @@ export async function routenRegister(haupt: Haupt, req: any, res: any, url: URL,
         zaehl: { eintraege: reg.eintraege.length, wartet: g.wartet.length, laeuft: g.laeuft.length, naechstes: g.naechstes.length, eingeklappt: g.eingeklappt.length },
         themen: themenListe(reg), wellen: register.wellen(reg),
         fehler: register.pruefen(reg),
+        vorschlaege,
       });
     }
     if (parts[4] === 'eingang') {
@@ -136,7 +150,7 @@ export async function routenRegister(haupt: Haupt, req: any, res: any, url: URL,
     const e = reg.eintraege.find((x) => x.id === parts[4]);
     if (!e) throw haupt.httpError(404, 'Diesen Eintrag gibt es im Register nicht');
     return haupt.json(res, 200, {
-      eintrag: { ...e, welle: register.welle(e) }, kapitel: kapitel(p.folder, e),
+      eintrag: { ...e, welle: register.welle(e) }, kapitel: kapitel(p.folder, e), zettel: zettel.zettel(e),
       vorhaben: e.vorhaben ? vorhabenDaten(p.folder, e.vorhaben) : null,
       ziel: zielZeile(p.folder),
     });

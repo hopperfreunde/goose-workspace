@@ -104,10 +104,22 @@ Stand: 13.12.2026, Beginn im Arbeitszweig `endausbau` (Worktree `/home/Jinzo/goo
 - Offen: der Start mit echtem Modell an der Testinstanz. Die laufende Instanz 8448 hat noch den Stand vor diesen
   Änderungen und wird auf Wunsch von Chris neu gestartet, nicht vom Agenten.
 
-## Geplant: Bauschritt 8 – Chronist, Commitwache, Abnahmezettel, Wiedervorlage
-- `server/commitwache.ts` und `server/wiedervorholen.ts` verdrahten.
-- Dokumentanker `<!-- stand:w8e2 -->` setzen.
-- Abnahmezettel je Auftrag, Wiedervorlage offener Punkte.
+## Erledigt: Bauschritt 8 – Chronist, Wiedervorlage, Abnahmezettel, Anker (Code fertig, UI eingebunden)
+- **Anker im Dokument** (`<!-- stand:w8e2 -->`): `server/registertext.ts` erkennt sie im Absatz und liefert die
+  darüber stehende Überschrift (`absatz`, `ueberschriftVon`). Getestet.
+- **Chronist** (`server/chronist.ts`): läuft gedrosselt (10 Min) beim Stand-Aufruf, ergänzt fehlende Verweise
+  (`verknuepfen` mit Überschriften aus `plan/*.md`), meldet Verweise, die ins Leere zeigen (`ueberholt`), und
+  offene Punkte, an denen sich lange nichts bewegt (`wiedervorlage`, Standard 7 Tage). Er verschiebt nichts;
+  alle Änderungen landen im Register (versioniert) und sind damit rückgängig. Getestet (7 Tests grün).
+- **Wiedervorlage im Stand** (`web/src/StandWiedervorlage.tsx`): über der Liste eine kompakte Zeile „Wiedervorlage · N“
+  mit Chips pro Fund (Art: liegt/überholt/verknüpft). Klick öffnet den Eintrag. Geliefert in `Ansicht.vorschlaege`.
+- **Abnahmezettel** (`server/zettel.ts` + Detailfenster Tab „Details“): nur bei `zustand === 'inArbeit'`, Punkte aus
+  den offenen Schritten, Ort (Chat-Zweig / Vorhabenliste), verlinkte Textstellen. Im Fenster sichtbar.
+- **Commitwache** (`server/commitwache.ts`) überwacht schon alle Chat-Zweige und den Hauptzweig der App.
+  Neu: keine Änderungen nötig; es läuft bereits.
+- **Stufe «bis zur Abnahme durcharbeiten»**: bewusst nicht gebaut, weil sie den Koordinator selbsttätig wiederholen
+  lässt – dafür brauchen wir eine explizite Entscheidung von dir, ob und wie automatisiert das laufen darf.
+- Geprüft: `npm run typecheck` grün, `npm run build` grün, alle drei Testsuiten (register, koordinator, chronist) grün.
 
 ---
 

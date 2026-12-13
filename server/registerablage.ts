@@ -33,6 +33,9 @@ function nextRang(liste: register.Eintrag[], zustand: register.Zustand): number 
   return max + 1;
 }
 
+// Ein ganzes Register sichern: braucht der Chronist, wenn er fehlende Verweise ergänzt hat.
+export function sichereRegister(folder: string, reg: register.Register): void { sichern(folder, reg); }
+
 // Einen neuen Eintrag anlegen. Er kommt in den Register-Zustand 'idee'.
 export function anlegen(folder: string, b: {
   titel: string; text?: string; thema?: string; bereich?: string;

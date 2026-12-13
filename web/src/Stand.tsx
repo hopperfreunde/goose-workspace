@@ -7,6 +7,7 @@ import { css } from './css';
 import { StandFenster } from './StandFenster';
 import { StandKopf } from './StandKopf';
 import { StandListe } from './StandListe';
+import { StandWiedervorlage } from './StandWiedervorlage';
 import type { Knopf, StandEintrag } from './standModel';
 import {
   aendere, ignoriereEingang, inChat, inVorhaben, ladeEingang, ladeStand, loesche,
@@ -159,6 +160,8 @@ export function Stand({ projectId, projects, onPick, notify }: Props) {
 
         {v.fehler && <div style={css('border:1px solid var(--err);border-radius:10px;padding:8px 10px;font-size:12px;color:var(--err)')}>In der Registerdatei stimmt etwas nicht: {v.fehler}</div>}
         {v.frisch > 0 && <div style={css('border:1px solid var(--bd);border-radius:10px;padding:8px 10px;font-size:12px;color:var(--mu)')}>Erstbefüllung: {v.frisch} Einträge aus der Vorhabenliste übernommen und in <code>plan/register.json</code> abgelegt.</div>}
+
+        <StandWiedervorlage liste={v.vorschlaege || []} aufEintrag={setOffen} />
 
         <StandListe
           g={v.g} themen={v.themen || []} wellen={v.wellen || []} eingang={eingang}

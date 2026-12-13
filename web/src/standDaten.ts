@@ -3,12 +3,16 @@
 import { api } from './api';
 import type { StandEintrag } from './standModel';
 
+// Ein Fund des Chronisten: liegengebliebener Punkt oder Verweis, der ins Leere zeigt.
+export type Vorschlag = { eintrag: string; titel: string; art: 'wiedervorlage' | 'ueberholt' | 'verknuepfen'; text: string; datei?: string; ueberschrift?: string };
+
 export type Ansicht = {
   ziel: { vorhanden: boolean; text: string };
   frisch: number; vorhanden: boolean;
   g: { wartet: StandEintrag[]; laeuft: StandEintrag[]; naechstes: StandEintrag[]; eingeklappt: StandEintrag[] };
   zaehl: { eintraege: number; wartet: number; laeuft: number; naechstes: number; eingeklappt: number };
   themen: string[]; wellen: string[]; fehler: string | null;
+  vorschlaege?: Vorschlag[];
 };
 
 export type Eingang = { id: string; text: string; thema?: string; erstellt: string };
