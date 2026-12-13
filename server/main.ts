@@ -1785,6 +1785,12 @@ const server = http.createServer(async (req, res) => {
         if (what === 'list') return json(res, 200, await files.listFiles(p.folder, ref, rf.base));
         if (what === 'content') return json(res, 200, await files.readContent(p.folder, ref, url.searchParams.get('path')));
         if (what === 'diff') return json(res, 200, await files.readDiff(p.folder, ref, rf.base, url.searchParams.get('path')));
+        if (what === 'raw') {
+          // Rohdatei für die Vorschau von Bildern, Filmen, Ton und PDF
+          const r = await files.readRaw(p.folder, ref, url.searchParams.get('path'));
+          res.writeHead(200, { 'content-type': r.typ, 'content-length': r.buf.length, 'cache-control': 'no-store', 'content-disposition': 'inline' });
+          return res.end(r.buf);
+        }
         throw httpError(404, 'Unbekannte Abfrage');
       } catch (e: any) { if (e instanceof files.FilesError) throw httpError(e.status, e.message); throw e; }
     }

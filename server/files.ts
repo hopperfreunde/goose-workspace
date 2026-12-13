@@ -4,6 +4,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 
 export const MAX_FILE = 300_000; // Bytes, die der Inhalt höchstens liefert
+export const MAX_RAW = 60 * 1024 * 1024; // Bytes, die eine Bild-, Ton- oder Filmdatei höchstens liefert
 export const MAX_LIST = 6000; // Dateien in der Liste
 export class FilesError extends Error { status: number; constructor(status: number, msg: string) { super(msg); this.status = status; } }
 export type Change = 'A' | 'M' | 'D' | 'R';
@@ -127,6 +128,35 @@ export async function readContent(folder: string, ref: string, relRaw: unknown) 
   const truncated = buf.length > MAX_FILE;
   let text = buf.subarray(0, MAX_FILE).toString('utf8'); if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
   return { secret: false, binary: false, text, size: buf.length, truncated };
+}
+
+// Bilder, Filme, Ton und PDF zeigt der Reiter Dateien als Vorschau an; dafür braucht der Browser die Rohdatei.
+const TYPEN: Record<string, string> = {
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif',
+  bmp: 'image/bmp', ico: 'image/x-icon', svg: 'image/svg+xml',
+  mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', m4v: 'video/x-m4v', ogv: 'video/ogg',
+  mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/mp4', flac: 'audio/flac', opus: 'audio/opus',
+  pdf: 'application/pdf',
+};
+export function mediaType(rel: string): string | null {
+  const ext = (rel.split('/').pop() || '').split('.').pop()?.toLowerCase() || '';
+  return TYPEN[ext] || null;
+}
+
+export async function readRaw(folder: string, ref: string, relRaw: unknown): Promise<{ buf: Buffer; typ: string }> {
+  const rel = cleanRel(relRaw);
+  if (isSecretPath(rel)) throw new FilesError(403, 'Diese Datei kann Schlüssel enthalten. Sie wird hier nie angezeigt.');
+  const typ = mediaType(rel) || 'application/octet-stream';
+  if (ref) {
+    try { return { buf: await git(folder, ['show', 'refs/heads/' + ref + ':' + rel], MAX_RAW), typ }; }
+    catch (e: any) { if (/maxBuffer/i.test(e.message)) throw new FilesError(413, 'Die Datei ist zu groß für die Vorschau'); throw new FilesError(404, 'Die Datei gibt es in diesem Zweig nicht'); }
+  }
+  const root = fs.realpathSync(folder); const abs = path.resolve(root, rel);
+  let real: string; try { real = fs.realpathSync(abs); } catch { throw new FilesError(404, 'Die Datei gibt es nicht (mehr)'); }
+  if (real !== root && !real.startsWith(root + path.sep)) throw new FilesError(403, 'Die Datei liegt außerhalb des Projektordners');
+  const st = fs.statSync(real); if (!st.isFile()) throw new FilesError(400, 'Das ist keine Datei');
+  if (st.size > MAX_RAW) throw new FilesError(413, 'Die Datei ist zu groß für die Vorschau');
+  return { buf: fs.readFileSync(real), typ };
 }
 
 export async function readDiff(folder: string, ref: string, base: string, relRaw: unknown) {

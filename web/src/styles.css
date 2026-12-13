@@ -286,3 +286,8 @@ svg[width="15"], svg[width="16"], svg[width="17"] { width: 18px; height: 18px; }
   .seitenbereich { transition: transform .18s ease, opacity .18s ease !important; }
   .seitenbereich.zu { transform: translateX(6%) !important; opacity: 0 !important; }
 }
+
+/* Reiter Dateien: Zeilen im Baum zeigen beim Überfahren, wo man klicken kann. */
+.dateiZeile:hover { background: var(--pan2); }
+.dateiZeile:focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; }
+@media (prefers-reduced-motion: no-preference) { .dateiZeile { transition: background .12s ease; } }
