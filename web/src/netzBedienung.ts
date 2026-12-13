@@ -244,7 +244,10 @@ export function useNetzGeste(o: {
     let ziel = rahmen;
     if (el) {
       const b = el.getBoundingClientRect();
-      const seite = b.width / Math.max(1, b.height);
+      // Bei geschlossener oder noch nicht vermessener Leiste ist die Flaeche 0 breit.
+      // Dann waere das Seitenverhaeltnis 0 und die Hoehe des Ausschnitts unendlich.
+      if (b.width < 8 || b.height < 8) { o.setSicht(rahmen); return; }
+      const seite = b.width / b.height;
       let { x, y, w, h } = rahmen;
       if (w / h > seite) { const nh = w / seite; y -= (nh - h) / 2; h = nh; }
       else { const nw = h * seite; x -= (nw - w) / 2; w = nw; }

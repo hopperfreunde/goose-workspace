@@ -39,6 +39,11 @@ export function NetzPanel({ projectId, notify }: { projectId: string | null; not
   const wurzelRef = useRef<HTMLDivElement | null>(null);
   // Wenig Hoehe (Tablet quer, kleines Fenster): Leisten kompakt halten, damit Netz und Auswahl Platz haben
   const [eng, setEng] = useState(false);
+  const eingepasst = useRef(false);
+  // Einpassen, das bei noch geschlossener Leiste ausfaellt, wird ueber den Beobachter nachgeholt
+  const nachpassen = useRef<(() => void) | null>(null);
+  // Knoten unter dem Zeiger: bekommt einen Ring, damit die groessere Trefferflaeche sichtbar wird
+  const [ueber, setUeber] = useState<string | null>(null);
 
   // Bewegung: die Lage ist die Wahrheit, pos nur der Einstieg fürs erste Zeichnen
   const lage = useRef<Lage>(new Map());
@@ -142,14 +147,40 @@ export function NetzPanel({ projectId, notify }: { projectId: string | null; not
     const ruhe = alsBild(lage.current) as Record<string, Punkt>;
     setPos(ruhe);
     // erst nach dem naechsten Bild einpassen, dann steht die Groesse der Flaeche fest
-    const r = requestAnimationFrame(() => { zeichnen(); geste.passeAn(rahmen(ruhe, ids), false); });
+    nachpassen.current = () => geste.passeAn(rahmen(ruhe, ids), false);
+    const r = requestAnimationFrame(() => {
+      zeichnen();
+      const b = svgRef.current?.getBoundingClientRect();
+      if (!b || b.width < 8 || b.height < 8) return; // Leiste noch zu: der Nachholer unten passt an
+      eingepasst.current = true;
+      nachpassen.current?.();
+    });
     return () => cancelAnimationFrame(r);
   }, [ids.join('|'), kanten.length]);
+
+  // Solange die Leiste noch keine Groesse hat (Reiter gerade geoeffnet), das Einpassen nachholen
+  useEffect(() => {
+    if (eingepasst.current) return;
+    let n = 0;
+    const t = setInterval(() => {
+      const b = svgRef.current?.getBoundingClientRect();
+      if (b && b.width > 8 && b.height > 8 && nachpassen.current) { eingepasst.current = true; nachpassen.current(); clearInterval(t); }
+      else if (++n > 40) clearInterval(t);
+    }, 100);
+    return () => clearInterval(t);
+  }, [ids.join('|')]);
 
   useEffect(() => {
     const el = wurzelRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
-    const beob = new ResizeObserver(() => setEng(el.clientHeight < 560));
+    const beob = new ResizeObserver(() => {
+      setEng(el.clientHeight < 560);
+      const b = svgRef.current?.getBoundingClientRect();
+      if (!eingepasst.current && b && b.width > 8 && b.height > 8 && nachpassen.current) {
+        eingepasst.current = true;
+        nachpassen.current();
+      }
+    });
     beob.observe(el);
     return () => beob.disconnect();
   }, []);
@@ -198,16 +229,22 @@ export function NetzPanel({ projectId, notify }: { projectId: string | null; not
       )}
       {fehler && <div style={css('padding:12px 16px;font-size:13px;color:var(--err)')}>{fehler}</div>}
       <div style={css('position:relative;flex:1 1 0;min-height:' + (eng ? 150 : 200) + 'px;background:var(--bg)')}>
-        <svg ref={svgRef} preserveAspectRatio="none" viewBox={sicht.x + ' ' + sicht.y + ' ' + sicht.w + ' ' + sicht.h} onWheel={geste.rad} onPointerDown={geste.runter} onPointerMove={geste.bewegen} onPointerUp={geste.hoch} onPointerCancel={geste.hoch} style={css('position:absolute;top:0;left:0;width:100%;height:100%;touch-action:none;cursor:' + (geste.zieht ? 'grabbing' : 'grab') + ';user-select:none')} role="img" aria-label="Netz der Projektdokumentation">
+        <svg ref={svgRef} viewBox={sicht.x + ' ' + sicht.y + ' ' + sicht.w + ' ' + sicht.h} onWheel={geste.rad} onPointerDown={geste.runter} onPointerMove={geste.bewegen} onPointerUp={geste.hoch} onPointerCancel={geste.hoch} style={css('position:absolute;top:0;left:0;width:100%;height:100%;touch-action:none;cursor:' + (geste.zieht ? 'grabbing' : 'grab') + ';user-select:none')} role="img" aria-label="Netz der Projektdokumentation">
           {kanten.map((k, i) => { const a = stelle(k.von); const b = stelle(k.nach); if (!a || !b) return null; const hell = wahl && (k.von === wahl || k.nach === wahl);
             return <line key={i} ref={(el) => { linien.current.set(i, { l: el, von: k.von, nach: k.nach }); }} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={hell ? 'var(--acc)' : 'var(--bd)'} strokeWidth={hell ? linie * 2 : linie} opacity={wahl && !hell ? 0.35 : 0.9} />; })}
-          {sichtbar.map((k) => { const p = stelle(k.id); if (!p) return null; const r = 3 + Math.min(9, Math.sqrt(grad[k.id] || 0) * 2);
-            // Trefferflaeche: rund 20 Pixel Radius, unabhaengig vom Zoom. Sonst sind kleine Punkte kaum zu treffen.
-            const pxPro = (svgRef.current?.clientWidth || 360) / Math.max(1, sicht.w); const rHit = Math.max(r + 6, 20 / Math.max(0.02, pxPro));
+          {sichtbar.map((k) => { const p = stelle(k.id); if (!p) return null;
+            // Massstab der Zeichenflaeche: Bildpunkte je Welteinheit, bei rundem Massstab in beide Richtungen gleich.
+            const flaeche = svgRef.current; const pxPro = Math.min((flaeche?.clientWidth || 360) / Math.max(1, sicht.w), (flaeche?.clientHeight || 360) / Math.max(1, sicht.h));
+            const sPro = Math.min(20, Math.max(0.02, pxPro));
+            // Punkte bleiben auf dem Bildschirm mindestens 9 Pixel gross, sonst sind sie beim Herauszoomen nur noch Striche.
+            const r = Math.max(3 + Math.min(9, Math.sqrt(grad[k.id] || 0) * 2), 4.5 / sPro);
+            // Trefferflaeche: mindestens 22 Pixel Radius (44 Pixel Durchmesser), bei grossen Punkten 4 Pixel mehr als der Punkt.
+            const rHit = Math.max(r + 4 / sPro, 22 / sPro);
             const blass = (wahl && k.id !== wahl && !nachbarn.has(k.id)) || (treffer && !passt(k));
             const zeigeText = k.id === wahl || nachbarn.has(k.id) || (treffer && passt(k)) || (grad[k.id] || 0) >= 4;
             return (
-              <g key={k.id} onPointerDown={(e) => geste.knotenRunter(e, k.id)} style={css('cursor:grab')} opacity={blass ? 0.2 : 1}>
+              <g key={k.id} onPointerDown={(e) => geste.knotenRunter(e, k.id)} onPointerEnter={() => setUeber(k.id)} onPointerLeave={() => setUeber((u) => (u === k.id ? null : u))} style={css('cursor:grab')} opacity={blass ? 0.2 : 1}>
+                {ueber === k.id && <circle cx={p.x} cy={p.y} r={r + 5 / sPro} fill="none" stroke="var(--acc)" strokeWidth={1.6 / sPro} opacity={0.75} style={css('pointer-events:none')} />}
                 <circle cx={p.x} cy={p.y} r={rHit} fill="#000" fillOpacity={0} style={css('pointer-events:all')} />
                 <circle ref={(el) => { const alt = kreise.current.get(k.id); kreise.current.set(k.id, { c: el, t: alt?.t || null, r }); }} cx={p.x} cy={p.y} r={r} fill={farbe(k.gruppe, gruppen)} stroke={k.id === wahl ? 'var(--tx)' : 'none'} strokeWidth={1.5} />
                 <title>{k.titel + '\n' + k.id}</title>
