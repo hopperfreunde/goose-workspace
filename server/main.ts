@@ -50,6 +50,9 @@ import { routenSprache } from './routen/sprache.ts';
 import { routenAnbieter } from './routen/anbieter.ts';
 import { routenVorhaben, init as hauptInit10 } from './routen/vorhaben.ts';
 import { routenChats } from './routen/chats.ts';
+import { routenWerkzeuge } from './routen/werkzeuge.ts';
+import * as chatwerkzeugeSchluessel from './chatwerkzeuge/schluessel.ts';
+import { anhaengen as chatwerkzeugAnhaengen } from './chatwerkzeuge/anhaengen.ts';
 import { routenDoc, init as hauptInit12 } from './routen/doc.ts';
 import { routenEinspielStaende, routenProjektGit, routenEinspielAnhalten } from './routen/git.ts';
 import { WEITER } from './routen/weiter.ts';
@@ -733,6 +736,7 @@ async function ensureLoaded(c: Chat) {
       l.modes = r?.modes || null;
       l.loaded = true;
       l.error = null;
+      void werkzeugeAnhaengen(c, c.session_id!);
       usageAnhaengen(c.id, l);
       void kontextAuffrischen(c.id);
       bilderAnhaengen(c.id, l);
@@ -741,6 +745,18 @@ async function ensureLoaded(c: Chat) {
     } finally { l.loading = null; }
   })();
   return l.loading;
+}
+
+// Werkzeugserver eines Chats an die Sitzung haengen. Der Schluessel steht in den Einstellungen, also ueberlebt die
+// Zuordnung einen Neustart: beim naechsten Laden wird der Werkzeugserver wieder angehaengt, falls er fehlt.
+async function werkzeugeAnhaengen(c: Chat, sessionId?: string) {
+  const sid = sessionId || c.session_id;
+  const b = chatwerkzeugeSchluessel.bereich(db, c.id);
+  if (!b || !sid || goose.status !== 'ready') return;
+  try {
+    const r = await chatwerkzeugAnhaengen(goose, sid, b, 'http://127.0.0.1:' + PORT);
+    if (r.startsWith('Fehler')) console.log('Chatwerkzeuge fuer ' + c.id + ' nicht angehaengt: ' + r);
+  } catch (e: any) { console.log('Chatwerkzeuge fuer ' + c.id + ' nicht angehaengt: ' + String(e?.message || e)); }
 }
 
 function createChat(projectId: string | null, recipe: boolean, folderOverride?: string, inFolder?: string): Chat {
@@ -771,6 +787,7 @@ function createChat(projectId: string | null, recipe: boolean, folderOverride?: 
       const r = await goose.newSession(folder, recipeId ? { recipeId } : {});
       bySession.set(r.sessionId, c.id);
       db.setSession(c.id, r.sessionId);
+      void werkzeugeAnhaengen(c, r.sessionId);
       l.configOptions = r.configOptions || [];
       l.modes = r.modes || null;
       l.loaded = true;
@@ -1547,7 +1564,9 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url || '/', `http://${req.headers.host}`);
     if (!url.pathname.startsWith('/api/')) return statisch.serveStatic(res, url, ORTE);
     const token = req.headers['x-token'] || url.searchParams.get('token');
-    if (token !== TOKEN) return json(res, 401, { error: 'Token fehlt oder ist falsch' });
+    // Die zwei Werkzeugrouten tragen ihr eigenes Geheimnis (Schluessel je Sitzung), alles andere bleibt beim App-Token.
+    const werkzeugRoute = /^\/api\/werkzeuge\/(chats|nachricht)$/.test(url.pathname);
+    if (!werkzeugRoute && token !== TOKEN) return json(res, 401, { error: 'Token fehlt oder ist falsch' });
     const m = req.method || 'GET';
     const parts = url.pathname.split('/').filter(Boolean); // api, ...
 
@@ -1889,6 +1908,7 @@ const server = http.createServer(async (req, res) => {
       pushChat(c.id);
       return json(res, 201, { chat: chatView(c) });
     }
+    { const rw = await routenWerkzeuge(haupt, req, res, url, m, parts); if (rw !== WEITER) return; }
     { if (await routenDoc(req, res, url, m, parts) !== WEITER) return; const r = await routenChats(req, res, url, m, parts); if (r !== WEITER) return; }
   } catch (e: any) {
     const status = e instanceof HttpError ? e.status : 500;
