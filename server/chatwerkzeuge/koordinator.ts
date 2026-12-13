@@ -9,6 +9,7 @@ import type { Chat } from '../db.ts';
 import * as koord from '../koordinator.ts';
 import * as register from '../register.ts';
 import { welle } from '../register.ts';
+import * as planmitgabe from '../planmitgabe.ts';
 
 const lebt = (db: Db, id: string): Chat | null => {
   const c = db.chat(id);
@@ -100,6 +101,13 @@ export function standText(db: Db, projectId: string, koordChatId: string): strin
 
   const leer = reg.eintraege.filter((e) => !e.ausfuehrer && e.zustand !== 'abgenommen' && e.zustand !== 'verworfen');
   if (leer.length) zeilen.push('', 'Ohne Ausführer: ' + leer.length + ' Einträge');
+
+  // Die Plandokumente als Liste: der Koordinator holt sich mit «Plan lesen» nur, was er braucht.
+  const plan = planmitgabe.dateien(p.folder);
+  zeilen.push('', 'Plandokumente unter plan/ (' + plan.length + '), mit «Plan lesen» im Wortlaut zu holen:');
+  if (!plan.length) zeilen.push('- (noch keins)');
+  for (const d of plan.slice(0, 40)) zeilen.push('- ' + d.pfad + ' · ' + d.titel + ' · ' + d.zeichen + ' Zeichen');
+  if (plan.length > 40) zeilen.push('- … und ' + (plan.length - 40) + ' weitere');
 
   const chats = erreichbar(db, projectId, koordChatId).filter((id) => id !== koordChatId);
   zeilen.push('', 'Chats, die du leitest (' + chats.length + '):');

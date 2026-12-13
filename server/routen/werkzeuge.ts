@@ -19,6 +19,7 @@ import * as koord from '../koordinator.ts';
 import * as abl from '../registerablage.ts';
 import * as register from '../register.ts';
 import { welle } from '../register.ts';
+import * as planmitgabe from '../planmitgabe.ts';
 
 const SCHLUESSELKOPF = 'x-werkzeug-schluessel';
 
@@ -95,6 +96,27 @@ export async function routenWerkzeuge(haupt: Haupt, req: any, res: any, url: URL
     return haupt.json(res, 200, { text: koordw.standText(haupt.db, projektId, treffer.chatId) });
   }
 
+  // Plan lesen: ohne «datei» die Liste der Plandokumente, mit «datei» deren Wortlaut.
+  // So holt sich der Koordinator nur das, was zum naechsten Auftrag gehoert.
+  if (parts[2] === 'plan' && m === 'POST') {
+    const nein = nurKoordinator(); if (nein) return nein;
+    const b = await haupt.readBody(req).catch(() => ({} as any));
+    const p = haupt.db.project(projektId);
+    if (!p) return haupt.json(res, 404, { error: 'Projekt nicht gefunden' });
+    const datei = String(b.datei || '').trim();
+    if (!datei) {
+      const liste = planmitgabe.dateien(p.folder);
+      const zeilen = liste.map((d) => '- ' + d.pfad + ' · ' + d.titel + ' · ' + d.zeichen + ' Zeichen');
+      return haupt.json(res, 200, {
+        text: liste.length ? 'Plandokumente (' + liste.length + '):\n' + zeilen.join('\n') : 'Unter plan/ liegt noch kein Markdown.',
+        dateien: liste.map((d) => d.pfad),
+      });
+    }
+    const g = planmitgabe.lies(p.folder, datei);
+    if (g.fehler) return haupt.json(res, 404, { error: g.fehler });
+    return haupt.json(res, 200, { pfad: g.pfad, text: g.text });
+  }
+
   if (parts[2] === 'anhalten' && m === 'POST') {
     const nein = nurKoordinator(); if (nein) return nein;
     const b = await haupt.readBody(req);
@@ -130,6 +152,8 @@ export async function routenWerkzeuge(haupt: Haupt, req: any, res: any, url: URL
     if (!auftrag) return haupt.json(res, 400, { error: 'Der Auftrag ist leer' });
     const titel = (String(b.titel || '').trim() || 'Auftrag des Koordinators').slice(0, 120);
     const eintragId = String(b.eintrag || '').trim();
+    // Plandokumente, die der Koordinator diesem Chat mitgibt (Pfade unter plan/, siehe Werkzeug «plan_lesen»).
+    const mit = planmitgabe.mitgeben(p.folder, b.dateien);
 
     const laufenderModus = koord.modus(haupt.db, projektId);
     const erlaubnis = koord.startErlaubt(laufenderModus, koord.freigabe(haupt.db, projektId));
@@ -176,8 +200,12 @@ export async function routenWerkzeuge(haupt: Haupt, req: any, res: any, url: URL
     haupt.broadcast({ type: 'reload' });
     const frisch = haupt.db.chat(c.id)!;
     await haupt.ensureLoaded(frisch).catch(() => undefined);
-    haupt.runPrompt(frisch, auftragText(p.folder, auftrag, cid, wt));
-    return haupt.json(res, 202, { kennung: c.id, titel, zweig: 'chat/' + cid, ordner: wt, reserviert });
+    const eintrag = eintragId ? liesEintrag(p.folder, eintragId) : null;
+    haupt.runPrompt(frisch, auftragText(p.folder, auftrag, cid, wt, eintrag, mit.text));
+    return haupt.json(res, 202, {
+      kennung: c.id, titel, zweig: 'chat/' + cid, ordner: wt, reserviert,
+      plan: mit.genommen, planAbgelehnt: mit.abgelehnt, planGekuerzt: mit.gekuerzt,
+    });
   }
 
   return haupt.json(res, 404, { error: 'Unbekannter Endpunkt' });
@@ -198,12 +226,17 @@ function zielText(folder: string): string {
   try { return fs.readFileSync(path.join(folder, 'plan', 'ziel.md'), 'utf8').trim().slice(0, 3000); } catch { return ''; }
 }
 
-// Der erste Auftrag eines gestarteten Chats: Ziel, Auftrag und die Bedingungen des Laufs.
-function auftragText(folder: string, auftrag: string, cid: string, wt: string): string {
+// Der erste Auftrag eines gestarteten Chats: Ziel, Registereintrag, Auftrag, mitgegebene Plandokumente und die Bedingungen.
+function auftragText(folder: string, auftrag: string, cid: string, wt: string, eintrag?: register.Eintrag | null, plan?: string): string {
   const ziel = zielText(folder);
   const teile: string[] = [];
   if (ziel) teile.push('Ziel des Projekts (plan/ziel.md):\n' + ziel, '');
+  if (eintrag) {
+    const kopf = eintrag.titel + (eintrag.thema ? ' (' + eintrag.thema + ')' : '');
+    teile.push('Eintrag im Register [' + eintrag.id + ']: ' + kopf + (eintrag.text ? '\n' + eintrag.text : ''), '');
+  }
   teile.push('Auftrag:\n' + auftrag, '');
+  if (plan) teile.push(plan, '');
   teile.push('Bedingungen: Du arbeitest in ' + wt + ' auf dem Zweig chat/' + cid + '. Ein Paket, ein Commit mit verstaendlichem Betreff. Nichts zusammenfuehren, nichts einspielen, keine Freigaben erteilen. Am Ende meldest du kurz, was fertig ist und was offen bleibt.');
   return teile.join('\n');
 }

@@ -1,7 +1,7 @@
 // Werkzeugserver eines einzelnen Chats. Startet als eigener Prozess, spricht MCP ueber die Standardein- und -ausgabe
 // (MCP ist die Sprachnorm, mit der Goose Werkzeugserver aufruft) und kennt genau zwei Werkzeuge.
 // Er entscheidet nichts selbst: jeder Aufruf geht an die App, und die App prueft am Schluessel, welche Chats erreichbar sind.
-// Mit --rolle koordinator kommen vier weitere Werkzeuge dazu (Stand lesen, anhalten, Chat starten, an Chris berichten).
+// Mit --rolle koordinator kommen weitere Werkzeuge dazu (Stand lesen, Plan lesen, anhalten, Chat starten, an Chris berichten).
 import { McpServer } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { z } from 'zod';
@@ -97,6 +97,19 @@ serveStdio(() => {
     } catch (e) { return abgelehnt('Abgelehnt: ' + e.message); }
   });
 
+  server.registerTool('plan_lesen', {
+    title: 'Plan lesen',
+    description: 'Zeigt ohne «datei» die Plandokumente des Projekts (Pfad, Titel, Länge). Mit «datei» den Wortlaut einer Datei. Lies nur, was du für den nächsten Auftrag brauchst, nicht den ganzen Plan.',
+    inputSchema: z.object({
+      datei: z.string().describe('Pfad aus der Liste, etwa plan/konzepte/architektur.md').optional(),
+    }),
+  }, async ({ datei }) => {
+    try {
+      const d = await ruf('/api/werkzeuge/plan', { datei: datei || '' });
+      return text(d.text || '(leer)');
+    } catch (e) { return abgelehnt('Fehler: ' + e.message); }
+  });
+
   server.registerTool('chat_starten', {
     title: 'Chat starten',
     description: 'Startet einen neuen Chat im Projekt mit eigenem Arbeitszweig und gibt ihm den Auftrag. Je nach Modus des Projekts: «Nur vorschlagen» lässt keinen Start zu, «Nach Freigabe starten» verlangt Chris\' Ja, «Bis zur Abnahme durcharbeiten» startet ohne Ja. Der Server lehnt ab, wenn es nicht erlaubt ist.',
@@ -104,12 +117,16 @@ serveStdio(() => {
       titel: z.string().describe('Kurzer Titel des Chats, etwa «Welle 9: Werkzeuge»'),
       auftrag: z.string().describe('Der Auftrag, den der neue Chat bekommt'),
       eintrag: z.string().describe('Kennung des Registereintrags aus «Stand lesen», falls es einen gibt').optional(),
+      dateien: z.array(z.string()).describe('Plandokumente aus «Plan lesen», die der Chat mitbekommt, etwa ["plan/konzepte/architektur.md"]').optional(),
     }),
-  }, async ({ titel, auftrag, eintrag }) => {
+  }, async ({ titel, auftrag, eintrag, dateien }) => {
     try {
       if (!String(auftrag || '').trim()) return abgelehnt('Abgelehnt: Der Auftrag ist leer.');
-      const d = await ruf('/api/werkzeuge/chat-start', { titel, auftrag, eintrag });
-      return text('Gestartet: ' + (d.titel || titel) + ' (Zweig ' + (d.zweig || '?') + ', Kennung ' + (d.kennung || '?') + ').');
+      const d = await ruf('/api/werkzeuge/chat-start', { titel, auftrag, eintrag, dateien });
+      const plan = Array.isArray(d.plan) && d.plan.length ? ' Mitgegeben: ' + d.plan.join(', ') + '.' : '';
+      const nein = Array.isArray(d.planAbgelehnt) && d.planAbgelehnt.length ? ' Nicht mitgegeben: ' + d.planAbgelehnt.join(', ') + '.' : '';
+      const kurz = d.planGekuerzt ? ' (gekürzt, weil zu lang)' : '';
+      return text('Gestartet: ' + (d.titel || titel) + ' (Zweig ' + (d.zweig || '?') + ', Kennung ' + (d.kennung || '?') + ').' + plan + nein + kurz);
     } catch (e) { return abgelehnt('Abgelehnt: ' + e.message); }
   });
 
