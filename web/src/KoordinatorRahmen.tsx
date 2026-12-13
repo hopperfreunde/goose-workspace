@@ -13,6 +13,7 @@ export type Rahmen = {
   eintraege: number;
   offen: number;                       // offene Fragen, die der Koordinator an Chris gestellt hat
   freigabe: string | null;             // gilt 30 Minuten und nur einmal
+  modus: string;                       // vorschlagen | freigabe | durcharbeiten
   freigeben: () => void;
   freigabeWeg: () => void;
   ueber: boolean;
@@ -46,6 +47,10 @@ export function KoordinatorRahmen({ k }: { k: Rahmen | null }) {
         <span style={css('flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap')}>{k.koordinator.titel}</span>
       </button>
 
+      <div style={css('padding:1px 9px 2px 24px;font-size:11px;color:var(--mu);line-height:1.4')} title="Umstellen im Projektmenü (Rechtsklick auf das Projekt)">
+        {k.modus === 'vorschlagen' ? 'Modus: nur vorschlagen' : k.modus === 'durcharbeiten' ? 'Modus: bis zur Abnahme durcharbeiten' : 'Modus: nach Freigabe starten'}
+      </div>
+
       {k.geleitet.map((z) => (
         <div key={z.id} style={css('display:flex;align-items:center;gap:2px;padding-left:9px;border-left:1px solid var(--bd)')}>
           <button onClick={z.pick} style={css(zeileStyle(z.on))} title={z.titel}>
@@ -56,7 +61,7 @@ export function KoordinatorRahmen({ k }: { k: Rahmen | null }) {
         </div>
       ))}
 
-      {(k.offen > 0 || k.freigabe) && (
+      {(k.offen > 0 || k.freigabe || k.modus !== 'freigabe') && (
         <div style={css('display:flex;align-items:center;gap:6px;margin-top:3px;padding:5px 2px 0;border-top:1px solid var(--bd)')}>
           {k.freigabe ? (
             <>
@@ -64,6 +69,10 @@ export function KoordinatorRahmen({ k }: { k: Rahmen | null }) {
               <button onClick={k.freigabeWeg} title="Freigabe zurücknehmen" aria-label="Freigabe zurücknehmen"
                 style={css('flex:0 0 auto;width:22px;height:22px;border:0;border-radius:6px;background:transparent;color:var(--mu);cursor:pointer;line-height:1')}>×</button>
             </>
+          ) : k.modus === 'durcharbeiten' ? (
+            <span title="Im Modus «bis zur Abnahme durcharbeiten» startet er ohne dein Ja" style={css('flex:1 1 0;min-width:0;font-size:11.5px;color:var(--mu);overflow:hidden;text-overflow:ellipsis;white-space:nowrap')}>Startet ohne Freigabe{k.offen > 0 ? ' · ' + k.offen + ' offen' : ''}</span>
+          ) : k.modus === 'vorschlagen' ? (
+            <span title="Im Modus «nur vorschlagen» startet er nichts" style={css('flex:1 1 0;min-width:0;font-size:11.5px;color:var(--mu);overflow:hidden;text-overflow:ellipsis;white-space:nowrap')}>Startet nichts{k.offen > 0 ? ' · ' + k.offen + ' offen' : ''}</span>
           ) : (
             <>
               <span style={css('flex:1 1 0;min-width:0;font-size:11.5px;color:var(--mu);overflow:hidden;text-overflow:ellipsis;white-space:nowrap')}>{k.offen === 1 ? 'Eine Frage offen' : k.offen + ' Fragen offen'}</span>

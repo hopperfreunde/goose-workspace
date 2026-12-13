@@ -50,8 +50,8 @@ export function loesen(db: Db, projectId: string, chatId: string): Stand {
 
 // Alles auf einmal für den ersten Aufbau der Oberfläche.
 // Mit dabei, was die Seitenleiste sonst noch braucht: offene Meldungen und die geltende Freigabe.
-export function alle(db: Db): Record<string, Stand & { name: string; offen: number; freigabe: string | null }> {
-  const raus: Record<string, Stand & { name: string; offen: number; freigabe: string | null }> = {};
+export function alle(db: Db): Record<string, Stand & { name: string; offen: number; freigabe: string | null; modus: Modus }> {
+  const raus: Record<string, Stand & { name: string; offen: number; freigabe: string | null; modus: Modus }> = {};
   for (const p of db.projects()) {
     const s = lies(db, p.id);
     if (!s.chat && !s.geleitet.length) continue;
@@ -59,6 +59,7 @@ export function alle(db: Db): Record<string, Stand & { name: string; offen: numb
       ...s, name: p.name,
       offen: berichte(db, p.id).filter((b) => b.art === 'frage').length,
       freigabe: freigabe(db, p.id),
+      modus: modus(db, p.id),
     };
   }
   return raus;
@@ -86,6 +87,36 @@ export function freigabe(db: Db, projectId: string): string | null {
 
 export function freigabeWeg(db: Db, projectId: string): void {
   db.setSetting(freigabeSchluessel(projectId), '');
+}
+
+// Modus: wie weit der Koordinator von allein geht. Eingestellt im Projektmenü (Rechtsklick auf das Projekt).
+//   vorschlagen    er schlaegt nur vor, startet nichts
+//   freigabe       er startet erst nach deinem Ja (Vorgabe)
+//   durcharbeiten  er startet ohne Ja und arbeitet bis zur Abnahme
+export type Modus = 'vorschlagen' | 'freigabe' | 'durcharbeiten';
+const MODI: Modus[] = ['vorschlagen', 'freigabe', 'durcharbeiten'];
+const modusSchluessel = (projectId: string) => 'koordinator.modus.' + projectId;
+
+export function modus(db: Db, projectId: string): Modus {
+  const roh = String(db.getSetting(modusSchluessel(projectId)) || '');
+  return (MODI as string[]).includes(roh) ? roh as Modus : 'freigabe';
+}
+
+export function setzeModus(db: Db, projectId: string, m: string): { modus: Modus; fehler: string | null } {
+  if (!(MODI as string[]).includes(String(m))) return { modus: modus(db, projectId), fehler: 'Unbekannter Modus: ' + String(m) };
+  db.setSetting(modusSchluessel(projectId), String(m));
+  return { modus: m as Modus, fehler: null };
+}
+
+export const modusText = (m: Modus): string =>
+  m === 'vorschlagen' ? 'Nur vorschlagen' : m === 'durcharbeiten' ? 'Bis zur Abnahme durcharbeiten' : 'Nach Freigabe starten';
+
+// Darf jetzt ein Chat starten? Reine Rechnung, damit es prüfbar bleibt.
+export function startErlaubt(m: Modus, freigabeDa: string | null): { ok: boolean; grund: string } {
+  if (m === 'vorschlagen') return { ok: false, grund: 'Der Koordinator schlägt nur vor. Stell den Modus im Projektmenü auf «Nach Freigabe starten» oder «Bis zur Abnahme durcharbeiten».' };
+  if (m === 'durcharbeiten') return { ok: true, grund: '' };
+  if (freigabeDa) return { ok: true, grund: '' };
+  return { ok: false, grund: 'Ohne Chris\' Freigabe entsteht kein Chat. Er gibt im Rahmen des Koordinators frei, danach gilt das Ja 30 Minuten.' };
 }
 
 // Eine Freigabe einlösen: gilt sie, ist sie danach verbraucht (ein Ja, ein Start).

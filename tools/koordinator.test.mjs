@@ -99,3 +99,41 @@ test('Freigabe: zuruecknehmen wirkt sofort', () => {
   koord.freigabeWeg(db, 'p1');
   assert.equal(koord.freigabe(db, 'p1'), null);
 });
+
+// Modus: wie weit der Koordinator von allein geht. Vorgabe «freigabe», im Projektmenü umstellbar.
+test('modus: ohne Einstellung gilt die Freigabe', () => {
+  const db = basis();
+  assert.equal(koord.modus(db, 'p1'), 'freigabe');
+});
+
+test('modus: gesetzter Modus bleibt, unbekannter wird abgelehnt', () => {
+  const db = basis();
+  assert.deepEqual(koord.setzeModus(db, 'p1', 'durcharbeiten'), { modus: 'durcharbeiten', fehler: null });
+  assert.equal(koord.modus(db, 'p1'), 'durcharbeiten');
+  const r = koord.setzeModus(db, 'p1', 'irgendwas');
+  assert.ok(r.fehler);
+  assert.equal(r.modus, 'durcharbeiten');
+});
+
+test('modus: Beschriftung für die Oberfläche', () => {
+  assert.equal(koord.modusText('vorschlagen'), 'Nur vorschlagen');
+  assert.equal(koord.modusText('freigabe'), 'Nach Freigabe starten');
+  assert.equal(koord.modusText('durcharbeiten'), 'Bis zur Abnahme durcharbeiten');
+});
+
+test('start: vorschlagen sperrt, freigabe braucht ein Ja, durcharbeiten braucht keins', () => {
+  assert.equal(koord.startErlaubt('vorschlagen', '2026-12-13T10:00:00.000Z').ok, false);
+  assert.equal(koord.startErlaubt('freigabe', null).ok, false);
+  assert.equal(koord.startErlaubt('freigabe', '2026-12-13T10:00:00.000Z').ok, true);
+  assert.equal(koord.startErlaubt('durcharbeiten', null).ok, true);
+  assert.match(koord.startErlaubt('freigabe', null).grund, /Freigabe/);
+});
+
+test('stand: der Modus steht im Text, den der Koordinator liest', () => {
+  const db = basis();
+  koord.setzeChat(db, 'p1', 'k1');
+  koord.setzeModus(db, 'p1', 'vorschlagen');
+  const t = koordw.standText(db, 'p1', 'k1');
+  assert.match(t, /Modus: Nur vorschlagen/);
+  assert.match(t, /gesperrt/);
+});

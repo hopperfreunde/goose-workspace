@@ -25,6 +25,7 @@ export async function routenKoordinator(haupt: Haupt, req: any, res: any, url: U
       eintraege: koord.anzahl(p.folder, stand),
       berichte: koord.berichte(haupt.db, projectId).length,
       freigabe: koord.freigabe(haupt.db, projectId),
+      modus: koord.modus(haupt.db, projectId),
     };
   };
 
@@ -70,6 +71,14 @@ export async function routenKoordinator(haupt: Haupt, req: any, res: any, url: U
   }
 
   // Freigabe: Chris sagt Ja, dann darf der Koordinator Chats starten. Gilt 30 Minuten und nur einmal.
+  if (parts[4] === 'modus' && m === 'POST') {
+    const b = await haupt.readBody(req).catch(() => ({} as any));
+    const r = koord.setzeModus(haupt.db, projectId, String(b.modus || ''));
+    if (r.fehler) return haupt.json(res, 400, { error: r.fehler });
+    haupt.broadcast({ type: 'reload' });
+    return haupt.json(res, 200, { modus: r.modus, text: koord.modusText(r.modus) });
+  }
+
   if (parts[4] === 'freigabe' && m === 'POST') {
     const at = koord.freigeben(haupt.db, projectId);
     haupt.broadcast({ type: 'reload' });

@@ -75,6 +75,10 @@ export function standText(db: Db, projectId: string, koordChatId: string): strin
   const zeilen: string[] = [];
   zeilen.push('Projekt: ' + p.name);
   zeilen.push('Ziel: ' + zielText(p.folder));
+  // Der Modus sagt, wie weit der Koordinator von allein gehen darf. Er wird im Projektmenü eingestellt.
+  const md = koord.modus(db, projectId);
+  zeilen.push('Modus: ' + koord.modusText(md)
+    + (md === 'vorschlagen' ? ' — du schlägst vor, Chris entscheidet; Chats starten ist gesperrt.' : md === 'durcharbeiten' ? ' — du darfst ohne Freigabe starten und bis zur Abnahme durcharbeiten.' : ' — starten erst nach Chris\' Freigabe im Rahmen.'));
   zeilen.push('');
   zeilen.push('Register: ' + reg.eintraege.length + ' Einträge · wartet ' + g.wartet.length + ' · läuft ' + g.laeuft.length + ' · als Nächstes ' + g.naechstes.length + ' · alles andere ' + g.eingeklappt.length);
 

@@ -99,7 +99,7 @@ serveStdio(() => {
 
   server.registerTool('chat_starten', {
     title: 'Chat starten',
-    description: 'Startet einen neuen Chat im Projekt mit eigenem Arbeitszweig und gibt ihm den Auftrag. Nur nach Chris\' ausdrücklichem Ja.',
+    description: 'Startet einen neuen Chat im Projekt mit eigenem Arbeitszweig und gibt ihm den Auftrag. Je nach Modus des Projekts: «Nur vorschlagen» lässt keinen Start zu, «Nach Freigabe starten» verlangt Chris\' Ja, «Bis zur Abnahme durcharbeiten» startet ohne Ja. Der Server lehnt ab, wenn es nicht erlaubt ist.',
     inputSchema: z.object({
       titel: z.string().describe('Kurzer Titel des Chats, etwa «Welle 9: Werkzeuge»'),
       auftrag: z.string().describe('Der Auftrag, den der neue Chat bekommt'),

@@ -131,9 +131,9 @@ export async function routenWerkzeuge(haupt: Haupt, req: any, res: any, url: URL
     const titel = (String(b.titel || '').trim() || 'Auftrag des Koordinators').slice(0, 120);
     const eintragId = String(b.eintrag || '').trim();
 
-    if (!koord.freigabe(haupt.db, projektId)) {
-      return haupt.json(res, 409, { error: 'Ohne Chris\' Freigabe entsteht kein Chat. Er gibt im Rahmen des Koordinators frei, danach gilt das Ja 30 Minuten.' });
-    }
+    const laufenderModus = koord.modus(haupt.db, projektId);
+    const erlaubnis = koord.startErlaubt(laufenderModus, koord.freigabe(haupt.db, projektId));
+    if (!erlaubnis.ok) return haupt.json(res, 409, { error: erlaubnis.grund });
 
     // Grenzen: drei Chats gleichzeitig, zwei ungepruefte Wellen.
     const stand = koord.lies(haupt.db, projektId);
@@ -160,8 +160,8 @@ export async function routenWerkzeuge(haupt: Haupt, req: any, res: any, url: URL
       return haupt.json(res, 409, { error: 'Der eigene Arbeitszweig liess sich nicht anlegen (Git mit mindestens einem Commit noetig): ' + String(e?.message || e).slice(0, 200) });
     }
 
-    // Erst jetzt wird die Freigabe verbraucht: ein Ja, ein Start.
-    if (!koord.freigabeVerbrauchen(haupt.db, projektId)) return haupt.json(res, 409, { error: 'Die Freigabe ist abgelaufen' });
+    // Im Modus «freigabe» wird das Ja jetzt verbraucht: ein Ja, ein Start.
+    if (laufenderModus === 'freigabe' && !koord.freigabeVerbrauchen(haupt.db, projektId)) return haupt.json(res, 409, { error: 'Die Freigabe ist abgelaufen' });
 
     const c = haupt.createChat(projektId, false, undefined, wt);
     haupt.db.setTitle(c.id, titel);

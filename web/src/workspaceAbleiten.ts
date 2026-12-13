@@ -177,6 +177,14 @@ export function ableiten(v: any) {
       openTitle: 'Hauptchat von ' + p.name + ' öffnen. Der Pfeil klappt die weiteren Chats auf und zu.',
       // Der Koordinator wird über das Projektmenü angelegt; dasselbe Menü gibt es am Handy.
       koordLabel: (koordinatoren[p.id] && koordinatoren[p.id].chat) ? 'Koordinator öffnen' : 'Koordinator erstellen',
+      // Wie weit der Koordinator von allein geht. Gilt je Projekt und lässt sich jederzeit umstellen.
+      koordModus: (koordinatoren[p.id] && koordinatoren[p.id].modus) || 'freigabe',
+      koordModusWahl: (mm: string) => () => {
+        v.setState({ pmenu: null });
+        api('/api/projects/' + p.id + '/koordinator/modus', { body: { modus: mm } })
+          .then((r: any) => v.loadState().then(() => v.notify('Koordinator ' + p.name + ': ' + (r && r.text ? r.text : mm))))
+          .catch((e) => v.notify(e.message));
+      },
       koordKlick: () => {
         v.setState({ pmenu: null });
         const k = (koordinatoren[p.id] || {}).chat;
@@ -334,6 +342,7 @@ export function ableiten(v: any) {
     eintraege: koordStand.eintraege || 0,
     offen: koordStand.offen || 0,
     freigabe: koordStand.freigabe || null,
+    modus: koordStand.modus || 'freigabe',
     // Freigeben: Chris sagt Ja, dann darf der Koordinator Chats starten. Gilt 30 Minuten und nur einmal.
     freigeben: () => koordApi(koordPid, '/freigabe', { body: {} }),
     freigabeWeg: () => koordApi(koordPid, '/freigabe', { method: 'DELETE' }),
