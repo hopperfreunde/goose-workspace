@@ -165,7 +165,8 @@ export type Haupt = typeof haupt;
 hauptInit1(haupt); hauptInit2(haupt); hauptInit3(haupt); hauptInit4(haupt); hauptInit5(haupt); hauptInit6(haupt); hauptInit7(haupt); hauptInit8(haupt); hauptInit9(haupt); hauptInit10(haupt); hauptInit11(haupt); hauptInit12(haupt); hauptInit13(haupt); hauptInit14(haupt); hauptInit15(haupt); update.init(haupt);
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const DATA = path.join(ROOT, 'data');
+// GOOSE_DATA laesst einen zweiten Server mit eigenem Datenordner laufen, etwa fuer eine Probe auf einem freien Port.
+const DATA = process.env.GOOSE_DATA ? path.resolve(process.env.GOOSE_DATA) : path.join(ROOT, 'data');
 const DIST = path.join(ROOT, 'web', 'dist');
 // Eigene Seiten des Agenten (Uebersichten, Vergleichsbilder) liegen ausserhalb des Bauordners, damit sie einen neuen Build ueberleben.
 const ANSICHTEN = path.join(DATA, 'ansichten');
