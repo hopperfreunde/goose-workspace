@@ -18,7 +18,7 @@ import { ArtefaktPanel } from './ArtefaktPanel';
 import { PlanPanel } from './PlanPanel';
 import { LaufPanel } from './LaufPanel';
 import { PlanSummary } from './PlanSummary';
-import { Slices, DashReiter } from './Slices';
+import { Stand, DashReiter } from './Stand';
 import { pushUndo } from './undo';
 import { lesen as uiLesen, merken as uiMerken } from './uiState';
 import { ST, PRI, LBL, dot, dotT, standText, fmt, mmss, EMPTY_LIVE, RAIL, railReihenfolge, railSeiten, workVerb, workPulse, MODE, lsDenken, lsDenkenSet, denken, lsRev, lsRevSet, slug, verlaufAnchors } from './workspaceKlein';
@@ -43,8 +43,8 @@ export function werteVon(v: any) {
     noHits: !!q && (dash ? false : projItems.length + pinned.length + loose.length === 0),
     showDash: () => { const a = cur && (d.auftraege || []).find((x) => x.chatId === cur.id); v.setState({ tab: 'dash', dashChat: cur && (a || cur.recipe || !cur.project_id) ? cur.id : null, dashProj: cur ? (cur.project_id || 'loose') : s.dashProj }); v.loadAuftraege(); },
     ...v.dashReal(),
-    // Im Reiter Slices treten die Übersichtskarten zurück, damit nur die Slice Liste steht. Der Reiter gehört zum Dashboard, nicht zum Chat.
-    ...(sliceAktiv ? { dNone: false, dProjView: false, dChatView: false } : {}), sliceAktiv, sliceReiter: dash ? React.createElement(DashReiter, { aktiv: sliceAktiv ? 'slices' : 'uebersicht', pick: (k: string) => v.setState({ dashReiter: k, dashChat: k === 'slices' ? null : s.dashChat, ...(k === 'slices' && s.dashProj === 'loose' && cur && cur.project_id ? { dashProj: cur.project_id } : {}) }) }) : null, sliceView: sliceAktiv ? React.createElement(Slices, { key: 'slices-' + (sliceProj || 'none'), projectId: sliceProj, projects: projects.map((p) => ({ id: p.id, name: p.name })), onPick: (id: string) => v.setState({ dashProj: id }), notify: (m: string) => v.notify(m) }) : null,
+    // Im Reiter Stand treten die Übersichtskarten zurück, damit nur die Slice Liste steht. Der Reiter gehört zum Dashboard, nicht zum Chat.
+    ...(sliceAktiv ? { dNone: false, dProjView: false, dChatView: false } : {}), sliceAktiv, sliceReiter: dash ? React.createElement(DashReiter, { aktiv: sliceAktiv ? 'stand' : 'uebersicht', pick: (k: string) => v.setState({ dashReiter: k, dashChat: k === 'stand' ? null : s.dashChat, ...(k === 'stand' && s.dashProj === 'loose' && cur && cur.project_id ? { dashProj: cur.project_id } : {}) }) }) : null, sliceView: sliceAktiv ? React.createElement(Stand, { key: 'stand-' + (sliceProj || 'none'), projectId: sliceProj, projects: projects.map((p) => ({ id: p.id, name: p.name })), onPick: (id: string) => v.setState({ dashProj: id }), notify: (m: string) => v.notify(m) }) : null,
     gitProj: pr ? pr.name : 'Lose Chats',
     // Die Vorhabenübersicht gehört zum Projekt: in der Projektübersicht alle Projekte, bei gewähltem Projekt nur dieses, bei einem Chat oder losen Chats gar nicht
     planSummary: s.dashChat || s.dashProj === 'loose' || sliceAktiv ? null : React.createElement(PlanSummary, { key: 'plan-summary', projectId: s.dashProj || null,

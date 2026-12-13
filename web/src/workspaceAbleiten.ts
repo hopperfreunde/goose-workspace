@@ -298,7 +298,7 @@ export function ableiten(v: any) {
   const dash = s.tab === 'dash';
   // Reiter im Dashboard: Übersicht (wie bisher) oder Slices. Slices gehören immer zu einem Projekt,
   // nie zu einem einzelnen Chat; deshalb schaltet der Reiter auf die Projektansicht zurück.
-  const sliceAktiv = dash && !s.dashChat && s.dashReiter === 'slices';
+  const sliceAktiv = dash && !s.dashChat && (s.dashReiter === 'stand' || s.dashReiter === 'slices');
   const sliceProj = s.dashProj && s.dashProj !== 'loose' ? s.dashProj : null;
 
   // Kopf
