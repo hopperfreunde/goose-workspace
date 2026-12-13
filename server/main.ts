@@ -1566,8 +1566,9 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url || '/', `http://${req.headers.host}`);
     if (!url.pathname.startsWith('/api/')) return statisch.serveStatic(res, url, ORTE);
     const token = req.headers['x-token'] || url.searchParams.get('token');
-    // Die zwei Werkzeugrouten tragen ihr eigenes Geheimnis (Schluessel je Sitzung), alles andere bleibt beim App-Token.
-    const werkzeugRoute = /^\/api\/werkzeuge\/(chats|nachricht)$/.test(url.pathname);
+    // Die Werkzeugrouten tragen ihr eigenes Geheimnis (Schluessel je Sitzung), alles andere bleibt beim App-Token.
+    // Anlegen und Anhaengen eines Schluessels bleibt beim App-Token: nur die App darf einen Schluessel ausstellen.
+    const werkzeugRoute = /^\/api\/werkzeuge\/(chats|nachricht|stand|anhalten|bericht|chat-start)$/.test(url.pathname);
     if (!werkzeugRoute && token !== TOKEN) return json(res, 401, { error: 'Token fehlt oder ist falsch' });
     const m = req.method || 'GET';
     const parts = url.pathname.split('/').filter(Boolean); // api, ...

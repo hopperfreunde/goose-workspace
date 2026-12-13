@@ -71,9 +71,22 @@ Stand: 13.12.2026, Beginn im Arbeitszweig `endausbau` (Worktree `/home/Jinzo/goo
   (sieben Kapitel für Welle 8 mit gefundenen Stellen, PATCH des Ausführers, echte Nachricht an einen Chat
   mit Antwort des Modells).
 
-## Geplant: Bauschritt 6 – Koordinator liest und antwortet
-- Koordinator-Chat mit eigenen Werkzeugen: `chats_auflisten`, `stand_lesen`, `nachricht_senden`, `anhalten`, `chat_starten`, `an_chris_berichten`.
-- Keine `developer`-Erweiterung. Fremde Chats unerreichbar.
+## Erledigt: Bauschritt 6 – Koordinator liest und antwortet
+- Der Koordinator-Chat bekommt beim Anlegen und bei jedem Öffnen einen eigenen Schlüssel mit der Rolle
+  «koordinator». Die Rolle vergibt der Server, nicht der Aufrufer: nur der eingetragene Koordinator eines
+  Projekts bekommt sie, ein gewöhnlicher Chat kann sich nicht dafür ausgeben.
+- Der Werkzeugserver kennt mit `--rolle koordinator` vier weitere Werkzeuge: `stand_lesen` (Ziel, Register nach
+  Gruppen, offene Aufträge, geleitete Chats), `anhalten`, `chat_starten` (folgt in Bauschritt 7), `an_chris_berichten`.
+- Die Grenze wird bei jeder Anfrage frisch aus dem Projekt gelesen: eigener Chat und geleitete Chats. Ein fremder
+  Chat ist weder in der Liste noch beschreibbar; ein gelöster oder gelöschter verschwindet sofort.
+- Die `developer`-Erweiterung wird dem Koordinator beim Anhängen abgenommen (Terminal, Schreiben auf Platte weg).
+  Andere Erweiterungen bleiben.
+- Berichte an Chris liegen beim Projekt (die letzten 30), damit eine Frage nicht im Chatverlauf untergeht.
+- Geprüft: `npm run typecheck` grün, `npm run build` grün, `tools/koordinator.test.mjs` 6 von 6 bestanden,
+  an der Testinstanz 8448 mit echtem Modell: `stand_lesen` lieferte 14 Einträge «Als Nächstes» und das Ziel,
+  `an_chris_berichten` hinterlegte die Meldung, `nachricht_senden` an einen fremden Chat wurde abgelehnt
+  («Dieser Chat liegt nicht im Bereich dieses Schlüssels»), `anhalten` ebenso; ein gewöhnlicher Chat bekommt
+  weiterhin nur seine zwei Werkzeuge und keinen Stand.
 
 ## Geplant: Bauschritt 7 – Koordinator verteilt und startet Chats
 - Nach Freigabe (Chris sagt Ja) startet Koordinator Chats mit Zweigpflicht (`chat/(id)`).

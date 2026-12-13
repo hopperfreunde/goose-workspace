@@ -58,6 +58,34 @@ export function alle(db: Db): Record<string, Stand & { name: string }> {
   return raus;
 }
 
+// Berichte an Chris: Fragen und Meldungen des Koordinators, die nicht in einem Chat untergehen sollen.
+// Abgelegt in den Einstellungen («koordinator.berichte.<projektId>»), die letzten 30 bleiben stehen.
+export type Bericht = { text: string; art: 'frage' | 'bericht'; at: string };
+
+const berichtSchluessel = (projectId: string) => 'koordinator.berichte.' + projectId;
+
+export function berichte(db: Db, projectId: string): Bericht[] {
+  try {
+    const roh = JSON.parse(db.getSetting(berichtSchluessel(projectId)) || '[]');
+    if (!Array.isArray(roh)) return [];
+    return roh
+      .filter((b: any) => b && typeof b.text === 'string')
+      .map((b: any) => ({ text: b.text as string, art: (b.art === 'frage' ? 'frage' : 'bericht') as 'frage' | 'bericht', at: String(b.at || '') }))
+      .slice(-30);
+  } catch { return []; }
+}
+
+export function berichtMerken(db: Db, projectId: string, art: 'frage' | 'bericht', text: string): Bericht {
+  const b: Bericht = { text: String(text || '').trim().slice(0, 2000), art, at: new Date().toISOString() };
+  const liste = [...berichte(db, projectId), b].slice(-30);
+  db.setSetting(berichtSchluessel(projectId), JSON.stringify(liste));
+  return b;
+}
+
+export function berichteWeg(db: Db, projectId: string): void {
+  db.setSetting(berichtSchluessel(projectId), '[]');
+}
+
 // Wie viele Registereinträge der Koordinator oder seine Chats gerade führen.
 // Gelesen wird nur die Registerdatei; fehlt sie, ist die Zahl null (nichts zu zählen).
 export function anzahl(folder: string, stand: Stand): number {

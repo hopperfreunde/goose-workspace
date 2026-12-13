@@ -8,6 +8,8 @@
 import type { Haupt } from '../main.ts';
 import { WEITER } from './weiter.ts';
 import * as koord from '../koordinator.ts';
+import * as schluessel from '../chatwerkzeuge/schluessel.ts';
+import { anhaengen, basisUrl } from '../chatwerkzeuge/anhaengen.ts';
 
 export async function routenKoordinator(haupt: Haupt, req: any, res: any, url: URL, m: string, parts: string[]) {
   if (parts[1] !== 'projects' || !parts[2] || parts[3] !== 'koordinator') return WEITER;
@@ -16,20 +18,50 @@ export async function routenKoordinator(haupt: Haupt, req: any, res: any, url: U
 
   const antwort = () => {
     const stand = koord.lies(haupt.db, projectId);
-    return { projekt: p.name, koordinator: stand.chat, geleitet: stand.geleitet, eintraege: koord.anzahl(p.folder, stand) };
+    return {
+      projekt: p.name,
+      koordinator: stand.chat,
+      geleitet: stand.geleitet,
+      eintraege: koord.anzahl(p.folder, stand),
+      berichte: koord.berichte(haupt.db, projectId).length,
+    };
   };
 
-  if (m === 'GET' && !parts[4]) return haupt.json(res, 200, antwort());
+  // Helfer: stellt sicher, dass der Koordinator seinen Schluessel hat und die Erweiterung an der Sitzung haengt.
+  async function koordinatorBereit(chatId: string): Promise<void> {
+    let b = schluessel.bereich(haupt.db, chatId);
+    if (!b || b.rolle !== 'koordinator' || b.projekt !== projectId) {
+      b = schluessel.anlegen(haupt.db, chatId, [], { rolle: 'koordinator', projekt: projectId });
+    }
+    if (haupt.goose.status === 'ready') {
+      const sid = haupt.db.chat(chatId)?.session_id;
+      if (sid) await anhaengen(haupt.goose, sid, b, basisUrl(), true);
+      else {
+        // Noch keine Sitzung -> warte kurz auf den Creator, dann haenge an.
+        try { await Promise.resolve(haupt.createQueue); } catch { /* ignorieren */ }
+        const sid2 = haupt.db.chat(chatId)?.session_id;
+        if (sid2) await anhaengen(haupt.goose, sid2, b, basisUrl(), true);
+      }
+    }
+  }
+
+  if (m === 'GET' && !parts[4]) {
+    const stand = koord.lies(haupt.db, projectId);
+    if (stand.chat) await koordinatorBereit(stand.chat);
+    return haupt.json(res, 200, antwort());
+  }
 
   if (m === 'POST' && !parts[4]) {
     const stand = koord.lies(haupt.db, projectId);
     if (stand.chat && haupt.db.chat(stand.chat)) {
+      await koordinatorBereit(stand.chat);
       const c = haupt.db.chat(stand.chat)!;
       return haupt.json(res, 200, { chat: haupt.chatView(c), neu: false, ...antwort() });
     }
     const c = haupt.createChat(projectId, false);
     haupt.db.setTitle(c.id, 'Koordinator: ' + p.name);
     koord.setzeChat(haupt.db, projectId, c.id);
+    await koordinatorBereit(c.id);
     haupt.pushChat(c.id);
     haupt.broadcast({ type: 'reload' });
     const neu = haupt.db.chat(c.id)!;
@@ -39,6 +71,8 @@ export async function routenKoordinator(haupt: Haupt, req: any, res: any, url: U
   if (m === 'POST' && parts[4]) {
     const { stand, fehler } = koord.uebergeben(haupt.db, projectId, parts[4]);
     if (fehler) throw haupt.httpError(409, fehler);
+    // Neu geleiteter Chat: falls er eine Schluesselliste hat, wird sie beim naechsten Aufruf
+    // ueber die frische 'erreichbar'-Liste im Werkzeugserver ignoriert (Rolle Koordinator).
     haupt.broadcast({ type: 'reload' });
     return haupt.json(res, 200, { ok: true, koordinator: stand.chat, geleitet: stand.geleitet });
   }

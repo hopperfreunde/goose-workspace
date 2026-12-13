@@ -1,6 +1,7 @@
 // Werkzeugserver eines einzelnen Chats. Startet als eigener Prozess, spricht MCP ueber die Standardein- und -ausgabe
 // (MCP ist die Sprachnorm, mit der Goose Werkzeugserver aufruft) und kennt genau zwei Werkzeuge.
 // Er entscheidet nichts selbst: jeder Aufruf geht an die App, und die App prueft am Schluessel, welche Chats erreichbar sind.
+// Mit --rolle koordinator kommen vier weitere Werkzeuge dazu (Stand lesen, anhalten, Chat starten, an Chris berichten).
 import { McpServer } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { z } from 'zod';
@@ -12,6 +13,7 @@ function arg(name) {
 }
 const BASIS = (arg('basis') || process.env.GOOSE_WERKZEUG_BASIS || '').replace(/\/+$/, '');
 const SCHLUESSEL = arg('schluessel') || process.env.GOOSE_WERKZEUG_SCHLUESSEL || '';
+const KOORDINATOR = arg('rolle') === 'koordinator';
 
 if (!BASIS || !SCHLUESSEL) {
   process.stderr.write('Werkzeugserver: Basisadresse oder Schluessel fehlt\n');
@@ -25,7 +27,7 @@ async function ruf(pfad, koerper) {
       method: koerper ? 'POST' : 'GET',
       headers: { 'content-type': 'application/json', 'x-werkzeug-schluessel': SCHLUESSEL },
       body: koerper ? JSON.stringify(koerper) : undefined,
-      signal: AbortSignal.timeout(30000),
+      signal: AbortSignal.timeout(120000),
     });
   } catch (e) {
     throw new Error('Die App ist nicht erreichbar: ' + (e && e.message ? e.message : String(e)));
@@ -40,7 +42,7 @@ const text = (t) => ({ content: [{ type: 'text', text: String(t) }] });
 const abgelehnt = (t) => ({ content: [{ type: 'text', text: String(t) }], isError: true });
 
 serveStdio(() => {
-  const server = new McpServer({ name: 'chatwerkzeuge', version: '0.1.0' }, { capabilities: { tools: {} } });
+  const server = new McpServer({ name: 'chatwerkzeuge', version: '0.2.0' }, { capabilities: { tools: {} } });
 
   server.registerTool('chats_auflisten', {
     title: 'Chats auflisten',
@@ -49,7 +51,7 @@ serveStdio(() => {
   }, async () => {
     try {
       const d = await ruf('/api/werkzeuge/chats');
-      const zeilen = (d.chats || []).map((c) => c.kennung + ' | ' + c.titel + (c.projekt ? ' | ' + c.projekt : ''));
+      const zeilen = (d.chats || []).map((c) => c.kennung + ' | ' + c.titel + (c.projekt ? ' | ' + c.projekt : '') + (c.geleitet ? ' | von dir geleitet' : ''));
       return text(zeilen.length ? zeilen.join('\n') : 'Keine Chats erreichbar');
     } catch (e) { return abgelehnt('Fehler: ' + e.message); }
   });
@@ -66,6 +68,63 @@ serveStdio(() => {
       if (!String(nachricht || '').trim()) return abgelehnt('Abgelehnt: Der Text ist leer.');
       const d = await ruf('/api/werkzeuge/nachricht', { kennung, text: nachricht });
       return text('Zugestellt an ' + (d.titel || kennung) + '.');
+    } catch (e) { return abgelehnt('Abgelehnt: ' + e.message); }
+  });
+
+  if (!KOORDINATOR) return server;
+
+  server.registerTool('stand_lesen', {
+    title: 'Stand lesen',
+    description: 'Liest Ziel, Register (wartet, läuft, als Nächstes, Ideen), belegte Einträge, offene Aufträge und die von dir geleiteten Chats.',
+    inputSchema: z.object({}),
+  }, async () => {
+    try {
+      const d = await ruf('/api/werkzeuge/stand');
+      return text(d.text || 'Der Stand ist leer.');
+    } catch (e) { return abgelehnt('Fehler: ' + e.message); }
+  });
+
+  server.registerTool('anhalten', {
+    title: 'Anhalten',
+    description: 'Hält einen Chat an, der gerade arbeitet. Der Chat steht danach still und wartet auf eine neue Nachricht.',
+    inputSchema: z.object({
+      kennung: z.string().describe('Kennung des Chats aus «Chats auflisten»'),
+    }),
+  }, async ({ kennung }) => {
+    try {
+      const d = await ruf('/api/werkzeuge/anhalten', { kennung });
+      return text('Angehalten: ' + (d.titel || kennung) + (d.lief ? '' : ' (er arbeitete nicht)'));
+    } catch (e) { return abgelehnt('Abgelehnt: ' + e.message); }
+  });
+
+  server.registerTool('chat_starten', {
+    title: 'Chat starten',
+    description: 'Startet einen neuen Chat im Projekt mit eigenem Arbeitszweig und gibt ihm den Auftrag. Nur nach Chris\' ausdrücklichem Ja.',
+    inputSchema: z.object({
+      titel: z.string().describe('Kurzer Titel des Chats, etwa «Welle 9: Werkzeuge»'),
+      auftrag: z.string().describe('Der Auftrag, den der neue Chat bekommt'),
+      eintrag: z.string().describe('Kennung des Registereintrags aus «Stand lesen», falls es einen gibt').optional(),
+    }),
+  }, async ({ titel, auftrag, eintrag }) => {
+    try {
+      if (!String(auftrag || '').trim()) return abgelehnt('Abgelehnt: Der Auftrag ist leer.');
+      const d = await ruf('/api/werkzeuge/chat-start', { titel, auftrag, eintrag });
+      return text('Gestartet: ' + (d.titel || titel) + ' (Zweig ' + (d.zweig || '?') + ', Kennung ' + (d.kennung || '?') + ').');
+    } catch (e) { return abgelehnt('Abgelehnt: ' + e.message); }
+  });
+
+  server.registerTool('an_chris_berichten', {
+    title: 'An Chris berichten',
+    description: 'Legt Chris eine Meldung oder Frage vor, die er im Stand sieht. Für Fragen an ihn, nicht für den Verlauf eines Chats.',
+    inputSchema: z.object({
+      text: z.string().describe('Was Chris wissen soll, in ein bis drei Sätzen'),
+      art: z.enum(['frage', 'bericht']).describe('frage, wenn du eine Entscheidung von Chris brauchst').optional(),
+    }),
+  }, async ({ text: meldung, art }) => {
+    try {
+      if (!String(meldung || '').trim()) return abgelehnt('Abgelehnt: Der Text ist leer.');
+      await ruf('/api/werkzeuge/bericht', { text: meldung, art: art || 'bericht' });
+      return text('Bei Chris hinterlegt.');
     } catch (e) { return abgelehnt('Abgelehnt: ' + e.message); }
   });
 
