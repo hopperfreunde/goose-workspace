@@ -45,11 +45,17 @@ Stand: 13.12.2026, Beginn im Arbeitszweig `endausbau` (Worktree `/home/Jinzo/goo
 
 ---
 
-## Geplant: Bauschritt 4 – Koordinationsrahmen in der Seitenleiste
-- Rahmen „Koordinator“ in der Seitenleiste (nur wenn Koordinator existiert), darunter „Deine Chats“.
-- Drag&Drop: Chat in Rahmen ziehen → Koordinator übernimmt (Reservierung), herausziehen → löst.
-- Rechtsklick auf Projekt → „Koordinator erstellen“ (höchstens einer je Projekt).
-- Handy: Menüeintrag statt Rechtsklick.
+## Erledigt: Bauschritt 4 – Koordinationsrahmen in der Seitenleiste
+- Rahmen „Koordinator“ oben in der Seitenleiste, nur wenn das Projekt einen Koordinator hat.
+- Darin der Koordinator-Chat und die Chats, die er leitet; die Zahl daneben zählt die Registereinträge,
+  die er führt.
+- Chat in den Rahmen ziehen → übergeben; × an einer Zeile löst ihn wieder.
+- Projektmenü (Rechtsklick oder ⋯) → „Koordinator erstellen“ bzw. „Koordinator öffnen“;
+  am Handy derselbe Menüeintrag, weil es dasselbe Menü ist.
+- Geleitete Chats verschwinden aus ihrer Projektliste und aus „Angepinnt“/„Lose“, damit sie nur einmal stehen.
+- Geprüft: `npm run typecheck` grün, `npm run build` grün, an der Testinstanz 8448
+  (Koordinator anlegen liefert beim zweiten Mal denselben Chat, Übergeben trägt den Chat ein,
+  sich selbst leiten wird mit 409 abgelehnt, Lösen nimmt ihn wieder heraus).
 
 ## Geplant: Bauschritt 5 – Schreiben aus Eintrag in Chat
 - Im Detailfenster: Eingabefeld unten schreibt in den Chat des Eintrags, stellt gelesenes Kapitel voran.
