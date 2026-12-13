@@ -17,7 +17,6 @@ import { PlanPanel } from './PlanPanel';
 import { LaufPanel } from './LaufPanel';
 import { PlanSummary } from './PlanSummary';
 import { Slices, DashReiter } from './Slices';
-import { KoordinatorRahmen } from './KoordinatorRahmen';
 import { pushUndo } from './undo';
 import { ortAmKnopf } from './MenueFenster';
 import { lesen as uiLesen, merken as uiMerken } from './uiState';
@@ -147,6 +146,9 @@ export function ableiten(v: any) {
     const own = list.filter((c) => !c.verlauf && !c.lauf).sort((a, b) => String(a.created || '').localeCompare(String(b.created || '')));
     const main = own[0] || null;
     const here = s.tab === 'chat' && !!cur && cur.project_id === p.id && !isVerlauf && (!open || (main && cur.id === main.id));
+    // Der Koordinator ist selten der Hauptchat: für die Markierung zählt nur, ob er gerade offen ist.
+    const hierProjekt = s.tab === 'chat' && !!cur && cur.project_id === p.id;
+    const koordHier = hierProjekt && !!koordinatoren[p.id] && d.current === koordinatoren[p.id].chat;
     const lz = (d.laeufe || {})[p.id] || { zustand: 'ruht', nr: null, note: '' };
     const vCol = lz.zustand === 'wartet' ? 'var(--warn)' : lz.zustand === 'arbeitet' ? 'var(--acc)' : 'transparent';
     return {
@@ -205,6 +207,43 @@ export function ableiten(v: any) {
       verlaufTitle: 'Was die Vorhabenliste ohne dich abarbeitet: Schritte, Ergebnisse, Rückfragen' + (lz.note ? '\nZuletzt: ' + lz.note : ''),
       verlaufDot: 'flex:0 0 auto;width:7px;height:7px;border-radius:50%;background:' + vCol + ';' + (lz.zustand === 'arbeitet' ? 'animation:gpulse 1.6s ease-in-out infinite;' : ''),
       // Arbeitsverlauf als erster Eintrag des Projektbaums: gleiche Führungslinie wie die Chats darunter, nur bei aktiv, wartend oder arbeitend gefüllt
+      // Arbeitsverlauf und Koordinator stehen nebeneinander: zwei Karten auf einer Zeile, damit der Baum nicht
+      // mit jedem Schritt in die Höhe wächst. Geöffnet wird eine von beiden; die aktive trägt die Akzentkante.
+      verlaufPaar: 'display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:1px 0 4px 18px;padding:0 0 0 8px;border-left:1px solid var(--bd);',
+      verlaufKurz: lz.zustand === 'wartet' ? 'Verlauf · Frage' : lz.nr ? 'Verlauf · Nr. ' + lz.nr : 'Verlauf',
+      koordKurz: 'Koordinator',
+      koordOffen: (koordinatoren[p.id] && koordinatoren[p.id].offen) || 0,
+      koordStyle: 'display:flex;align-items:center;gap:6px;width:100%;box-sizing:border-box;padding:4px 7px;border:0;border-radius:6px;cursor:pointer;text-align:left;font-size:12px;line-height:1.4;overflow:hidden;'
+        + (s.over === 'k:' + p.id ? 'background:color-mix(in srgb,var(--acc) 26%,transparent);color:var(--tx);box-shadow:inset 0 0 0 1px var(--acc);'
+          : koordHier ? 'background:var(--pan2);color:var(--tx);box-shadow:inset 2px 0 0 var(--acc);'
+          : (koordinatoren[p.id] && koordinatoren[p.id].offen) ? 'background:color-mix(in srgb,var(--acc) 12%,transparent);color:var(--tx);'
+            : 'background:transparent;color:var(--mu);'),
+      koordBadge: 'flex:0 0 auto;min-width:15px;height:15px;padding:0 3px;border-radius:8px;background:var(--acc);color:var(--onacc);font-size:10px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;',
+      // Ein Chat auf die Koordinator-Karte gezogen: er wird geleitet. Gibt es noch keinen Koordinator, wird er vorher angelegt.
+      koordUeber: s.over === 'k:' + p.id,
+      koordDragover: over('k:' + p.id, () => !!v._dnd && v._dnd.kind === 'chat' && v._dnd.id !== ((koordinatoren[p.id] || {}).chat)),
+      koordDragleave: leave,
+      koordDrop: (e) => {
+        e.preventDefault(); e.stopPropagation();
+        const dn = v._dnd; finish();
+        if (!dn || dn.kind !== 'chat') return;
+        const pid = p.id; const chatId = dn.id;
+        const leiten = () => api('/api/projects/' + pid + '/koordinator/' + chatId, { body: {} })
+          .then(() => v.loadState()).then(() => v.notify('Der Koordinator leitet diesen Chat jetzt'))
+          .catch((err) => v.notify(err.message));
+        if ((koordinatoren[pid] || {}).chat) { leiten(); return; }
+        api('/api/projects/' + pid + '/koordinator', { body: {} })
+          .then(() => v.loadState()).then(leiten).catch((err) => v.notify(err.message));
+      },
+      // Freigeben: Chris sagt Ja, dann darf der Koordinator Chats starten. Gilt 30 Minuten und nur einmal.
+      koordFreigeben: () => { v.setState({ pmenu: null }); api('/api/projects/' + p.id + '/koordinator/freigabe', { body: {} })
+        .then(() => v.loadState()).then(() => v.notify('Freigabe für ' + p.name + ': 30 Minuten, gilt für einen Start')).catch((err) => v.notify(err.message)); },
+      koordFreigabeWeg: () => { v.setState({ pmenu: null }); api('/api/projects/' + p.id + '/koordinator/freigabe', { method: 'DELETE' })
+        .then(() => v.loadState()).catch((err) => v.notify(err.message)); },
+      koordFreigabeAn: !!(koordinatoren[p.id] && koordinatoren[p.id].freigabe),
+      koordTitle: (koordinatoren[p.id] && koordinatoren[p.id].chat)
+        ? 'Koordinator von ' + p.name + ': ' + ((koordinatoren[p.id].offen || 0) > 0 ? koordinatoren[p.id].offen + ' offene Frage(n)' : 'keine offenen Fragen') + '. Klick öffnet ihn.'
+        : 'Noch kein Koordinator. Klick legt ihn an: er liest den Stand, schlägt vor und startet Chats nach deiner Freigabe.',
       verlaufWrap: 'margin:1px 0 ' + (open ? '0' : '6px') + ' 18px;padding:0 0 0 8px;border-left:1px solid var(--bd);',
       verlaufStyle: 'display:flex;align-items:center;gap:7px;width:100%;box-sizing:border-box;padding:4px 8px;border:0;border-radius:6px;cursor:pointer;text-align:left;font-size:12px;line-height:1.4;'
         + (s.tab === 'chat' && isVerlauf ? 'background:var(--pan2);color:var(--tx);box-shadow:inset 2px 0 0 var(--acc);'
@@ -212,7 +251,7 @@ export function ableiten(v: any) {
             : lz.zustand === 'arbeitet' ? 'background:transparent;color:var(--tx);'
               : 'background:transparent;color:var(--mu);'),
       mainStyle: 'display:flex;align-items:center;gap:8px;flex:1 1 0;min-width:0;padding:7px 10px;border:0;border-radius:8px;color:var(--tx);cursor:pointer;text-align:left;font-size:13.5px;font-weight:500;background:transparent;',
-      chats: list.filter((c) => !c.verlauf && !c.lauf && !imRahmen(c.id) && (hit(p.name) || hit(c.title))).map((c) => mk(c, true, 'proj'))
+      chats: list.filter((c) => !c.verlauf && !c.lauf && (!imRahmen(c.id) || (koordinatoren[p.id] && (koordinatoren[p.id].geleitet || []).includes(c.id))) && (hit(p.name) || hit(c.title))).map((c) => ({ ...mk(c, true, 'proj'), geleitet: !!(koordinatoren[p.id] && (koordinatoren[p.id].geleitet || []).includes(c.id)) }))
     };
   });
 
@@ -322,44 +361,6 @@ export function ableiten(v: any) {
   const seg = (on) => 'padding:7px 14px;border:0;border-radius:8px;cursor:pointer;font-size:13px;font-weight:500;' + (on ? 'background:var(--pan2);color:var(--tx);' : 'background:transparent;color:var(--mu);');
   const looseOver = over('loose', () => !!v._dnd && v._dnd.kind === 'chat' && !!(d.chats[v._dnd.id] || {}).project_id);
 
-  // Koordinator: genau einer je Projekt. Der Rahmen oben in der Seitenleiste zeigt ihn und die Chats,
-  // die er leitet. Diese Chats erscheinen nicht mehr in ihrer Projektliste; sie gehören zum Rahmen.
-  const koordPid = (cur && cur.project_id) || (s.dashProj && s.dashProj !== 'loose' ? s.dashProj : null);
-  const koordStand = koordPid ? (koordinatoren[koordPid] || null) : null;
-  const koordApi = (pid, pfad, opts) => api('/api/projects/' + pid + '/koordinator' + pfad, opts)
-    .then(() => v.loadState()).catch((e) => v.notify(e.message));
-  const koordZeile = (id, loesbar) => {
-    const c = d.chats[id] || {};
-    return {
-      id, titel: c.title || 'Chat',
-      on: s.tab === 'chat' && d.current === id,
-      pick: () => { if (d.chats[id]) { v.select(id); v.setState({ tab: 'chat' }); } },
-      loesen: loesbar ? () => koordApi(koordPid, '/' + id, { method: 'DELETE' }) : undefined
-    };
-  };
-  const koordRahmen = (koordPid && koordStand && koordStand.chat) ? {
-    projekt: (projOf(koordPid) || {}).name || '',
-    koordinator: koordZeile(koordStand.chat, false),
-    geleitet: (koordStand.geleitet || []).filter((id) => !!d.chats[id]).map((id) => koordZeile(id, true)),
-    eintraege: koordStand.eintraege || 0,
-    offen: koordStand.offen || 0,
-    freigabe: koordStand.freigabe || null,
-    modus: koordStand.modus || 'freigabe',
-    // Freigeben: Chris sagt Ja, dann darf der Koordinator Chats starten. Gilt 30 Minuten und nur einmal.
-    freigeben: () => koordApi(koordPid, '/freigabe', { body: {} }),
-    freigabeWeg: () => koordApi(koordPid, '/freigabe', { method: 'DELETE' }),
-    ueber: s.over === 'koord',
-    dragover: over('koord', () => !!v._dnd && v._dnd.kind === 'chat' && v._dnd.id !== koordStand.chat),
-    dragleave: leave,
-    drop: (e) => {
-      e.preventDefault(); e.stopPropagation();
-      const dn = v._dnd; finish();
-      if (!dn || dn.kind !== 'chat') return;
-      if (!d.chats[dn.id]) return;
-      koordApi(koordPid, '/' + dn.id, { body: {} });
-    }
-  } : null;
-  const rahmenKnoten = koordRahmen ? React.createElement(KoordinatorRahmen, { k: koordRahmen }) : null;
 
   const pinned = chats.filter((c) => c.pinned && !c.verlauf && !c.lauf && hit(c.title) && !imRahmen(c.id)).map((c) => mk(c, !!c.project_id, 'pin'));
   const loose = chats.filter((c) => !c.project_id && !c.lauf && hit(c.title) && !imRahmen(c.id)).map((c) => mk(c, false, 'loose'));
@@ -490,5 +491,5 @@ export function ableiten(v: any) {
   const g = d.goose;
   const gooseOk = g && g.status === 'ready';
 
-  return { koordRahmen: rahmenKnoten, menuAt: s.menuAt || null, menuZu: () => v.setState({ menu: null, pmenu: null }), d, s, set, dlg, mvVals, cur, curLive, chats, projects, q, leave, finish, projItems, left, arRows, delRows, seg, looseOver, pinned, loose, dash, sliceAktiv, sliceProj, pr, curV, st, modelOpt, modelHint, alle, models, mode, lastUser, agentSel, actNeu, f, klarKey, klarAb, actRev, timeline, acts, actAgents, actFilters, ncId, ncP, useRecipe, ncLocked, blocked, startNc, g, gooseOk };
+  return { menuAt: s.menuAt || null, menuZu: () => v.setState({ menu: null, pmenu: null }), d, s, set, dlg, mvVals, cur, curLive, chats, projects, q, leave, finish, projItems, left, arRows, delRows, seg, looseOver, pinned, loose, dash, sliceAktiv, sliceProj, pr, curV, st, modelOpt, modelHint, alle, models, mode, lastUser, agentSel, actNeu, f, klarKey, klarAb, actRev, timeline, acts, actAgents, actFilters, ncId, ncP, useRecipe, ncLocked, blocked, startNc, g, gooseOk };
 }
