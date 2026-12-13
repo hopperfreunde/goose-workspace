@@ -4,7 +4,7 @@
 
 export const MARKE_AUF = '<chatstil>';
 export const MARKE_ZU = '</chatstil>';
-const WEG = /\s*<chatstil>[\s\S]*?<\/chatstil>/g;
+const WEG = /\s*<chatstil>[\s\S]*?(<\/chatstil>|$)/g;
 
 export function ohneHinweis(text: string): string { return String(text || '').replace(WEG, ''); }
 

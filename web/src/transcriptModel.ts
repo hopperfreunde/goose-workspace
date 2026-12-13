@@ -69,7 +69,8 @@ export function buildTranscript(events: any[]): { items: Item[]; tools: Tool[]; 
         if (!it) { const created = { kind, id: key, text: '', ts: T, seq: i } as Item; byKey.set(key, created); items.push(created); it = created as { text: string }; }
         if (ev.meta) (it as any).meta = ev.meta;
         it.text += text; (it as any).te = T || (it as any).te;
-        if (kind === 'user' && it.text.includes('<chatstil>')) it.text = it.text.replace(/\s*<chatstil>[\s\S]*?(<\/chatstil>|$)/, '');
+        // Der Stilhinweis besteht aus zwei Bloecken (Stil und Umgang), beide entfernen; ein offener Block laeuft bis zum Ende.
+        if (kind === 'user' && it.text.includes('<chatstil>')) it.text = it.text.replace(/\s*<chatstil>[\s\S]*?(<\/chatstil>|$)/g, '');
         if (ev.tokIn || ev.tokOut) { (it as any).tokIn = Number(ev.tokIn) || 0; (it as any).tokOut = Number(ev.tokOut) || 0; }
         if (img) { const u = it as any; (u.images = u.images || []).push(img); }
         lastTextKey = key;
