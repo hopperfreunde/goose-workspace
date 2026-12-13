@@ -16,7 +16,6 @@ import { PreviewPanel } from './PreviewPanel';
 import { PlanPanel } from './PlanPanel';
 import { LaufPanel } from './LaufPanel';
 import { PlanSummary } from './PlanSummary';
-import { Slices, DashReiter } from './Slices';
 import { pushUndo, setUndoNotify } from './undo';
 import { Warteschlange } from './warteschlange';
 import { lesen as uiLesen, merken as uiMerken } from './uiState';

@@ -53,6 +53,7 @@ import { routenChats } from './routen/chats.ts';
 import { routenWerkzeuge } from './routen/werkzeuge.ts';
 import * as chatwerkzeugeSchluessel from './chatwerkzeuge/schluessel.ts';
 import { anhaengen as chatwerkzeugAnhaengen } from './chatwerkzeuge/anhaengen.ts';
+import { routenRegister } from './routen/register.ts';
 import { routenDoc, init as hauptInit12 } from './routen/doc.ts';
 import { routenEinspielStaende, routenProjektGit, routenEinspielAnhalten } from './routen/git.ts';
 import { WEITER } from './routen/weiter.ts';
@@ -1831,6 +1832,7 @@ const server = http.createServer(async (req, res) => {
       const verlauf = lernen.read(p.folder).slice(-20).reverse().map((x) => ({ id: x.id, titel: pl?.items.find((y) => y.id === x.id)?.titel || x.id, at: x.at, modus: x.modus || '', profil: x.profil || '', netSec: x.ist.netSec, tok: x.ist.tok, verworfen: !!x.verworfen, verworfenAm: x.verworfenAm || null, wer: (x.ist as any).wer || null }));
       return json(res, 200, { live, verlauf });
     }
+    { const rr = await routenRegister(haupt, req, res, url, m, parts); if (rr !== WEITER) return; }
     { const r = await routenVorhaben(req, res, url, m, parts); if (r !== WEITER) return; }
     { const r = await routenEinspielAnhalten(req, res, url, m, parts); if (r !== WEITER) return; }
     { const r = await routenAndroid(haupt, req, res, url, m, parts); if (r !== WEITER) return; }
