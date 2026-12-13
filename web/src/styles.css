@@ -287,14 +287,28 @@ svg[width="15"], svg[width="16"], svg[width="17"] { width: 18px; height: 18px; }
 /* Linke Schiene und Projektleiste fahren weich auf und zu, statt zu springen.
    Die Schiene bleibt dabei im Baum und wird auf Breite null geschoben; die Knöpfe werden beschnitten,
    damit sie nicht umbrechen. */
+/* Linke Schiene und Projektleiste fahren weich auf und zu. Beide bleiben dafür im Baum:
+   ein Einhängen und Aushängen würde einen Sprung geben. Die Klasse .zu ist der einzige Schalter,
+   damit der Übergang in beiden Richtungen gleich aussieht. */
 .schiene, .seitenlinks, .sbrz {
-  transition: flex-basis .22s cubic-bezier(.2,.7,.2,1), width .22s cubic-bezier(.2,.7,.2,1),
-    padding .22s cubic-bezier(.2,.7,.2,1), opacity .18s ease;
+  transition: flex-basis .26s cubic-bezier(.32,.72,.24,1), width .26s cubic-bezier(.32,.72,.24,1),
+    padding .26s cubic-bezier(.32,.72,.24,1), opacity .2s ease;
+  will-change: flex-basis, width;
 }
 .schiene.zu, .sbrz.zu {
-  flex: 0 0 0px !important; width: 0 !important;
+  /* Nur die Flex-Breite auf null: eine zusätzliche harte Breite würde beim Öffnen
+     nicht mitrechnen und die Leiste spränge statt zu gleiten. */
+  flex: 0 0 0px !important;
   padding-left: 0 !important; padding-right: 0 !important;
-  opacity: 0; overflow: hidden;
+  opacity: 0; overflow: hidden; pointer-events: none;
+}
+@media (min-width: 901px) {
+  /* Auf dem Rechner fährt die Projektleiste in der Breite zu; auf dem Handy schiebt sie sich seitlich hinaus. */
+  .seitenlinks.zu {
+    flex: 0 0 0px !important; flex-basis: 0px !important;
+    padding-left: 0 !important; padding-right: 0 !important;
+    opacity: 0; overflow: hidden; pointer-events: none;
+  }
 }
 /* Der Inhalt der Projektleiste behält während der Bewegung seine Breite und wird nur beschnitten.
    Sonst bricht der Text bei jedem Pixel neu um, was unruhig und hakelig wirkt. */
@@ -305,6 +319,10 @@ svg[width="15"], svg[width="16"], svg[width="17"] { width: 18px; height: 18px; }
 .projektSchleier { transition: opacity .2s ease; }
 .projektSchleier.zu { opacity: 0; pointer-events: none; }
 /* Der Umschalter oben und der Ordnerknopf in der Schiene reagieren weich auf Klick und Wechsel. */
+/* Beim Wechsel des Reiters gleitet der neue Inhalt kurz herein. Jeder Reiter bringt eigene
+   Kindelemente mit, deshalb genügt die Bewegung beim Einhängen. */
+@keyframes reiterAuf { from { opacity: 0; transform: translateY(5px) } to { opacity: 1; transform: none } }
+.seitenbereich:not(.zu) > div { animation: reiterAuf .16s cubic-bezier(.25,.75,.3,1) both; }
 .kopfLinks, .railKnopf { transition: background .15s ease, border-color .18s ease, color .18s ease, transform .12s ease; }
 .kopfLinks:active, .railKnopf:active { transform: scale(.93); }
 /* Neue Zeilen in der linken Leiste gleiten kurz herein, statt zu springen. */
@@ -313,6 +331,7 @@ aside[aria-label="Projekte und Chats"] .row { animation: zeileAuf .18s ease-out 
 @media (prefers-reduced-motion: reduce) {
   .schiene, .seitenlinks, .sbrz, .projektSchleier { transition: none; }
   .seitenbereich:not(.zu) { animation: none; }
+  .seitenbereich:not(.zu) > div { animation: none; }
   aside[aria-label="Projekte und Chats"] .row { animation: none; }
 }
 .seitenbereich.ziehen { transition: none; }
