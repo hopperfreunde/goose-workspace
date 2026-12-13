@@ -33,8 +33,24 @@ export function Design({ v }: { v: any }) {
   // Auf schmalen Schirmen ist der Leser ein Vollbildfenster; der Griff oben zieht ihn nach unten weg.
   const wisch = useWischZu(dd.weit, v.docClose);
   const wischAn = wisch.aktiv;
-  // Rechte Seitenleiste im Vollbild: oben am Griff nach unten ziehen schliesst sie.
-  const wischPan = useWischZu(da.weit, v.closeAct);
+  // Rechte Seitenleiste im Vollbild: oben am Griff nach unten ziehen schliesst sie,
+  // seitlich wischen geht zum naechsten oder vorigen Reiter.
+  const reiterFolge = [
+    { an: !!v.tabAct, zu: v.railAct },
+    { an: !!v.tabPlan, zu: v.railPlan },
+    { an: !!v.tabFiles, zu: v.railFiles },
+    { an: !!v.tabNetz, zu: v.railNetz },
+    { an: !!v.tabBrowser, zu: v.railBr },
+    { an: !!v.tabArtefakt, zu: v.railArtefakt },
+    { an: !!v.tabLauf, zu: v.railLauf },
+  ];
+  const reiterWeiter = (r: number) => {
+    const i = reiterFolge.findIndex((x) => x.an);
+    if (i < 0) return;
+    const ziel = reiterFolge[(i + r + reiterFolge.length) % reiterFolge.length];
+    if (ziel && !ziel.an) ziel.zu();
+  };
+  const wischPan = useWischZu(da.weit, v.closeAct, reiterWeiter);
   // Projektleiste: am inneren Rand nach links wischen schliesst sie.
   const wischSb = useWischLinks(!!v.sbOpen && !!v.schmal, v.toggleSb);
   const navAn = (st: any) => String(st || '').includes('pan2');

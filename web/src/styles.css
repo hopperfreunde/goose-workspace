@@ -368,7 +368,9 @@ aside[aria-label="Projekte und Chats"] .row { animation: zeileAuf .18s ease-out 
   /* Über der unteren Leiste, damit der Text wirklich den ganzen Schirm hat. */
   aside[aria-label="Leser"] { position: fixed !important; inset: 0 !important; width: auto !important; flex: none !important; z-index: 70 !important; border: 0 !important; border-radius: 0 !important; background: var(--pan) !important; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); box-shadow: 0 -12px 40px rgba(0,0,0,.45); }
   /* Solange der Finger zieht, folgt das Fenster ohne Übergang; beim Loslassen federt es. */
-  .seitenbereich.wischt { transform: translateY(var(--wisch, 0px)) !important; opacity: 1 !important; transition: transform .24s cubic-bezier(.2,.7,.2,1) !important; will-change: transform; }
+  .seitenbereich.wischt { transform: translate(var(--wischx, 0px), var(--wisch, 0px)) !important; opacity: 1 !important; transition: transform .24s cubic-bezier(.2,.7,.2,1) !important; will-change: transform; }
+  /* Beim Reiterwechsel springt der neue Inhalt auf die Gegenseite und gleitet herein. */
+  .seitenbereich.springt { transition: none !important; }
   .seitenbereich.wischt.wischt-zieht { transition: none !important; }
   .leseGriff { display: flex; align-items: center; justify-content: center; flex: 0 0 auto; height: 22px; padding: 4px 0 2px; touch-action: none; cursor: grab; }
   .leseGriff:active { cursor: grabbing; }
