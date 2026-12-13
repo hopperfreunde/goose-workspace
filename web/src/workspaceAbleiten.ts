@@ -25,6 +25,13 @@ import { ST, PRI, LBL, dot, dotT, standText, fmt, mmss, EMPTY_LIVE, RAIL, railRe
 
 export function ableiten(v: any) {
   const d = v.data; const s = v.state;
+  // Koordinatoren früh holen: die Projektzeilen weiter unten fragen sie schon ab.
+  const koordinatoren = d.koordinatoren || {};
+  // Chats im Rahmen des Koordinators verschwinden aus ihren normalen Listen – auch oben schon gefiltert.
+  const imRahmen = (chatId) => Object.keys(koordinatoren).some((pid) => {
+    const x = koordinatoren[pid] || {};
+    return x.chat === chatId || (x.geleitet || []).indexOf(chatId) >= 0;
+  });
   const set = (o) => () => v.setState(o);
   const noop = () => {};
   const cur = d.current ? d.chats[d.current] : null;
@@ -317,13 +324,8 @@ export function ableiten(v: any) {
 
   // Koordinator: genau einer je Projekt. Der Rahmen oben in der Seitenleiste zeigt ihn und die Chats,
   // die er leitet. Diese Chats erscheinen nicht mehr in ihrer Projektliste; sie gehören zum Rahmen.
-  const koordinatoren = d.koordinatoren || {};
   const koordPid = (cur && cur.project_id) || (s.dashProj && s.dashProj !== 'loose' ? s.dashProj : null);
   const koordStand = koordPid ? (koordinatoren[koordPid] || null) : null;
-  const imRahmen = (chatId) => Object.keys(koordinatoren).some((pid) => {
-    const x = koordinatoren[pid] || {};
-    return x.chat === chatId || (x.geleitet || []).indexOf(chatId) >= 0;
-  });
   const koordApi = (pid, pfad, opts) => api('/api/projects/' + pid + '/koordinator' + pfad, opts)
     .then(() => v.loadState()).catch((e) => v.notify(e.message));
   const koordZeile = (id, loesbar) => {
