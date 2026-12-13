@@ -58,16 +58,17 @@ serveStdio(() => {
 
   server.registerTool('nachricht_senden', {
     title: 'Nachricht senden',
-    description: 'Schickt einen Text in einen erreichbaren Chat. Die Kennung kommt aus «Chats auflisten».',
+    description: 'Schickt einen Text in einen erreichbaren Chat. Die Kennung kommt aus «Chats auflisten». Mit «absicht: nachbessern» wird daraus ein Nachbesserungsauftrag: sag dann genau, was fehlt. Das darfst du nur, wenn das Projekt auf Stufe 3 («Selbst nachbessern») steht, sonst lehnt der Server ab.',
     inputSchema: z.object({
       kennung: z.string().describe('Kennung des Zielchats aus «Chats auflisten»'),
-      text: z.string().describe('Der Text der Nachricht'),
+      text: z.string().describe('Der Text der Nachricht; beim Nachbessern konkret, was noch fehlt'),
+      absicht: z.enum(['hinweis', 'nachbessern']).describe('hinweis für eine normale Nachricht, nachbessern für einen Nachbesserungsauftrag').optional(),
     }),
-  }, async ({ kennung, text: nachricht }) => {
+  }, async ({ kennung, text: nachricht, absicht }) => {
     try {
       if (!String(nachricht || '').trim()) return abgelehnt('Abgelehnt: Der Text ist leer.');
-      const d = await ruf('/api/werkzeuge/nachricht', { kennung, text: nachricht });
-      return text('Zugestellt an ' + (d.titel || kennung) + '.');
+      const d = await ruf('/api/werkzeuge/nachricht', { kennung, text: nachricht, absicht: absicht || 'hinweis' });
+      return text('Zugestellt an ' + (d.titel || kennung) + (absicht === 'nachbessern' ? ' als Nachbesserung.' : '.'));
     } catch (e) { return abgelehnt('Abgelehnt: ' + e.message); }
   });
 
@@ -130,7 +131,7 @@ serveStdio(() => {
 
   server.registerTool('chat_starten', {
     title: 'Chat starten',
-    description: 'Startet einen neuen Chat im Projekt mit eigenem Arbeitszweig und gibt ihm den Auftrag. Je nach Modus des Projekts: «Nur vorschlagen» lässt keinen Start zu, «Nach Freigabe starten» verlangt Chris\' Ja, «Bis zur Abnahme durcharbeiten» startet ohne Ja. Der Server lehnt ab, wenn es nicht erlaubt ist.',
+    description: 'Startet einen neuen Chat im Projekt mit eigenem Arbeitszweig und gibt ihm den Auftrag. Je nach Autonomie-Stufe des Projekts: «Nur vorschlagen» lässt keinen Start zu, «Nach Freigabe starten» verlangt Chris\' Ja, «Bis zur Abnahme durcharbeiten» und «Selbst nachbessern» starten ohne Ja. Der Server lehnt ab, wenn es nicht erlaubt ist.',
     inputSchema: z.object({
       titel: z.string().describe('Kurzer Titel des Chats, etwa «Welle 9: Werkzeuge»'),
       auftrag: z.string().describe('Der Auftrag, den der neue Chat bekommt'),
@@ -145,6 +146,22 @@ serveStdio(() => {
       const nein = Array.isArray(d.planAbgelehnt) && d.planAbgelehnt.length ? ' Nicht mitgegeben: ' + d.planAbgelehnt.join(', ') + '.' : '';
       const kurz = d.planGekuerzt ? ' (gekürzt, weil zu lang)' : '';
       return text('Gestartet: ' + (d.titel || titel) + ' (Zweig ' + (d.zweig || '?') + ', Kennung ' + (d.kennung || '?') + ').' + plan + nein + kurz);
+    } catch (e) { return abgelehnt('Abgelehnt: ' + e.message); }
+  });
+
+  server.registerTool('idee_vormerken', {
+    title: 'Idee vormerken',
+    description: 'Hält eine eigene Idee im Register des Projekts fest (Zustand «Idee»), damit sie nicht im Chat verloren geht. Für Vorschläge, wie das Hauptziel erreicht werden kann, und für das, was du später aufgreifen willst.',
+    inputSchema: z.object({
+      titel: z.string().describe('Kurzer Titel der Idee, etwa «Karten mit Ton hinterlegen»'),
+      text: z.string().describe('Zwei bis fünf Sätze: was die Idee bringt und warum jetzt').optional(),
+      thema: z.string().describe('Thema aus dem Register, zu dem die Idee gehört').optional(),
+    }),
+  }, async ({ titel, text: beschreibung, thema }) => {
+    try {
+      if (!String(titel || '').trim()) return abgelehnt('Abgelehnt: Die Idee braucht einen Titel.');
+      const d = await ruf('/api/werkzeuge/idee', { titel, text: beschreibung || '', thema: thema || '' });
+      return text('Vorgemerkt: ' + d.titel + ' (Kennung ' + d.kennung + ', Thema ' + d.thema + ').');
     } catch (e) { return abgelehnt('Abgelehnt: ' + e.message); }
   });
 

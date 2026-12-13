@@ -90,12 +90,16 @@ export function ableiten(v: any) {
     api('/api/projects/order', { body: { ids: dir < 0 ? [id, ...rest] : [...rest, id] } }).then(() => pushUndo('Verschieben des Projekts', () => api('/api/projects/order', { body: { ids } }))).catch((e) => v.notify(e.message));
   };
 
+  // Stufe als Zahl, damit der Tooltip dasselbe sagt wie das Menü.
+  const koordStufe = (mm: string) => mm === 'vorschlagen' ? 0 : mm === 'freigabe' ? 1 : mm === 'durcharbeiten' ? 2 : 3;
   const mk = (c, inProject, where) => {
     const mkey = where + ':' + c.id;
     const active = s.tab === 'chat' && d.current === c.id;
     const dis = c.status === 'error' || c.status === 'done';
     // Vom Koordinator geleitet? Dann lässt sich die Leitung im Chatmenü wieder lösen.
     const geleitet = !!c.project_id && ((koordinatoren[c.project_id] || {}).geleitet || []).includes(c.id);
+    // Ist dieser Chat der Koordinator seines Projekts? Dann lässt sich hier der Schnitt machen.
+    const istKoord = !!c.project_id && !!koordinatoren[c.project_id] && koordinatoren[c.project_id].chat === c.id;
     return {
       id: c.id, title: c.title, isPin: !!c.pinned, style: rowStyle(active),
       dotStyle: dot(c.status) + (dis ? ';padding:0;box-sizing:content-box;border:4px solid transparent;background-clip:padding-box;margin:-4px;cursor:pointer' : ''),
@@ -110,6 +114,15 @@ export function ableiten(v: any) {
       pin: () => { v.setState({ menu: null }); const was = !!c.pinned; api('/api/chats/' + c.id, { method: 'PATCH', body: { pinned: !was } }).then(() => pushUndo(was ? 'Pin lösen' : 'Anpinnen', () => api('/api/chats/' + c.id, { method: 'PATCH', body: { pinned: was } }))).catch((e) => v.notify(e.message)); },
       pinLabel: c.pinned ? 'Pin lösen' : 'Anpinnen',
       geleitet,
+      istKoord,
+      // Schnitt: Der Koordinator wird ein neuer Chat mit Übergabeprotokoll, der alte bleibt lesbar.
+      schnitt: () => {
+        v.setState({ menu: null });
+        if (!window.confirm('Schnitt: Der Koordinator wird ein neuer Chat. Er bekommt ein Übergabeprotokoll mit Ziel, Register, geleiteten Chats, offenen Fragen und den letzten Entscheidungen. Dieser Chat bleibt lesbar, ist aber kein Koordinator mehr. Fortfahren?')) return;
+        api('/api/projects/' + c.project_id + '/koordinator/schnitt', { method: 'POST' })
+          .then(() => v.loadState()).then(() => v.notify('Neuer Koordinator mit Übergabeprotokoll. Der alte Chat bleibt stehen.'))
+          .catch((e) => v.notify(e.message));
+      },
       koordLoesen: () => {
         v.setState({ menu: null });
         api('/api/projects/' + c.project_id + '/koordinator/' + c.id, { method: 'DELETE' })
@@ -203,9 +216,6 @@ export function ableiten(v: any) {
           .then((r: any) => v.loadState().then(() => v.notify('Koordinator ' + p.name + ': ' + (r && r.text ? r.text : mm))))
           .catch((e) => v.notify(e.message));
       },
-      // Global, aber hier am Koordinator: fertige Chats werden ihm gemeldet, auch nachts.
-      koordWacheAn: !!(d as any).koordWache,
-      koordWacheKl: () => { v.setState({ pmenu: null }); v.automodusKlick('koordWache'); },
       koordKlick: () => {
         v.setState({ pmenu: null });
         const k = (koordinatoren[p.id] || {}).chat;
@@ -261,7 +271,9 @@ export function ableiten(v: any) {
         return String(e.getHours()).padStart(2, '0') + ':' + String(e.getMinutes()).padStart(2, '0');
       })(),
       koordTitle: (koordinatoren[p.id] && koordinatoren[p.id].chat)
-        ? 'Koordinator von ' + p.name + ': ' + ((koordinatoren[p.id].offen || 0) > 0 ? koordinatoren[p.id].offen + ' offene Frage(n)' : 'keine offenen Fragen') + '. Klick öffnet ihn.'
+        ? 'Koordinator von ' + p.name + ': Autonomie Stufe ' + koordStufe((koordinatoren[p.id].modus || 'freigabe')) + ' von 3 ('
+          + (({ vorschlagen: 'Nur vorschlagen', freigabe: 'Nach Freigabe starten', durcharbeiten: 'Bis zur Abnahme durcharbeiten', nachbessern: 'Selbst nachbessern' } as any)[koordinatoren[p.id].modus || 'freigabe'] || 'Nach Freigabe starten') + '). '
+          + ((koordinatoren[p.id].offen || 0) > 0 ? koordinatoren[p.id].offen + ' offene Frage(n)' : 'keine offenen Fragen') + '. Klick öffnet ihn.'
         : 'Noch kein Koordinator. Klick legt ihn an: er liest den Stand, schlägt vor und startet Chats nach deiner Freigabe.',
       verlaufWrap: 'margin:1px 0 ' + (open ? '0' : '6px') + ' 18px;padding:0 0 0 8px;border-left:1px solid var(--bd);',
       verlaufStyle: 'display:flex;align-items:center;gap:7px;width:100%;box-sizing:border-box;padding:4px 8px;border:0;border-radius:6px;cursor:pointer;text-align:left;font-size:12px;line-height:1.4;'

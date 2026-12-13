@@ -65,6 +65,17 @@ export async function ohneDeveloper(goose: GooseLike, sessionId: string): Promis
 // Einmal je Sitzung anhaengen. Schlaegt es fehl, wird der Grund zurueckgegeben und nicht geworfen:
 // ein Chat soll auch ohne Werkzeuge aufgehen. Mit ersetzen wird eine vorhandene Fassung zuerst entfernt,
 // damit ein neuer Schluessel nicht neben einem alten stehen bleibt.
+// Beim Schnitt: der alte Koordinator-Chat soll seine Werkzeuge verlieren. Nur die Erweiterung weg,
+// der Verlauf bleibt stehen und ist für Chris weiter lesbar.
+export async function abhaengen(goose: GooseLike, sessionId: string): Promise<boolean> {
+  try {
+    const liste = await goose.sessionExtensions(sessionId);
+    const v = (liste?.extensions || []).find(istUnser);
+    if (v && v.extensionKey) { await goose.removeExtension(sessionId, v.extensionKey); return true; }
+  } catch { /* Sitzung nicht erreichbar: der Schluessel ist ohnehin geloescht */ }
+  return false;
+}
+
 export async function anhaengen(goose: GooseLike, sessionId: string, bereich: Bereich, basis: string, ersetzen = false): Promise<'da' | 'angehaengt' | string> {
   let vorhanden: any = null;
   try {

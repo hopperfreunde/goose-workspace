@@ -89,12 +89,14 @@ export function freigabeWeg(db: Db, projectId: string): void {
   db.setSetting(freigabeSchluessel(projectId), '');
 }
 
-// Modus: wie weit der Koordinator von allein geht. Eingestellt im Projektmenü (Rechtsklick auf das Projekt).
-//   vorschlagen    er schlaegt nur vor, startet nichts
-//   freigabe       er startet erst nach deinem Ja (Vorgabe)
-//   durcharbeiten  er startet ohne Ja und arbeitet bis zur Abnahme
-export type Modus = 'vorschlagen' | 'freigabe' | 'durcharbeiten';
-const MODI: Modus[] = ['vorschlagen', 'freigabe', 'durcharbeiten'];
+// Autonomie: wie weit der Koordinator von allein geht. EINE Einstellung je Projekt, im Projektmenue.
+//   vorschlagen    Stufe 0: er schlaegt nur vor, startet nichts, wird nicht geweckt
+//   freigabe       Stufe 1: er startet erst nach deinem Ja (Vorgabe)
+//   durcharbeiten  Stufe 2: er startet ohne Ja, arbeitet bis zur Abnahme und wird geweckt, wenn ein Chat fertig ist
+//   nachbessern    Stufe 3: wie 2, und er darf von sich aus Nachbesserung verlangen, wenn das Ergebnis nicht reicht
+// Wecken und Nachbessern sind keine eigenen Schalter, sondern folgen aus der Stufe. So gibt es keine Dopplung.
+export type Modus = 'vorschlagen' | 'freigabe' | 'durcharbeiten' | 'nachbessern';
+const MODI: Modus[] = ['vorschlagen', 'freigabe', 'durcharbeiten', 'nachbessern'];
 const modusSchluessel = (projectId: string) => 'koordinator.modus.' + projectId;
 
 export function modus(db: Db, projectId: string): Modus {
@@ -109,12 +111,22 @@ export function setzeModus(db: Db, projectId: string, m: string): { modus: Modus
 }
 
 export const modusText = (m: Modus): string =>
-  m === 'vorschlagen' ? 'Nur vorschlagen' : m === 'durcharbeiten' ? 'Bis zur Abnahme durcharbeiten' : 'Nach Freigabe starten';
+  m === 'vorschlagen' ? 'Nur vorschlagen'
+    : m === 'durcharbeiten' ? 'Bis zur Abnahme durcharbeiten'
+      : m === 'nachbessern' ? 'Selbst nachbessern'
+        : 'Nach Freigabe starten';
+
+/** Die Stufe als Zahl: 0 nur vorschlagen bis 3 selbst nachbessern. */
+export const stufe = (m: Modus): number => MODI.indexOf(m);
+/** Wird er geweckt, wenn ein geleiteter Chat fertig wird? Ab Stufe 2. */
+export const wecktSich = (m: Modus): boolean => stufe(m) >= 2;
+/** Darf er aus eigenem Antrieb Nachbesserung verlangen? Nur auf Stufe 3. */
+export const darfNachbessern = (m: Modus): boolean => stufe(m) >= 3;
 
 // Darf jetzt ein Chat starten? Reine Rechnung, damit es prüfbar bleibt.
 export function startErlaubt(m: Modus, freigabeDa: string | null): { ok: boolean; grund: string } {
   if (m === 'vorschlagen') return { ok: false, grund: 'Der Koordinator schlägt nur vor. Stell den Modus im Projektmenü auf «Nach Freigabe starten» oder «Bis zur Abnahme durcharbeiten».' };
-  if (m === 'durcharbeiten') return { ok: true, grund: '' };
+  if (m === 'durcharbeiten' || m === 'nachbessern') return { ok: true, grund: '' };
   if (freigabeDa) return { ok: true, grund: '' };
   return { ok: false, grund: 'Ohne Chris\' Freigabe entsteht kein Chat. Er gibt im Rahmen des Koordinators frei, danach gilt das Ja 30 Minuten.' };
 }
@@ -169,11 +181,9 @@ export function anzahl(folder: string, stand: Stand): number {
 }
 
 // ---------- Wache: der Motor der Automatik ----------
-// Kein Zeitfenster, sondern ein Schalter wie beim Überwacher: Ist er an, erfährt der Koordinator davon,
-// sobald ein von ihm geleiteter Chat fertig wird. Er entscheidet dann selbst, ob er etwas vorschlägt.
-const wacheSchluessel = 'koordinator.wache';
-export const wacheAn = (db: Db): boolean => db.getSetting(wacheSchluessel) === 'on';
-export const setzeWache = (db: Db, an: boolean): void => db.setSetting(wacheSchluessel, an ? 'on' : 'off');
+// Kein eigener Schalter: Ab Stufe 2 erfaehrt der Koordinator davon, sobald ein von ihm geleiteter Chat
+// fertig wird. Er entscheidet dann selbst, ob er nachbessert, nachlegt oder dir berichtet.
+export const wacheAn = (db: Db, projectId: string): boolean => wecktSich(modus(db, projectId));
 
 // Läuft der Koordinator gerade selbst, geht der Anstupser nicht verloren: er wird vorgemerkt und
 // nach seinem Lauf nachgeholt.

@@ -119,6 +119,13 @@ test('modus: Beschriftung für die Oberfläche', () => {
   assert.equal(koord.modusText('vorschlagen'), 'Nur vorschlagen');
   assert.equal(koord.modusText('freigabe'), 'Nach Freigabe starten');
   assert.equal(koord.modusText('durcharbeiten'), 'Bis zur Abnahme durcharbeiten');
+  assert.equal(koord.modusText('nachbessern'), 'Selbst nachbessern');
+  // Die Stufe ist die einzige Einstellung: Wecken und Nachbessern folgen aus ihr.
+  assert.deepEqual(['vorschlagen', 'freigabe', 'durcharbeiten', 'nachbessern'].map((m) => koord.stufe(m)), [0, 1, 2, 3]);
+  assert.equal(koord.wecktSich('freigabe'), false);
+  assert.equal(koord.wecktSich('durcharbeiten'), true);
+  assert.equal(koord.darfNachbessern('durcharbeiten'), false);
+  assert.equal(koord.darfNachbessern('nachbessern'), true);
 });
 
 test('start: vorschlagen sperrt, freigabe braucht ein Ja, durcharbeiten braucht keins', () => {
@@ -126,6 +133,8 @@ test('start: vorschlagen sperrt, freigabe braucht ein Ja, durcharbeiten braucht 
   assert.equal(koord.startErlaubt('freigabe', null).ok, false);
   assert.equal(koord.startErlaubt('freigabe', '2026-12-13T10:00:00.000Z').ok, true);
   assert.equal(koord.startErlaubt('durcharbeiten', null).ok, true);
+  assert.equal(koord.startErlaubt('nachbessern', null).ok, true);
+  assert.equal(koord.startErlaubt('nachbessern', null).grund, '');
   assert.match(koord.startErlaubt('freigabe', null).grund, /Freigabe/);
 });
 
@@ -134,6 +143,6 @@ test('stand: der Modus steht im Text, den der Koordinator liest', () => {
   koord.setzeChat(db, 'p1', 'k1');
   koord.setzeModus(db, 'p1', 'vorschlagen');
   const t = koordw.standText(db, 'p1', 'k1');
-  assert.match(t, /Modus: Nur vorschlagen/);
+  assert.match(t, /Autonomie: Stufe 0 von 3 — Nur vorschlagen/);
   assert.match(t, /gesperrt/);
 });

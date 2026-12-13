@@ -75,6 +75,12 @@ export async function routenWerkzeuge(haupt: Haupt, req: any, res: any, url: URL
     const kennung = String(b.kennung || '');
     const text = String(b.text || '').trim();
     if (!text) return haupt.json(res, 400, { error: 'Der Text ist leer' });
+    // Nachbessern ist eine eigene Stufe: Auf Stufe 0 und 1 schickt er nichts nach, ohne dass Chris es anstösst.
+    if (istKoordinator && String(b.absicht || '') === 'nachbessern' && !koord.darfNachbessern(koord.modus(haupt.db, projektId))) {
+      return haupt.json(res, 403, {
+        error: 'Nachbessern verlangt Stufe 3 («Selbst nachbessern») am Projekt. Stell die Stufe im Projektmenü hoeher oder bitte Chris um Nachbesserung.',
+      });
+    }
     // Die Grenze: nur Chats im eigenen Bereich, und ein geloeschter Chat zaehlt nicht.
     if (!imBereich(kennung)) return haupt.json(res, 403, { error: 'Dieser Chat liegt nicht im Bereich dieses Schluessels' });
     const ziel = haupt.db.chat(kennung);
@@ -159,6 +165,20 @@ export async function routenWerkzeuge(haupt: Haupt, req: any, res: any, url: URL
     } catch (e: any) {
       return haupt.json(res, 404, { error: String(e && e.message ? e.message : e) });
     }
+  }
+
+  // Eigene Ideen festhalten: landet als Eintrag im Register (Zustand «Idee»), damit Chris sie sieht
+  // und der Koordinator beim naechsten Stand wieder darauf stosst.
+  if (parts[2] === 'idee' && m === 'POST') {
+    const nein = nurKoordinator(); if (nein) return nein;
+    const b = await haupt.readBody(req).catch(() => ({} as any));
+    const titel = String(b.titel || '').trim();
+    if (!titel) return haupt.json(res, 400, { error: 'Die Idee braucht einen Titel' });
+    const p = haupt.db.project(projektId);
+    if (!p) return haupt.json(res, 404, { error: 'Projekt nicht gefunden' });
+    const e = abl.anlegen(p.folder, { titel, text: String(b.text || '').trim(), thema: String(b.thema || '').trim() || 'Ideen des Koordinators' });
+    haupt.broadcast({ type: 'reload' });
+    return haupt.json(res, 201, { kennung: e.id, titel: e.titel, thema: e.thema, zustand: e.zustand });
   }
 
   if (parts[2] === 'anhalten' && m === 'POST') {

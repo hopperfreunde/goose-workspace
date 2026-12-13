@@ -9,7 +9,8 @@ import type { Haupt } from '../main.ts';
 import { WEITER } from './weiter.ts';
 import * as koord from '../koordinator.ts';
 import * as schluessel from '../chatwerkzeuge/schluessel.ts';
-import { anhaengen, basisUrl } from '../chatwerkzeuge/anhaengen.ts';
+import { anhaengen, abhaengen, basisUrl } from '../chatwerkzeuge/anhaengen.ts';
+import * as uebergabe from '../uebergabe.ts';
 
 export async function routenKoordinator(haupt: Haupt, req: any, res: any, url: URL, m: string, parts: string[]) {
   if (parts[1] !== 'projects' || !parts[2] || parts[3] !== 'koordinator') return WEITER;
@@ -88,6 +89,34 @@ export async function routenKoordinator(haupt: Haupt, req: any, res: any, url: U
     koord.freigabeWeg(haupt.db, projectId);
     haupt.broadcast({ type: 'reload' });
     return haupt.json(res, 200, { freigabe: null });
+  }
+
+  // Schnitt: Der Koordinator wird ein neuer Chat mit Übergabeprotokoll. Der alte bleibt als Archiv lesbar,
+  // verliert aber seinen Werkzeugschlüssel – der Agent kann ihn nicht weiterlesen, Chris schon.
+  if (parts[4] === 'schnitt' && m === 'POST') {
+    const stand = koord.lies(haupt.db, projectId);
+    if (!stand.chat || !haupt.db.chat(stand.chat)) throw haupt.httpError(400, 'Dieses Projekt hat noch keinen Koordinator');
+    const alter = stand.chat;
+    const text = uebergabe.protokoll(haupt.db, p, alter);
+    const datei = uebergabe.ablegen(p, text);
+    schluessel.entfernen(haupt.db, alter); // der alte Chat ist kein Koordinator mehr
+    const altSitzung = haupt.db.chat(alter)?.session_id;
+    if (altSitzung && haupt.goose.status === 'ready') await abhaengen(haupt.goose, altSitzung).catch(() => false);
+    const c = haupt.createChat(projectId, false);
+    haupt.db.setTitle(c.id, 'Koordinator: ' + p.name);
+    koord.setzeChat(haupt.db, projectId, c.id);
+    await koordinatorBereit(c.id);
+    // Der alte Chat behält seinen Namen mit Vermerk, damit Chris ihn wiederfindet.
+    const altTitel = haupt.db.chat(alter)?.title || 'Koordinator';
+    haupt.db.setTitle(alter, altTitel.replace(/ · Übergabe.*$/, '') + ' · Übergabe ' + new Date().toISOString().slice(0, 10));
+    haupt.pushChat(c.id);
+    haupt.pushChat(alter);
+    haupt.broadcast({ type: 'reload' });
+    const neu = haupt.db.chat(c.id)!;
+    await haupt.ensureLoaded(neu).catch(() => undefined);
+    haupt.runPrompt(neu, text + '\n\n—\nDas ist dein Übergabeprotokoll' + (datei ? ' (abgelegt unter ' + datei + ')' : '')
+      + '. Lies es und antworte mit drei Sätzen: wo das Projekt steht, was als Nächstes ansteht und was du von Chris brauchst.');
+    return haupt.json(res, 201, { chat: haupt.chatView(neu), alt: alter, datei, ...antwort() });
   }
 
   if (m === 'POST' && parts[4]) {
