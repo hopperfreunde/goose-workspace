@@ -276,7 +276,45 @@ svg[width="15"], svg[width="16"], svg[width="17"] { width: 18px; height: 18px; }
 
 /* Seitenbereiche (Werkzeuge und Leser) öffnen und schließen als kurze Bewegung statt als Sprung.
    Die Breite wächst über 180 ms; während des Ziehens am Griff gibt es keinen Übergang, sonst würde er nachhinken. */
-.seitenbereich { transition: flex-basis .18s ease, width .18s ease, opacity .18s ease; }
+.seitenbereich { transition: flex-basis .22s cubic-bezier(.2,.7,.2,1), width .22s cubic-bezier(.2,.7,.2,1), opacity .2s ease; }
+/* Der Inhalt eines Bereiches kommt mit einem weichen Übergang herein, während die Breite wächst.
+   Dadurch wirkt das Öffnen als Bewegung und nicht als Sprung. */
+@keyframes seiteAuf { from { opacity: 0 } to { opacity: 1 } }
+.seitenbereich:not(.zu) { animation: seiteAuf .22s ease-out both; }
+/* Während am Griff gezogen wird, bleibt der Inhalt in seiner alten Breite stehen und wird beschnitten.
+   Sonst bricht der Text bei jedem Pixel neu um, was unruhig und hakelig wirkt. */
+.seitenbereich.ziehen .sbscroll { width: var(--zugW, 100%); flex: 0 0 auto; }
+/* Linke Schiene und Projektleiste fahren weich auf und zu, statt zu springen.
+   Die Schiene bleibt dabei im Baum und wird auf Breite null geschoben; die Knöpfe werden beschnitten,
+   damit sie nicht umbrechen. */
+.schiene, .seitenlinks, .sbrz {
+  transition: flex-basis .22s cubic-bezier(.2,.7,.2,1), width .22s cubic-bezier(.2,.7,.2,1),
+    padding .22s cubic-bezier(.2,.7,.2,1), opacity .18s ease;
+}
+.schiene.zu, .sbrz.zu {
+  flex: 0 0 0px !important; width: 0 !important;
+  padding-left: 0 !important; padding-right: 0 !important;
+  opacity: 0; overflow: hidden;
+}
+/* Der Inhalt der Projektleiste behält während der Bewegung seine Breite und wird nur beschnitten.
+   Sonst bricht der Text bei jedem Pixel neu um, was unruhig und hakelig wirkt. */
+.seitenlinks > * { width: var(--sbF, 100%); max-width: var(--sbF, 100%); box-sizing: border-box; }
+/* Während am Griff gezogen wird, gibt es keinen Übergang; sonst würde er dem Zeiger nachhinken. */
+.seitenlinks.ziehen { transition: none; }
+/* Der Schleier über dem Chat erscheint und verschwindet mit der Leiste. */
+.projektSchleier { transition: opacity .2s ease; }
+.projektSchleier.zu { opacity: 0; pointer-events: none; }
+/* Der Umschalter oben und der Ordnerknopf in der Schiene reagieren weich auf Klick und Wechsel. */
+.kopfLinks, .railKnopf { transition: background .15s ease, border-color .18s ease, color .18s ease, transform .12s ease; }
+.kopfLinks:active, .railKnopf:active { transform: scale(.93); }
+/* Neue Zeilen in der linken Leiste gleiten kurz herein, statt zu springen. */
+@keyframes zeileAuf { from { opacity: 0; transform: translateY(-3px) } to { opacity: 1; transform: none } }
+aside[aria-label="Projekte und Chats"] .row { animation: zeileAuf .18s ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .schiene, .seitenlinks, .sbrz, .projektSchleier { transition: none; }
+  .seitenbereich:not(.zu) { animation: none; }
+  aside[aria-label="Projekte und Chats"] .row { animation: none; }
+}
 .seitenbereich.ziehen { transition: none; }
 @media (prefers-reduced-motion: reduce) { .seitenbereich { transition: none; } }
 
@@ -285,6 +323,9 @@ svg[width="15"], svg[width="16"], svg[width="17"] { width: 18px; height: 18px; }
   aside[aria-label="Leser"] { position: fixed !important; inset: 0 0 calc(54px + env(safe-area-inset-bottom)) 0 !important; width: auto !important; flex: none !important; z-index: 56 !important; border: 0 !important; background: var(--pan) !important; }
   .seitenbereich { transition: transform .18s ease, opacity .18s ease !important; }
   .seitenbereich.zu { transform: translateX(6%) !important; opacity: 0 !important; }
+  /* Die Projektleiste liegt auf dem Handy über dem Chat; dort schiebt sie sich seitlich hinaus. */
+  .seitenlinks { transition: transform .2s cubic-bezier(.2,.7,.2,1), opacity .18s ease !important; }
+  .seitenlinks.zu { width: min(86vw,340px) !important; flex: none !important; transform: translateX(-103%) !important; opacity: 0 !important; }
 }
 
 /* Reiter Dateien: Zeilen im Baum zeigen beim Überfahren, wo man klicken kann. */

@@ -49,7 +49,7 @@ export function anordnen(ids: string[], kanten: { von: string; nach: string }[])
 }
 
 // Rahmen um alle Punkte, damit die Ansicht beim Oeffnen alles zeigt
-export function rahmen(pos: Record<string, Punkt>, ids: string[]) {
+export function rahmen(pos: Record<string, { x: number; y: number }>, ids: string[]) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const id of ids) { const p = pos[id]; if (!p) continue; x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
   if (!isFinite(x0)) return { x: -100, y: -100, w: 200, h: 200 };

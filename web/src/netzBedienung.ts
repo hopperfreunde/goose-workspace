@@ -6,6 +6,7 @@ import type { Dispatch, PointerEvent as RPointerEvent, RefObject, SetStateAction
 
 export type Sicht = { x: number; y: number; w: number; h: number };
 export type Zeiger = { x: number; y: number };
+export type Punkt = { x: number; y: number };
 
 // Grenzen, damit man sich nicht aus dem Netz hinauszoomt
 const KLEINSTE = 90;
@@ -17,6 +18,8 @@ const RUHE = 45; // darunter gilt der Schwung als verklungen (Welteinheiten je S
 type Zug = {
   art: 'flaeche' | 'knoten';
   id?: string;
+  // Versatz zwischen Griffpunkt und Knotenmitte, damit der Knoten nicht unter dem Zeiger wegspringt
+  ox: number; oy: number;
   sx: number; sy: number;
   vx: number; vy: number;
   tx: number; ty: number; tt: number;
@@ -41,8 +44,9 @@ export function useNetzGeste(o: {
   flaeche: RefObject<SVGSVGElement | null>;
   sicht: Sicht;
   setSicht: Dispatch<SetStateAction<Sicht>>;
-  knotenZug: (id: string, x: number, y: number) => void;
+  knotenZug: (id: string, x: number, y: number, vx: number, vy: number) => void;
   knotenLos: (id: string, bewegt: boolean) => void;
+  knotenLage?: (id: string) => Punkt | null;
   flaecheKlick: () => void;
 }): NetzGeste {
   const sichtRef = useRef(o.sicht);
@@ -100,7 +104,7 @@ export function useNetzGeste(o: {
     halte();
     if (zeiger.current.size >= 2) { zug.current = null; kneifen(); setZieht(true); return; }
     const s = sichtRef.current;
-    zug.current = { art: 'flaeche', sx: e.clientX, sy: e.clientY, vx: s.x, vy: s.y, tx: e.clientX, ty: e.clientY, tt: performance.now(), gx: 0, gy: 0, bewegt: false };
+    zug.current = { art: 'flaeche', ox: 0, oy: 0, sx: e.clientX, sy: e.clientY, vx: s.x, vy: s.y, tx: e.clientX, ty: e.clientY, tt: performance.now(), gx: 0, gy: 0, bewegt: false };
     setZieht(true);
   };
 
@@ -113,7 +117,13 @@ export function useNetzGeste(o: {
     halte();
     if (zeiger.current.size >= 2) { zug.current = null; kneifen(); setZieht(true); return; }
     const s = sichtRef.current;
-    zug.current = { art: 'knoten', id, sx: e.clientX, sy: e.clientY, vx: s.x, vy: s.y, tx: e.clientX, ty: e.clientY, tt: performance.now(), gx: 0, gy: 0, bewegt: false };
+    // Wo im Knoten wurde gegriffen? Der Versatz bleibt während des ganzen Zugs erhalten.
+    const p = welt(e.clientX, e.clientY, s, el.getBoundingClientRect());
+    const q = o.knotenLage?.(id);
+    const ox = q ? p.x - q.x : 0, oy = q ? p.y - q.y : 0;
+    zug.current = { art: 'knoten', id, ox, oy, sx: e.clientX, sy: e.clientY, vx: s.x, vy: s.y, tx: e.clientX, ty: e.clientY, tt: performance.now(), gx: 0, gy: 0, bewegt: false };
+    // Schon beim Drücken festhalten: sonst wandert der Knoten unter dem ruhenden Finger weg.
+    o.knotenZug(id, p.x - ox, p.y - oy, 0, 0);
     setZieht(true);
   };
 
@@ -161,7 +171,19 @@ export function useNetzGeste(o: {
       }
     } else if (z.id && z.bewegt) {
       const p = welt(e.clientX, e.clientY, sichtRef.current, r);
-      o.knotenZug(z.id, p.x, p.y);
+      // Geschwindigkeit des Zeigers mitnehmen, damit der Knoten nach dem Loslassen kurz nachläuft
+      const jetzt = performance.now();
+      const dt = (jetzt - z.tt) / 1000;
+      if (dt > 0.006) {
+        const gx = ((e.clientX - z.tx) * sichtRef.current.w) / Math.max(1, r.width) / dt;
+        const gy = ((e.clientY - z.ty) * sichtRef.current.h) / Math.max(1, r.height) / dt;
+        z.gx = z.gx * 0.35 + gx * 0.65;
+        z.gy = z.gy * 0.35 + gy * 0.65;
+        z.tx = e.clientX; z.ty = e.clientY; z.tt = jetzt;
+      }
+      // Die Physik rechnet in Schritten je Bild, der Zeiger in Einheiten je Sekunde:
+      // daher umrechnen, sonst schießt der Knoten beim Loslassen mit voller Grenzgeschwindigkeit los.
+      o.knotenZug(z.id, p.x - z.ox, p.y - z.oy, z.gx / 60, z.gy / 60);
     }
   };
 
@@ -174,7 +196,7 @@ export function useNetzGeste(o: {
       // ein Finger bleibt liegen: als neues Ziehen beginnen
       const [rest] = [...zeiger.current.values()];
       const s = sichtRef.current;
-      zug.current = rest ? { art: 'flaeche', sx: rest.x, sy: rest.y, vx: s.x, vy: s.y, tx: rest.x, ty: rest.y, tt: performance.now(), gx: 0, gy: 0, bewegt: false } : null;
+      zug.current = rest ? { art: 'flaeche', ox: 0, oy: 0, sx: rest.x, sy: rest.y, vx: s.x, vy: s.y, tx: rest.x, ty: rest.y, tt: performance.now(), gx: 0, gy: 0, bewegt: false } : null;
       return;
     }
     const z = zug.current;

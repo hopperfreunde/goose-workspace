@@ -132,11 +132,12 @@ export class Component extends Proto {
       const up = () => {
         window.removeEventListener('mousemove', move);
         window.removeEventListener('mouseup', up);
-        this.setState({ drag: null });
+        this.setState({ drag: null, zugW: undefined });
       };
       window.addEventListener('mousemove', move);
       window.addEventListener('mouseup', up);
-      this.setState({ drag: k });
+      // Alte Breite merken: während des Ziehens bleibt der Inhalt in dieser Breite stehen
+      this.setState({ drag: k, zugW: k === 'sbW' ? w0 : undefined });
     };
     const keys = (k, lo, hi, dir) => (e) => {
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
@@ -171,8 +172,8 @@ export class Component extends Proto {
         if (haft === null) { const sn = stufen.find((x) => Math.abs(raw - x) < 50); if (sn !== undefined) { haft = sn; w = sn; } }
         this.setState({ actW: w, actFull: false });
       };
-      const up = () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); this.setState({ drag: null }); };
-      window.addEventListener('mousemove', move); window.addEventListener('mouseup', up); this.setState({ drag: 'actW' });
+      const up = () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); this.setState({ drag: null, zugW: undefined }); };
+      window.addEventListener('mousemove', move); window.addEventListener('mouseup', up); this.setState({ drag: 'actW', zugW: w0 });
     };
     const cycleAct = () => {
       const st = this.state; if (st.actFull) { this.setState({ actFull: false, actW: 460 }); return; }
@@ -185,8 +186,8 @@ export class Component extends Proto {
       e.preventDefault();
       const dir = dSeite === 'left' ? 1 : -1; const x0 = e.clientX; const w0 = this.effDoc(this.state);
       const move = (ev) => this.setState({ docW: clamp(w0 + dir * (ev.clientX - x0), 260, Math.max(260, this.maxDoc(this.state))) });
-      const up = () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); this.setState({ drag: null }); };
-      window.addEventListener('mousemove', move); window.addEventListener('mouseup', up); this.setState({ drag: 'docW' });
+      const up = () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); this.setState({ drag: null, zugW: undefined }); };
+      window.addEventListener('mousemove', move); window.addEventListener('mouseup', up); this.setState({ drag: 'docW', zugW: w0 });
     };
     const cycleDoc = () => {
       const st = this.state; const m = this.maxDoc(st); const cur = this.effDoc(st);
@@ -235,16 +236,17 @@ export class Component extends Proto {
       schmal,
       sbStyle: schmal
         ? 'order:1;position:fixed;left:58px;top:0;bottom:0;z-index:40;width:min(86vw,340px);box-sizing:border-box;background:var(--pan);padding:14px 12px;display:flex;flex-direction:column;gap:14px;overflow-x:hidden;overflow-y:auto;min-height:0;box-shadow:0 18px 50px rgba(0,0,0,.5)'
-        : 'order:1;flex:0 0 ' + s.sbW + 'px;width:' + s.sbW + 'px;min-width:0;box-sizing:border-box;background:var(--pan);padding:14px 12px;display:flex;flex-direction:column;gap:14px;overflow-x:hidden;overflow-y:auto;align-self:stretch;min-height:0',
-      actStyle: 'order:' + (side === 'left' ? 3 : 7) + ';' + (full ? 'flex:1 1 0;width:auto;' : 'flex:0 0 ' + effW + 'px;width:' + effW + 'px;') + 'min-width:0;box-sizing:border-box;background:var(--pan);display:flex;flex-direction:column;overflow-x:hidden;overflow-y:auto;min-height:0',
-      sbDown: begin('sbW', 300, 520, 1), sbKey: keys('sbW', 300, 520, 1), sbLn: ln('sbW'),
+        : 'order:1;flex:0 0 ' + s.sbW + 'px;width:' + s.sbW + 'px;min-width:0;box-sizing:border-box;background:var(--pan);padding:14px 12px;display:flex;flex-direction:column;gap:14px;overflow-x:hidden;overflow-y:auto;align-self:stretch;min-height:0;' +
+          '--sbF:' + ((s.drag === 'sbW' && s.zugW ? s.zugW : s.sbW) - 24) + 'px;',
+      actStyle: 'order:' + (side === 'left' ? 3 : 7) + ';' + (s.drag === 'actW' && s.zugW ? '--zugW:' + s.zugW + 'px;' : '') + (full ? 'flex:1 1 0;width:auto;' : 'flex:0 0 ' + effW + 'px;width:' + effW + 'px;') + 'min-width:0;box-sizing:border-box;background:var(--pan);display:flex;flex-direction:column;overflow-x:hidden;overflow-y:auto;min-height:0',
+      sbDown: begin('sbW', 300, 520, 1), sbKey: keys('sbW', 300, 520, 1), sbLn: ln('sbW'), sbZieht: s.drag === 'sbW',
       actDown: beginAct, actKey: (e) => { if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; e.preventDefault(); const d = (e.key === 'ArrowRight' ? 1 : -1) * (side === 'left' ? 1 : -1) * -1 * 16; this.setState({ actW: clamp(this.effAct(this.state) - d, 240, Math.max(240, this.maxAct(this.state))), actFull: false }); }, actLn: ln('actW'),
       actRzStyle: 'order:' + (side === 'left' ? 4 : 6) + ';position:relative;', actCycle: cycleAct, actFullOn: full,
       actCycleText: full ? (side === 'left' ? '‹' : '›') : (side === 'left' ? '›' : '‹'),      actCycleLabel: full ? 'Zurück zur normalen Breite' : 'Breiter ziehen, zuletzt Vollbild',
       actBreite: effW, actZieht: s.drag === 'actW', actVoll: full,
       // Leser als Reiter: eigene Breite, eigene Seite, Schließen stellt den Zustand von vorher wieder her
       docOpen: !!s.docOpen, docSeite: dSeite, docBreite: this.effDoc(s),
-      docStyle: 'order:' + (dSeite === 'left' ? 3 : 7) + ';flex:0 0 ' + this.effDoc(s) + 'px;width:' + this.effDoc(s) + 'px;min-width:0;box-sizing:border-box;background:var(--pan);display:flex;flex-direction:column;overflow:hidden;min-height:0',
+      docStyle: 'order:' + (dSeite === 'left' ? 3 : 7) + ';' + (s.drag === 'docW' && s.zugW ? '--zugW:' + s.zugW + 'px;' : '') + 'flex:0 0 ' + this.effDoc(s) + 'px;width:' + this.effDoc(s) + 'px;min-width:0;box-sizing:border-box;background:var(--pan);display:flex;flex-direction:column;overflow:hidden;min-height:0',
       docRzStyle: 'order:' + (dSeite === 'left' ? 4 : 6) + ';position:relative;',
       docDown: beginDoc, docCycle: cycleDoc, docZieht: s.drag === 'docW', docLn: ln('docW'),
       docKey: (e) => { if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; e.preventDefault(); const d = (e.key === 'ArrowRight' ? 1 : -1) * (dSeite === 'left' ? -1 : 1) * 16; this.setState({ docW: clamp(this.effDoc(this.state) + d, 260, Math.max(260, this.maxDoc(this.state))) }); },

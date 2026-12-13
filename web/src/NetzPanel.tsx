@@ -1,11 +1,14 @@
 // Reiter Netz in der rechten Leiste: die Markdown Dokumentation des Projekts als Netz wie in der Graphansicht von Obsidian.
 // Knoten sind .md Dateien, Linien sind Verweise ([[Wikilink]], [Text](datei.md), Pfade, «Nr. N»).
-// Daten von GET /api/projects/<id>/netz, Anordnung in netzLayout.ts. Obsidian selbst wird ueber obsidian:// Adressen geoeffnet.
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+// Daten von GET /api/projects/<id>/netz, Grundanordnung in netzLayout.ts, Bewegung in netzPhysik.ts.
+// Gezogene Knoten ziehen ihre Nachbarn mit und schwingen danach aus. Gezeichnet wird am React-Baum vorbei,
+// damit die Bewegung flüssig bleibt (die Elemente werden über Verweise direkt gesetzt).
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { css } from './css';
 import { api } from './api';
 import { anordnen, rahmen, farbe, type Punkt } from './netzLayout';
-import { useNetzGeste } from './netzBedienung';
+import { useNetzGeste, type Sicht } from './netzBedienung';
+import { neueLage, schritt, beruhigen, alsBild, type Lage } from './netzPhysik';
 import { oeffneVerweis } from './verweise';
 
 type Knoten = { id: string; titel: string; gruppe: string; groesse: number; tags: string[] };
@@ -31,8 +34,16 @@ export function NetzPanel({ projectId, notify }: { projectId: string | null; not
   const [einzeln, setEinzeln] = useState(true);
   const [wahl, setWahl] = useState<string | null>(null);
   const [pos, setPos] = useState<Record<string, Punkt>>({});
-  const [sicht, setSicht] = useState({ x: -100, y: -100, w: 200, h: 200 });
+  const [sicht, setSicht] = useState<Sicht>({ x: -100, y: -100, w: 200, h: 200 });
   const svgRef = useRef<SVGSVGElement | null>(null);
+
+  // Bewegung: die Lage ist die Wahrheit, pos nur der Einstieg fürs erste Zeichnen
+  const lage = useRef<Lage>(new Map());
+  const waerme = useRef(0);
+  const laufSim = useRef<number | null>(null);
+  const kreise = useRef(new Map<string, { c: SVGCircleElement | null; t: SVGTextElement | null; r: number }>());
+  const linien = useRef(new Map<number, { l: SVGLineElement | null; von: string; nach: string }>());
+  const kantenRef = useRef<{ von: string; nach: string }[]>([]);
 
   const laden = () => {
     if (!projectId) return;
@@ -46,23 +57,87 @@ export function NetzPanel({ projectId, notify }: { projectId: string | null; not
   const sichtbar = useMemo(() => (netz?.knoten || []).filter((k) => !aus[k.gruppe] && (einzeln || grad[k.id])), [netz, aus, einzeln, grad]);
   const ids = useMemo(() => sichtbar.map((k) => k.id), [sichtbar]);
   const kanten = useMemo(() => { const s = new Set(ids); return (netz?.kanten || []).filter((k) => s.has(k.von) && s.has(k.nach)); }, [netz, ids]);
+  kantenRef.current = kanten;
+
+  // Gezeichnete Elemente auf die gerechnete Lage setzen
+  const zeichnen = useCallback(() => {
+    const l = lage.current;
+    for (const [id, o] of kreise.current) {
+      const p = l.get(id); if (!p) continue;
+      if (o.c) { o.c.setAttribute('cx', String(p.x)); o.c.setAttribute('cy', String(p.y)); }
+      if (o.t) { o.t.setAttribute('x', String(p.x)); o.t.setAttribute('y', String(p.y + o.r + 9)); }
+    }
+    for (const [, e] of linien.current) {
+      const a = l.get(e.von), b = l.get(e.nach);
+      if (!a || !b || !e.l) continue;
+      e.l.setAttribute('x1', String(a.x)); e.l.setAttribute('y1', String(a.y));
+      e.l.setAttribute('x2', String(b.x)); e.l.setAttribute('y2', String(b.y));
+    }
+  }, []);
+
+  // Bewegung anwerfen: Wärme aufdrehen und Schritte rechnen, bis sie ausklingt
+  // Radien je Knoten: sie bestimmen, wie weit zwei Knoten mindestens auseinanderliegen müssen.
+  const groesseRef = useRef<Record<string, number>>({});
+  const letzte = useRef(0);
+  const starte = useCallback((w = 1) => {
+    waerme.current = Math.max(waerme.current, w);
+    if (laufSim.current !== null) return;
+    letzte.current = 0;
+    const lauf = (t: number) => {
+      // Echte Zeit seit dem letzten Bild, begrenzt: so läuft es auf jedem Gerät gleich schnell
+      const dt = letzte.current ? Math.min(0.05, Math.max(0.004, (t - letzte.current) / 1000)) : 1 / 60;
+      letzte.current = t;
+      waerme.current = schritt(lage.current, kantenRef.current, waerme.current, dt, groesseRef.current);
+      zeichnen();
+      if (waerme.current > 0) laufSim.current = requestAnimationFrame(lauf);
+      else laufSim.current = null;
+    };
+    laufSim.current = requestAnimationFrame(lauf);
+  }, [zeichnen]);
+
+  useEffect(() => () => { if (laufSim.current !== null) cancelAnimationFrame(laufSim.current); }, []);
 
   // Bedienung wie in Obsidian: Ziehen mit Nachlauf, Handzeiger, Zoom auf den Zeiger, zwei Finger, «Alles zeigen»
   const geste = useNetzGeste({
     flaeche: svgRef,
     sicht,
     setSicht,
-    knotenZug: (id, x, y) => setPos((alt) => (alt[id] ? { ...alt, [id]: { ...alt[id], x, y } } : alt)),
-    knotenLos: (id, bewegt) => { if (!bewegt) setWahl((w) => (w === id ? null : id)); },
+    knotenZug: (id, x, y, vx, vy) => {
+      const k = lage.current.get(id); if (!k) return;
+      // Der gehaltene Knoten folgt genau dem Zeiger und wird von der Physik nicht weggeschoben.
+      // Die Zeigergeschwindigkeit bleibt als Schwung gespeichert, damit er nach dem Loslassen kurz nachläuft.
+      k.fest = true;
+      k.x = x; k.y = y;
+      // Schwung begrenzen: ein hektischer Wischer soll den Knoten nach dem Loslassen
+      // nicht quer durchs Bild reißen.
+      k.vx = Math.max(-8, Math.min(8, vx)); k.vy = Math.max(-8, Math.min(8, vy));
+      starte(0.9);
+    },
+    knotenLos: (id, bewegt) => {
+      const k = lage.current.get(id);
+      if (k) { k.fest = false; if (!bewegt) { k.vx = 0; k.vy = 0; } }
+      if (bewegt) starte(1);
+      else setWahl((w) => (w === id ? null : id));
+    },
+    knotenLage: (id) => { const k = lage.current.get(id); return k ? { x: k.x, y: k.y } : null; },
     flaecheKlick: () => setWahl(null),
   });
 
   // Neu anordnen, wenn sich die sichtbare Menge aendert; danach alles ins Bild holen
   useEffect(() => {
     const p = anordnen(ids, kanten);
-    setPos(p);
+    const gr: Record<string, number> = {};
+    for (const k of sichtbar) gr[k.id] = 3 + Math.min(9, Math.sqrt(grad[k.id] || 0) * 2);
+    groesseRef.current = gr;
+    lage.current = neueLage(p, lage.current);
+    // Erst zur Ruhe bringen, dann einpassen: sonst schiebt die Physik die Knoten nach dem
+    // Einpassen noch auseinander und das Netz sitzt schief im Bild.
+    beruhigen(lage.current, kanten, gr);
+    kreise.current.clear(); linien.current.clear();
+    const ruhe = alsBild(lage.current) as Record<string, Punkt>;
+    setPos(ruhe);
     // erst nach dem naechsten Bild einpassen, dann steht die Groesse der Flaeche fest
-    const r = requestAnimationFrame(() => geste.passeAn(rahmen(p, ids), false));
+    const r = requestAnimationFrame(() => { zeichnen(); geste.passeAn(rahmen(ruhe, ids), false); });
     return () => cancelAnimationFrame(r);
   }, [ids.join('|'), kanten.length]);
 
@@ -81,6 +156,8 @@ export function NetzPanel({ projectId, notify }: { projectId: string | null; not
   const gewaehlt = wahl ? netz?.knoten.find((k) => k.id === wahl) : null;
   const titelVon = (id: string) => netz?.knoten.find((k) => k.id === id)?.titel || id;
   const linie = Math.max(0.4, sicht.w / 900);
+  // Lage eines Knotens fürs Zeichnen: die gerechnete, sonst die Grundanordnung
+  const stelle = (id: string) => lage.current.get(id) || pos[id];
 
   return (
     <div style={css('display:flex;flex-direction:column;flex:1 1 0;min-height:0')}>
@@ -108,17 +185,17 @@ export function NetzPanel({ projectId, notify }: { projectId: string | null; not
       )}
       {fehler && <div style={css('padding:12px 16px;font-size:13px;color:var(--err)')}>{fehler}</div>}
       <div style={css('position:relative;flex:1 1 0;min-height:220px;background:var(--bg)')}>
-        <svg ref={svgRef} viewBox={sicht.x + ' ' + sicht.y + ' ' + sicht.w + ' ' + sicht.h} onWheel={geste.rad} onPointerDown={geste.runter} onPointerMove={geste.bewegen} onPointerUp={geste.hoch} onPointerCancel={geste.hoch} style={css('position:absolute;top:0;left:0;width:100%;height:100%;touch-action:none;cursor:' + (geste.zieht ? 'grabbing' : 'grab') + ';user-select:none')} role="img" aria-label="Netz der Projektdokumentation">
-          {kanten.map((k, i) => { const a = pos[k.von]; const b = pos[k.nach]; if (!a || !b) return null; const hell = wahl && (k.von === wahl || k.nach === wahl);
-            return <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={hell ? 'var(--acc)' : 'var(--bd)'} strokeWidth={hell ? linie * 2 : linie} opacity={wahl && !hell ? 0.35 : 0.9} />; })}
-          {sichtbar.map((k) => { const p = pos[k.id]; if (!p) return null; const r = 3 + Math.min(9, Math.sqrt(grad[k.id] || 0) * 2);
+        <svg ref={svgRef} preserveAspectRatio="none" viewBox={sicht.x + ' ' + sicht.y + ' ' + sicht.w + ' ' + sicht.h} onWheel={geste.rad} onPointerDown={geste.runter} onPointerMove={geste.bewegen} onPointerUp={geste.hoch} onPointerCancel={geste.hoch} style={css('position:absolute;top:0;left:0;width:100%;height:100%;touch-action:none;cursor:' + (geste.zieht ? 'grabbing' : 'grab') + ';user-select:none')} role="img" aria-label="Netz der Projektdokumentation">
+          {kanten.map((k, i) => { const a = stelle(k.von); const b = stelle(k.nach); if (!a || !b) return null; const hell = wahl && (k.von === wahl || k.nach === wahl);
+            return <line key={i} ref={(el) => { linien.current.set(i, { l: el, von: k.von, nach: k.nach }); }} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={hell ? 'var(--acc)' : 'var(--bd)'} strokeWidth={hell ? linie * 2 : linie} opacity={wahl && !hell ? 0.35 : 0.9} />; })}
+          {sichtbar.map((k) => { const p = stelle(k.id); if (!p) return null; const r = 3 + Math.min(9, Math.sqrt(grad[k.id] || 0) * 2);
             const blass = (wahl && k.id !== wahl && !nachbarn.has(k.id)) || (treffer && !passt(k));
             const zeigeText = k.id === wahl || nachbarn.has(k.id) || (treffer && passt(k)) || (grad[k.id] || 0) >= 4;
             return (
-              <g key={k.id} onPointerDown={(e) => geste.knotenRunter(e, k.id)} style={css('cursor:pointer')} opacity={blass ? 0.2 : 1}>
-                <circle cx={p.x} cy={p.y} r={r} fill={farbe(k.gruppe, gruppen)} stroke={k.id === wahl ? 'var(--tx)' : 'none'} strokeWidth={1.5} />
+              <g key={k.id} onPointerDown={(e) => geste.knotenRunter(e, k.id)} style={css('cursor:grab')} opacity={blass ? 0.2 : 1}>
+                <circle ref={(el) => { const alt = kreise.current.get(k.id); kreise.current.set(k.id, { c: el, t: alt?.t || null, r }); }} cx={p.x} cy={p.y} r={r} fill={farbe(k.gruppe, gruppen)} stroke={k.id === wahl ? 'var(--tx)' : 'none'} strokeWidth={1.5} />
                 <title>{k.titel + '\n' + k.id}</title>
-                {zeigeText && <text x={p.x} y={p.y + r + 9} textAnchor="middle" fontSize={Math.max(8, sicht.w / 70)} fill="var(--tx)" style={css('pointer-events:none')}>{k.titel.length > 28 ? k.titel.slice(0, 27) + '…' : k.titel}</text>}
+                {zeigeText && <text ref={(el) => { const alt = kreise.current.get(k.id); kreise.current.set(k.id, { c: alt?.c || null, t: el, r }); }} x={p.x} y={p.y + r + 9} textAnchor="middle" fontSize={Math.max(8, sicht.w / 70)} fill="var(--tx)" style={css('pointer-events:none')}>{k.titel.length > 28 ? k.titel.slice(0, 27) + '…' : k.titel}</text>}
               </g>
             ); })}
         </svg>
@@ -131,7 +208,7 @@ export function NetzPanel({ projectId, notify }: { projectId: string | null; not
           <div style={css('position:absolute;right:10px;bottom:10px;display:flex;gap:6px;align-items:center')}>
             <button onClick={() => geste.zoome(1 / 1.35)} title="Näher heran (auch Mausrad)" aria-label="Näher heran" style={css(schwebe)}>−</button>
             <button onClick={() => geste.zoome(1.35)} title="Weiter weg (auch Mausrad)" aria-label="Weiter weg" style={css(schwebe)}>+</button>
-            <button onClick={() => geste.passeAn(rahmen(pos, ids), true)} title="Das ganze Netz wieder ins Bild holen" style={css(schwebe + 'font-size:12.5px')}>Alles zeigen</button>
+            <button onClick={() => geste.passeAn(rahmen(alsBild(lage.current), ids), true)} title="Das ganze Netz wieder ins Bild holen" style={css(schwebe + 'font-size:12.5px')}>Alles zeigen</button>
           </div>
         )}
         {netz && netz.knoten.length === 0 && <div style={css('position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:20px;text-align:center;' + mu)}>In diesem Projekt gibt es noch keine Markdown Dateien.</div>}

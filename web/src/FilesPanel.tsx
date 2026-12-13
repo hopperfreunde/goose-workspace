@@ -16,6 +16,14 @@ const mono = "font-family:'JetBrains Mono',monospace;";
 const mu = 'font-size:12px;color:var(--mu);';
 const PAGE = 3000;
 
+// Gemerkte Ordner je Projekt: aufgeklappt oder zu. Liegt im Browser des Geräts,
+// damit der Baum nach einem Neuladen und beim Zurückkommen so aussieht wie vorher.
+const MERKER = 'dateien-offen:';
+function merkerLesen(id: string): Record<string, boolean> {
+  try { const r = JSON.parse(localStorage.getItem(MERKER + id) || '{}'); return r && typeof r === 'object' && !Array.isArray(r) ? r : {}; } catch { return {}; }
+}
+function merkerSchreiben(id: string, o: Record<string, boolean>) { try { localStorage.setItem(MERKER + id, JSON.stringify(o)); } catch { /* Speicher voll, dann eben nicht */ } }
+
 export function FilesPanel({ projectId, notify }: { projectId: string | null; notify: (m: string) => void }) {
   const [refs, setRefs] = useState<Refs | null>(null);
   const [ref, setRef] = useState('');
@@ -42,10 +50,16 @@ export function FilesPanel({ projectId, notify }: { projectId: string | null; no
     try {
       const l: List = await api(base + 'list?ref=' + encodeURIComponent(r));
       setList(l);
-      // Beim stillen Nachladen bleiben die Ordner so aufgeklappt, wie der Nutzer sie gelassen hat
+      // Aufklapp-Zustand: was der Nutzer einmal aufgeklappt hat, bleibt aufgeklappt – auch über
+      // einen Wechsel des Standes, das Schließen des Reiters und einen Neustart der Seite hinweg.
       if (!still) {
-        const o: Record<string, boolean> = {}; // Ordner mit Änderungen zuerst offen
-        Object.keys(l.changes).slice(0, 60).forEach((p) => { const s = p.split('/'); for (let i = 1; i < s.length; i++) o[s.slice(0, i).join('/')] = true; });
+        const gemerkt = projectId ? merkerLesen(projectId) : {};
+        const o: Record<string, boolean> = {};
+        const neu: Record<string, boolean> = {};
+        Object.keys(l.changes).slice(0, 60).forEach((p) => { const s = p.split('/'); for (let i = 1; i < s.length; i++) neu[s.slice(0, i).join('/')] = true; });
+        // Unbekannte Ordner: die mit Änderungen offen, alle anderen zu. Gemerkte Angaben gewinnen.
+        Object.keys(neu).forEach((p) => { o[p] = gemerkt[p] === undefined ? true : gemerkt[p]; });
+        Object.keys(gemerkt).forEach((p) => { o[p] = gemerkt[p]; });
         setOpen(o);
       }
     } catch (e: any) { if (!still) { melde.current(e.message); setList(null); } } // ein stiller Takt meldet keinen Fehler
@@ -89,6 +103,13 @@ export function FilesPanel({ projectId, notify }: { projectId: string | null; no
   }, [list, q, onlyCh]);
   const tree = useMemo(() => baue(files), [files]);
   const nCh = list ? Object.keys(list.changes).length : 0;
+  // Auf- und Zuklappen: Zustand im Reiter und im Browser merken
+  const ordnerUmschalten = (p: string) => {
+    const n = { ...open, [p]: !open[p] };
+    setOpen(n);
+    if (projectId) merkerSchreiben(projectId, n);
+  };
+
   const forceOpen = !!q.trim() || onlyCh;
 
   if (!projectId) return <div style={css('padding:14px 16px;font-size:13px;color:var(--mu)')}>Lose Chats haben kein Projekt. Der Reiter zeigt den Ordner eines Projekts.</div>;
@@ -181,7 +202,7 @@ export function FilesPanel({ projectId, notify }: { projectId: string | null; no
         {list && files.length === 0 && <div style={css('padding:8px 6px;' + mu)}>{list.files.length ? 'Nichts gefunden.' : 'Keine Dateien.'}</div>}
         {list && (
           <DateiBaum baum={tree} offen={open} allesOffen={forceOpen} marken={(list.changes || {}) as Record<string, Marke>} sel={sel}
-            onOrdner={(p) => setOpen({ ...open, [p]: !open[p] })} onDatei={openFile} />
+            onOrdner={(p) => ordnerUmschalten(p)} onDatei={openFile} />
         )}
         {list && list.truncated && <div style={css('padding:8px 6px;' + mu)}>Die Liste ist auf 6000 Dateien begrenzt.</div>}
       </div>
