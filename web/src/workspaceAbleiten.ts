@@ -203,6 +203,9 @@ export function ableiten(v: any) {
           .then((r: any) => v.loadState().then(() => v.notify('Koordinator ' + p.name + ': ' + (r && r.text ? r.text : mm))))
           .catch((e) => v.notify(e.message));
       },
+      // Global, aber hier am Koordinator: fertige Chats werden ihm gemeldet, auch nachts.
+      koordWacheAn: !!(d as any).koordWache,
+      koordWacheKl: () => { v.setState({ pmenu: null }); v.automodusKlick('koordWache'); },
       koordKlick: () => {
         v.setState({ pmenu: null });
         const k = (koordinatoren[p.id] || {}).chat;
@@ -250,6 +253,13 @@ export function ableiten(v: any) {
       koordFreigabeWeg: () => { v.setState({ pmenu: null }); api('/api/projects/' + p.id + '/koordinator/freigabe', { method: 'DELETE' })
         .then(() => v.loadState()).catch((err) => v.notify(err.message)); },
       koordFreigabeAn: !!(koordinatoren[p.id] && koordinatoren[p.id].freigabe),
+      // Bis wann das Ja gilt: 30 Minuten nach dem Klick, damit man nicht raetseln muss, ob es noch steht.
+      koordFreigabeBis: (() => {
+        const t0 = koordinatoren[p.id] && koordinatoren[p.id].freigabe ? Date.parse(koordinatoren[p.id].freigabe) : 0;
+        if (!t0) return '';
+        const e = new Date(t0 + 30 * 60000);
+        return String(e.getHours()).padStart(2, '0') + ':' + String(e.getMinutes()).padStart(2, '0');
+      })(),
       koordTitle: (koordinatoren[p.id] && koordinatoren[p.id].chat)
         ? 'Koordinator von ' + p.name + ': ' + ((koordinatoren[p.id].offen || 0) > 0 ? koordinatoren[p.id].offen + ' offene Frage(n)' : 'keine offenen Fragen') + '. Klick öffnet ihn.'
         : 'Noch kein Koordinator. Klick legt ihn an: er liest den Stand, schlägt vor und startet Chats nach deiner Freigabe.',

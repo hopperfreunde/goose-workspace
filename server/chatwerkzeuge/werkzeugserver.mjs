@@ -110,6 +110,24 @@ serveStdio(() => {
     } catch (e) { return abgelehnt('Fehler: ' + e.message); }
   });
 
+  server.registerTool('code_sehen', {
+    title: 'Code ansehen',
+    description: 'Sieh in den Code des Projekts, um einzuschätzen, was als Nächstes ansteht. Drei Blicke: «liste» zeigt einen Ordner (zwei Ebenen tief), «datei» liest eine Datei (500 Zeilen, mit «ab» weiter), «suche» findet ein Wort mit Pfad und Zeile. Nur lesen, nichts ändern. Lies sparsam: erst suchen, dann die eine Stelle lesen.',
+    inputSchema: z.object({
+      was: z.enum(['liste', 'datei', 'suche']).describe('liste, datei oder suche'),
+      ordner: z.string().describe('Unterordner, etwa server oder web/src. Leer heißt: der ganze Projektordner').optional(),
+      pfad: z.string().describe('Datei aus der Liste, etwa server/main.ts').optional(),
+      muster: z.string().describe('Suchwort oder Ausdruck, mindestens zwei Zeichen (Groß- und Kleinschreibung egal)').optional(),
+      ab: z.number().describe('Ab welcher Zeile weiterlesen, wenn eine Datei gekürzt wurde').optional(),
+    }),
+  }, async ({ was, ordner, pfad, muster, ab }) => {
+    try {
+      const d = await ruf('/api/werkzeuge/code', { was, ordner: ordner || '', pfad: pfad || '', muster: muster || '', ab: ab || 0 });
+      const zusatz = d.hinweis ? '\n' + d.hinweis : '';
+      return text((d.text || '(leer)') + zusatz);
+    } catch (e) { return abgelehnt('Fehler: ' + e.message); }
+  });
+
   server.registerTool('chat_starten', {
     title: 'Chat starten',
     description: 'Startet einen neuen Chat im Projekt mit eigenem Arbeitszweig und gibt ihm den Auftrag. Je nach Modus des Projekts: «Nur vorschlagen» lässt keinen Start zu, «Nach Freigabe starten» verlangt Chris\' Ja, «Bis zur Abnahme durcharbeiten» startet ohne Ja. Der Server lehnt ab, wenn es nicht erlaubt ist.',

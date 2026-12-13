@@ -20,6 +20,7 @@ import * as abl from '../registerablage.ts';
 import * as register from '../register.ts';
 import { welle } from '../register.ts';
 import * as planmitgabe from '../planmitgabe.ts';
+import * as quellsicht from '../quellsicht.ts';
 
 const SCHLUESSELKOPF = 'x-werkzeug-schluessel';
 
@@ -115,6 +116,49 @@ export async function routenWerkzeuge(haupt: Haupt, req: any, res: any, url: URL
     const g = planmitgabe.lies(p.folder, datei);
     if (g.fehler) return haupt.json(res, 404, { error: g.fehler });
     return haupt.json(res, 200, { pfad: g.pfad, text: g.text });
+  }
+
+  // Code ansehen: Ordner auflisten, eine Datei lesen oder im Projekt suchen. Nur lesen.
+  // Der Koordinator soll einschaetzen koennen, was als Naechstes ansteht, ohne selbst zu schreiben.
+  if (parts[2] === 'code' && m === 'POST') {
+    const nein = nurKoordinator(); if (nein) return nein;
+    const b = await haupt.readBody(req).catch(() => ({} as any));
+    const p = haupt.db.project(projektId);
+    if (!p) return haupt.json(res, 404, { error: 'Projekt nicht gefunden' });
+    const was = String(b.was || '').trim();
+    try {
+      if (was === 'liste') {
+        const l = quellsicht.liste(p.folder, String(b.ordner || ''));
+        const zeilen = l.eintraege.map((e) => e.art === 'ordner' ? e.pfad : e.pfad + '  (' + Math.max(1, Math.round(e.groesse / 1024)) + ' KB)');
+        return haupt.json(res, 200, {
+          text: 'Im Ordner ' + l.ordner + ' liegen ' + l.eintraege.length + ' Einträge:\n' + zeilen.join('\n')
+            + (l.mehr ? '\n... und ' + l.mehr + ' weitere, bitte einen Unterordner nennen.' : ''),
+          eintraege: l.eintraege, mehr: l.mehr,
+        });
+      }
+      if (was === 'datei') {
+        const g = quellsicht.lies(p.folder, b.pfad, Number(b.ab) || 1);
+        if (g.fehler) return haupt.json(res, 404, { error: g.fehler });
+        return haupt.json(res, 200, {
+          pfad: g.pfad, text: g.text, zeilen: g.zeilen, von: g.von, gekuerzt: g.gekuerzt,
+          hinweis: g.gekuerzt ? 'Die Datei hat ' + g.zeilen + ' Zeilen. Der Rest kommt mit «ab» ab Zeile ' + (g.von + 500) + '.' : '',
+        });
+      }
+      if (was === 'suche') {
+        const t = quellsicht.suche(p.folder, b.muster, String(b.ordner || ''));
+        if (t.fehler) return haupt.json(res, 400, { error: t.fehler });
+        const zeilen = t.treffer.map((x) => x.pfad + ':' + x.zeile + '  ' + x.text);
+        return haupt.json(res, 200, {
+          text: t.treffer.length
+            ? t.treffer.length + ' Treffer in ' + t.geprueft + ' Dateien:\n' + zeilen.join('\n') + (t.voll ? '\n(abgeschnitten, bitte genauer suchen)' : '')
+            : 'Kein Treffer in ' + t.geprueft + ' Dateien.',
+          treffer: t.treffer, geprueft: t.geprueft, voll: t.voll,
+        });
+      }
+      return haupt.json(res, 400, { error: 'Unbekannter Blick: liste, datei oder suche erwartet.' });
+    } catch (e: any) {
+      return haupt.json(res, 404, { error: String(e && e.message ? e.message : e) });
+    }
   }
 
   if (parts[2] === 'anhalten' && m === 'POST') {
