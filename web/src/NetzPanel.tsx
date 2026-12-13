@@ -5,6 +5,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { css } from './css';
 import { api } from './api';
 import { anordnen, rahmen, farbe, type Punkt } from './netzLayout';
+import { useNetzGeste } from './netzBedienung';
 import { oeffneVerweis } from './verweise';
 
 type Knoten = { id: string; titel: string; gruppe: string; groesse: number; tags: string[] };
@@ -12,6 +13,8 @@ type Netz = { ordner: string; knoten: Knoten[]; kanten: { von: string; nach: str
 
 const mu = 'font-size:12px;color:var(--mu);';
 const knopf = 'padding:5px 10px;border:1px solid var(--bd);border-radius:8px;background:transparent;color:var(--tx);cursor:pointer;font-size:12.5px;white-space:nowrap;';
+// Schwebende Knöpfe über dem Netz, damit sie auf jedem Untergrund lesbar bleiben
+const schwebe = 'display:inline-flex;align-items:center;justify-content:center;min-width:30px;height:30px;padding:0 9px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);cursor:pointer;font:inherit;font-size:13px;box-shadow:0 2px 8px rgba(0,0,0,.18);';
 
 function obsidianAdresse(ordner: string, datei?: string) {
   const trenn = ordner.includes('\\') ? '\\' : '/';
@@ -30,7 +33,6 @@ export function NetzPanel({ projectId, notify }: { projectId: string | null; not
   const [pos, setPos] = useState<Record<string, Punkt>>({});
   const [sicht, setSicht] = useState({ x: -100, y: -100, w: 200, h: 200 });
   const svgRef = useRef<SVGSVGElement | null>(null);
-  const zug = useRef<{ art: 'flaeche' | 'knoten'; id?: string; sx: number; sy: number; vx: number; vy: number; bewegt: boolean } | null>(null);
 
   const laden = () => {
     if (!projectId) return;
@@ -45,37 +47,28 @@ export function NetzPanel({ projectId, notify }: { projectId: string | null; not
   const ids = useMemo(() => sichtbar.map((k) => k.id), [sichtbar]);
   const kanten = useMemo(() => { const s = new Set(ids); return (netz?.kanten || []).filter((k) => s.has(k.von) && s.has(k.nach)); }, [netz, ids]);
 
-  // Neu anordnen, wenn sich die sichtbare Menge aendert
-  useEffect(() => { const p = anordnen(ids, kanten); setPos(p); setSicht(rahmen(p, ids)); }, [ids.join('|'), kanten.length]);
+  // Bedienung wie in Obsidian: Ziehen mit Nachlauf, Handzeiger, Zoom auf den Zeiger, zwei Finger, «Alles zeigen»
+  const geste = useNetzGeste({
+    flaeche: svgRef,
+    sicht,
+    setSicht,
+    knotenZug: (id, x, y) => setPos((alt) => (alt[id] ? { ...alt, [id]: { ...alt[id], x, y } } : alt)),
+    knotenLos: (id, bewegt) => { if (!bewegt) setWahl((w) => (w === id ? null : id)); },
+    flaecheKlick: () => setWahl(null),
+  });
+
+  // Neu anordnen, wenn sich die sichtbare Menge aendert; danach alles ins Bild holen
+  useEffect(() => {
+    const p = anordnen(ids, kanten);
+    setPos(p);
+    // erst nach dem naechsten Bild einpassen, dann steht die Groesse der Flaeche fest
+    const r = requestAnimationFrame(() => geste.passeAn(rahmen(p, ids), false));
+    return () => cancelAnimationFrame(r);
+  }, [ids.join('|'), kanten.length]);
 
   const treffer = suche.trim().toLowerCase();
   const passt = (k: Knoten) => !treffer || k.titel.toLowerCase().includes(treffer) || k.id.toLowerCase().includes(treffer) || k.tags.some((t) => t.includes(treffer));
   const nachbarn = useMemo(() => { const s = new Set<string>(); if (wahl) for (const k of kanten) { if (k.von === wahl) s.add(k.nach); if (k.nach === wahl) s.add(k.von); } return s; }, [wahl, kanten]);
-
-  const punktVon = (e: React.PointerEvent | React.WheelEvent) => {
-    const r = svgRef.current!.getBoundingClientRect();
-    return { x: sicht.x + ((e.clientX - r.left) / r.width) * sicht.w, y: sicht.y + ((e.clientY - r.top) / r.height) * sicht.h, r };
-  };
-  const rad = (e: React.WheelEvent) => {
-    const p = punktVon(e); const f = e.deltaY > 0 ? 1.15 : 1 / 1.15;
-    setSicht((s) => ({ x: p.x - (p.x - s.x) * f, y: p.y - (p.y - s.y) * f, w: s.w * f, h: s.h * f }));
-  };
-  const runter = (e: React.PointerEvent, id?: string) => {
-    e.stopPropagation(); (e.target as Element).setPointerCapture?.(e.pointerId);
-    zug.current = { art: id ? 'knoten' : 'flaeche', id, sx: e.clientX, sy: e.clientY, vx: sicht.x, vy: sicht.y, bewegt: false };
-  };
-  const bewegen = (e: React.PointerEvent) => {
-    const z = zug.current; if (!z || !svgRef.current) return;
-    const r = svgRef.current.getBoundingClientRect(); const mx = (e.clientX - z.sx) * sicht.w / r.width; const my = (e.clientY - z.sy) * sicht.h / r.height;
-    if (Math.abs(e.clientX - z.sx) + Math.abs(e.clientY - z.sy) > 3) z.bewegt = true;
-    if (z.art === 'flaeche') setSicht((s) => ({ ...s, x: z.vx - mx, y: z.vy - my }));
-    else if (z.id && z.bewegt) { const p = punktVon(e); setPos((alt) => ({ ...alt, [z.id!]: { ...alt[z.id!], x: p.x, y: p.y } })); }
-  };
-  const hoch = () => {
-    const z = zug.current; zug.current = null;
-    if (!z || z.bewegt) return;
-    setWahl(z.art === 'knoten' ? (wahl === z.id ? null : z.id || null) : null);
-  };
 
   const tresor = () => {
     if (!projectId) return;
@@ -115,14 +108,14 @@ export function NetzPanel({ projectId, notify }: { projectId: string | null; not
       )}
       {fehler && <div style={css('padding:12px 16px;font-size:13px;color:var(--err)')}>{fehler}</div>}
       <div style={css('position:relative;flex:1 1 0;min-height:220px;background:var(--bg)')}>
-        <svg ref={svgRef} viewBox={sicht.x + ' ' + sicht.y + ' ' + sicht.w + ' ' + sicht.h} onWheel={rad} onPointerDown={(e) => runter(e)} onPointerMove={bewegen} onPointerUp={hoch} style={css('position:absolute;top:0;left:0;width:100%;height:100%;touch-action:none;cursor:grab;user-select:none')} role="img" aria-label="Netz der Projektdokumentation">
+        <svg ref={svgRef} viewBox={sicht.x + ' ' + sicht.y + ' ' + sicht.w + ' ' + sicht.h} onWheel={geste.rad} onPointerDown={geste.runter} onPointerMove={geste.bewegen} onPointerUp={geste.hoch} onPointerCancel={geste.hoch} style={css('position:absolute;top:0;left:0;width:100%;height:100%;touch-action:none;cursor:' + (geste.zieht ? 'grabbing' : 'grab') + ';user-select:none')} role="img" aria-label="Netz der Projektdokumentation">
           {kanten.map((k, i) => { const a = pos[k.von]; const b = pos[k.nach]; if (!a || !b) return null; const hell = wahl && (k.von === wahl || k.nach === wahl);
             return <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={hell ? 'var(--acc)' : 'var(--bd)'} strokeWidth={hell ? linie * 2 : linie} opacity={wahl && !hell ? 0.35 : 0.9} />; })}
           {sichtbar.map((k) => { const p = pos[k.id]; if (!p) return null; const r = 3 + Math.min(9, Math.sqrt(grad[k.id] || 0) * 2);
             const blass = (wahl && k.id !== wahl && !nachbarn.has(k.id)) || (treffer && !passt(k));
             const zeigeText = k.id === wahl || nachbarn.has(k.id) || (treffer && passt(k)) || (grad[k.id] || 0) >= 4;
             return (
-              <g key={k.id} onPointerDown={(e) => runter(e, k.id)} style={css('cursor:pointer')} opacity={blass ? 0.2 : 1}>
+              <g key={k.id} onPointerDown={(e) => geste.knotenRunter(e, k.id)} style={css('cursor:pointer')} opacity={blass ? 0.2 : 1}>
                 <circle cx={p.x} cy={p.y} r={r} fill={farbe(k.gruppe, gruppen)} stroke={k.id === wahl ? 'var(--tx)' : 'none'} strokeWidth={1.5} />
                 <title>{k.titel + '\n' + k.id}</title>
                 {zeigeText && <text x={p.x} y={p.y + r + 9} textAnchor="middle" fontSize={Math.max(8, sicht.w / 70)} fill="var(--tx)" style={css('pointer-events:none')}>{k.titel.length > 28 ? k.titel.slice(0, 27) + '…' : k.titel}</text>}
@@ -132,6 +125,13 @@ export function NetzPanel({ projectId, notify }: { projectId: string | null; not
         {netz && (
           <div style={css('position:absolute;left:10px;bottom:8px;' + mu + 'pointer-events:none')}>
             {sichtbar.length + ' Dokumente · ' + kanten.length + ' Verweise' + (netz.abgeschnitten ? ' · nur die ersten 800 Dateien' : '')}
+          </div>
+        )}
+        {netz && sichtbar.length > 0 && (
+          <div style={css('position:absolute;right:10px;bottom:10px;display:flex;gap:6px;align-items:center')}>
+            <button onClick={() => geste.zoome(1 / 1.35)} title="Näher heran (auch Mausrad)" aria-label="Näher heran" style={css(schwebe)}>−</button>
+            <button onClick={() => geste.zoome(1.35)} title="Weiter weg (auch Mausrad)" aria-label="Weiter weg" style={css(schwebe)}>+</button>
+            <button onClick={() => geste.passeAn(rahmen(pos, ids), true)} title="Das ganze Netz wieder ins Bild holen" style={css(schwebe + 'font-size:12.5px')}>Alles zeigen</button>
           </div>
         )}
         {netz && netz.knoten.length === 0 && <div style={css('position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:20px;text-align:center;' + mu)}>In diesem Projekt gibt es noch keine Markdown Dateien.</div>}
