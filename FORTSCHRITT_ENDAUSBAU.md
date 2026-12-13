@@ -1,0 +1,74 @@
+# Fortschritt Endausbau – Stand und Koordinator
+
+Stand: 13.12.2026, Beginn im Arbeitszweig `endausbau` (Worktree `/home/Jinzo/goose-workspace.wt/endausbau`), Basiscommit `c11e40a` (master).
+
+## Erledigt (aus früheren Bauschritten)
+- Bauschritt 1: Machbarkeit – Werkzeuge je Sitzung mit eigenem Bereich (abgenommen).
+- Bauschritt 2: Register mit Erstbefüllung, Reiter Stand lesend, Zielzeile, Fenster mit Plan/Ankern (eingearbeitet auf master, Commit `ef0cce5` → `c11e40a`).
+
+## Erledigt: Bauschritt 3 – Ideen festhalten, Einordnung durch Einschätzer, Eingang, verschieben, Zustände
+
+### Ziel
+- Einzelnes Eingabefeld im Reiter Stand (Idee, Frage, Auftrag) → Deutung (Idee / Frage / Auftrag), rückgängig machbar.
+- Ideen landen in `plan/ideen.json` (bereits: `server/ideen.ts`).
+- Einschätzer (`server/planner.ts`) ordnet ein: Thema, Welle, Gewicht, Vorhaben oder neue Etappe.
+- Eingang: unsichere Eingaben sammeln, per Knopf einem Thema zuordnen oder ignorieren.
+- Einträge im Register: Zustand ändern (Idee → geplant → inArbeit → wartet → abgenommen / zurückgestellt / verworfen / ersetzt), Gewicht setzen, Thema ändern, Ausführer reservieren.
+- Drag&Drop in der Liste (Ziehen zwischen Gruppen, in Vorhaben, auf Chats/Koordinator).
+- Buttons an Einträgen: „Im Chat“, „In Vorhaben“, „Abnehmen“, „Herausnehmen“, „Zurückstellen“, „Verwerfen“.
+
+### Server (Prio 1)
+- [x] `server/routen/register.ts`: POST/PATCH für Registereinträge anlegen, aktualisieren, löschen.
+- [x] Reservierungslogik: `ausfuehrer` wird vom Server vergeben, zweite Zuweisung wird abgelehnt.
+- [x] Eingang-Route: `/api/projects/<id>/register/eingang` für unsichere Eingaben.
+- [x] Ideen-Integration: Eingabe → `ideen.add()` → optional Einschätzer → Register-Eintrag.
+
+### Frontend (Prio 1)
+- [x] `Stand.tsx`: Eingabefeld oben (wie Entwurf), Deutung anzeigen, „Rückgängig“.
+- [x] `Stand.tsx`: Buttons an Zeilen je nach Zustand (Im Chat / In Vorhaben / Abnehmen / Herausnehmen / Zurückstellen / Verwerfen).
+- [x] `Stand.tsx`: Drag&Drop der Einträge (Grip-Symbol) zwischen Gruppen, in „Als Nächstes“ sortierbar.
+- [x] `Stand.tsx`: Eingang-Bereich unter „Als Nächstes“ (falls Einträge da).
+- [x] `standModel.ts`: Helfer für Buttons, Deutung, Drag-Typen.
+
+### Test / Abnahme Bauschritt 3
+- [x] Typprüfung: `npm run typecheck` (oder `tsc --noEmit`).
+- [x] Testinstanz auf Port 8448 mit Kopie des Tamagotchi-Ordners starten, manueller Rauchtest: Eingabe → Idee erscheint → Zuordnung → Registereintrag → Zustand ändern → Buttons funktionieren.
+
+### Ergebnis Bauschritt 3
+- Eingabefeld oben deutet jede Eingabe; Frage → Trefferliste, Auftrag → Eintrag, Idee → Einschätzer oder Eingang.
+- Rückgängig macht genau das, was die Eingabe angelegt hat.
+- Liste mit drei Gruppen, Ziehen zwischen den Gruppen, Reihenfolge in «Als Nächstes» wird gespeichert.
+- Buttons je Zustand: Abnehmen, Herausnehmen, Im Chat, In Vorhaben, Zurückstellen, Verwerfen.
+- «Alles andere» mit Ansicht nach Zustand oder Thema und Filter für Thema und Welle.
+- Geprüft: `npm run typecheck` grün, `npm run build` grün, `tools/register.test.mjs` bestanden,
+  Rauchtest auf Port 8448 gegen die Kopie des Tamagotchi-Ordners (Eingabe, PATCH, Ordnung, Löschen).
+
+---
+
+## Geplant: Bauschritt 4 – Koordinationsrahmen in der Seitenleiste
+- Rahmen „Koordinator“ in der Seitenleiste (nur wenn Koordinator existiert), darunter „Deine Chats“.
+- Drag&Drop: Chat in Rahmen ziehen → Koordinator übernimmt (Reservierung), herausziehen → löst.
+- Rechtsklick auf Projekt → „Koordinator erstellen“ (höchstens einer je Projekt).
+- Handy: Menüeintrag statt Rechtsklick.
+
+## Geplant: Bauschritt 5 – Schreiben aus Eintrag in Chat
+- Im Detailfenster: Eingabefeld unten schreibt in den Chat des Eintrags, stellt gelesenes Kapitel voran.
+- Chat pausiert, wenn Chris dort schreibt.
+
+## Geplant: Bauschritt 6 – Koordinator liest und antwortet
+- Koordinator-Chat mit eigenen Werkzeugen: `chats_auflisten`, `stand_lesen`, `nachricht_senden`, `anhalten`, `chat_starten`, `an_chris_berichten`.
+- Keine `developer`-Erweiterung. Fremde Chats unerreichbar.
+
+## Geplant: Bauschritt 7 – Koordinator verteilt und startet Chats
+- Nach Freigabe (Chris sagt Ja) startet Koordinator Chats mit Zweigpflicht (`chat/(id)`).
+- Stopp wirkt sofort. Höchstens 3 Chats gleichzeitig, 2 ungeprüfte Wellen.
+
+## Geplant: Bauschritt 8 – Chronist, Commitwache, Abnahmezettel, Wiedervorlage
+- `server/commitwache.ts` und `server/wiedervorholen.ts` verdrahten.
+- Dokumentanker `<!-- stand:w8e2 -->` setzen.
+- Abnahmezettel je Auftrag, Wiedervorlage offener Punkte.
+
+---
+
+## Abweichungen / Offene Fragen
+- Keine bislang.

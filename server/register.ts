@@ -21,6 +21,8 @@ export type Eintrag = {
   zustand: Zustand; gewicht: Gewicht; gewichtGrund: string;
   ausfuehrer: Ausfuehrer; vorhaben: string | null; schritte: Schritt[];
   erstellt: string; geaendert: string;
+  // Rang innerhalb des Zustands: die Reihenfolge in «Als Nächstes» ist ziehbar. Fehlt er, gilt 0.
+  rang?: number;
 };
 
 export type Register = { version: 1; eintraege: Eintrag[] };
@@ -31,7 +33,7 @@ export const MAX_EINTRAEGE = 1000;
 
 export const leer = (): Register => ({ version: 1, eintraege: [] });
 
-const s = (v: unknown, n: number) => String(v ?? '').replace(/\r/g, '').trim().replace(/\s+/g, ' ').slice(0, n);
+export const s = (v: unknown, n: number) => String(v ?? '').replace(/\r/g, '').trim().replace(/\s+/g, ' ').slice(0, n);
 const zeit = (v: unknown, ersatz: string) => { const d = new Date(String(v || '')); return isNaN(d.getTime()) ? ersatz : d.toISOString(); };
 const einer = <T extends string>(v: unknown, liste: T[], ersatz: T): T => (liste.includes(String(v) as T) ? (String(v) as T) : ersatz);
 
@@ -74,6 +76,7 @@ export function cleanEintrag(raw: any, jetzt: string): Eintrag | null {
       ? { art: art as 'vorhaben' | 'chat' | 'koordinator', id: aid } : null,
     vorhaben: s(raw.vorhaben, 40) || null,
     schritte, erstellt: zeit(raw.erstellt, jetzt), geaendert: zeit(raw.geaendert, jetzt),
+    ...(Number.isFinite(Number(raw.rang)) ? { rang: Math.max(0, Math.trunc(Number(raw.rang))) } : {}),
   };
 }
 
@@ -139,7 +142,24 @@ export function gruppen(reg: Register) {
 
 // Gewicht zählt quer zu den Gruppen: was «jetzt» wiegt, steht vor dem, was «später» kommt.
 const rang = (g: Gewicht) => (g === 'jetzt' ? 0 : g === 'spaeter' ? 1 : 2);
-export const sortiert = (liste: Eintrag[]) => [...liste].sort((a, b) => rang(a.gewicht) - rang(b.gewicht) || a.titel.localeCompare(b.titel, 'de'));
+// Die vom Nutzer gezogene Reihenfolge (rang) schlägt das Gewicht, innerhalb derselben rang-Stufe entscheidet das Gewicht,
+// danach der Titel. Damit bleibt «Als Nächstes» genau so, wie sie es gezogen hat, und neue Einträge kommen hinten an.
+export const sortiert = (liste: Eintrag[]) => [...liste].sort((a, b) =>
+  (a.rang ?? 1e6) - (b.rang ?? 1e6) || rang(a.gewicht) - rang(b.gewicht) || a.titel.localeCompare(b.titel, 'de'));
+
+// Welle aus dem Titel, etwa «Welle 8: Wegfindung» → «8». Wellen sind ein Filter quer zu den Themen,
+// kein eigenes Feld: sie stehen im Titel des Vorhabens und werden hier nur gelesen.
+export function welle(e: { titel: string }): string {
+  const m = /Welle\s*(\d{1,2})\b/i.exec(String(e?.titel || ''));
+  return m ? m[1] : '';
+}
+
+// Alle Wellen, die im Register vorkommen, aufsteigend nach Zahl.
+export function wellen(reg: Register): string[] {
+  const set = new Set<string>();
+  for (const e of reg.eintraege) { const w = welle(e); if (w) set.add(w); }
+  return [...set].sort((a, b) => Number(a) - Number(b));
+}
 
 // Fehler in der Registerdatei als lesbarer Satz, oder null.
 export function pruefen(reg: Register): string | null {
