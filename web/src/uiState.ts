@@ -9,6 +9,8 @@ export type UiState = {
   open: Record<string, boolean>;
   sbW: number;
   actW: number;
+  // Breite des Lesers (Markdown, Vorhabenkarte), der als eigener Reiter im Seitenbereich sitzt
+  docW?: number;
   // Breite der Seitenleiste im Reiter Slices (Peek Drawer), gezogen am Griff daneben
   sliceW?: number;
   actFull: boolean;
@@ -16,7 +18,7 @@ export type UiState = {
 };
 
 // Grenzen wie in den Ziehgriffen der Leisten, damit ein alter oder fremder Wert die Ansicht nicht zerlegt.
-const GRENZEN = { sbW: [300, 520], actW: [240, 900], sliceW: [260, 720] } as const;
+const GRENZEN = { sbW: [300, 520], actW: [240, 900], docW: [260, 900], sliceW: [260, 720] } as const;
 
 function zahl(v: unknown, von: number, bis: number): number | null {
   const n = Number(v);
@@ -38,6 +40,7 @@ export function lesen(): Partial<UiState> {
     }
     const sb = zahl(roh?.sbW, GRENZEN.sbW[0], GRENZEN.sbW[1]); if (sb !== null) out.sbW = sb;
     const act = zahl(roh?.actW, GRENZEN.actW[0], GRENZEN.actW[1]); if (act !== null) out.actW = act;
+    const dw = zahl(roh?.docW, GRENZEN.docW[0], GRENZEN.docW[1]); if (dw !== null) out.docW = dw;
     const sl = zahl(roh?.sliceW, GRENZEN.sliceW[0], GRENZEN.sliceW[1]); if (sl !== null) out.sliceW = sl;
     if (typeof roh?.actFull === 'boolean') out.actFull = roh.actFull;
     if (typeof roh?.leftHidden === 'boolean') out.leftHidden = roh.leftHidden;

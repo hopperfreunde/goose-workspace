@@ -1,6 +1,6 @@
 // Verweise im Text (Schritt S6): «Nr. 67» und Pfade auf .md Dateien werden zu Chips.
 // Ein Klick meldet nur das Ziel über ein Fensterereignis; was dann aufgeht (Leser, Vorhabenkarte),
-// entscheidet DocFenster an einer Stelle. Deshalb braucht der Text selbst kein Wissen über die Route.
+// entscheidet der Workspace an einer Stelle (oeffneLeser im Seitenbereich). Deshalb braucht der Text selbst kein Wissen über die Route.
 import React from 'react';
 import { css } from './css';
 

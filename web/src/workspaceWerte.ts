@@ -12,6 +12,7 @@ import { Pages } from './Pages';
 import { GitPanel } from './GitPanel';
 import { FilesPanel } from './FilesPanel';
 import { NetzPanel } from './NetzPanel';
+import { DocLeser } from './DocLeser';
 import { PreviewPanel } from './PreviewPanel';
 import { ArtefaktPanel } from './ArtefaktPanel';
 import { PlanPanel } from './PlanPanel';
@@ -56,6 +57,8 @@ export function werteVon(v: any) {
     // Artefakte hängen am Chat, nicht am Projekt: sie entstehen im Gespräch und werden aus dem Verlauf gelesen.
     artefaktPanel: React.createElement(ArtefaktPanel, { key: 'ak-' + (cur ? cur.id : 'none'), chatId: cur ? cur.id : null, projektId: cur && cur.project_id ? cur.project_id : null, events: d.events, want: s.akKey || null, notify: (m) => v.notify(m), setDraft: (t) => { if (cur) v.setDraft(cur.id, t); } }),
     netzPanel: React.createElement(NetzPanel, { key: 'netz-' + (pr ? pr.id : 'none'), projectId: pr ? pr.id : null, notify: (m) => v.notify(m) }),
+    // Der Leser für Dokumente und Vorhabenkarten sitzt als eigener Reiter im Seitenbereich
+    docLeser: React.createElement(DocLeser, { key: 'leser-' + (s.docArt === 'karte' ? 'k' : 'd') + '-' + String(s.docZiel || ''), art: s.docArt || 'doc', ziel: String(s.docZiel || ''), projekt: s.docProjekt || null }),
     filesPanel: React.createElement(FilesPanel, { key: 'files-' + (pr ? pr.id : 'none'), projectId: pr ? pr.id : null, notify: (m) => v.notify(m) }),
     gitPanel: React.createElement(GitPanel, { key: pr ? pr.id : 'none', projectId: pr ? pr.id : null, chatId: cur && pr && cur.project_id === pr.id ? cur.id : null, notify: (m) => v.notify(m), openDash: () => { const a = cur && (d.auftraege || []).find((x) => x.chatId === cur.id); v.setState({ tab: 'dash', dashChat: cur && (a || cur.recipe || !cur.project_id) ? cur.id : null, dashProj: cur ? (cur.project_id || 'loose') : s.dashProj }); v.loadAuftraege(); } }),
     // Kopf des Chats

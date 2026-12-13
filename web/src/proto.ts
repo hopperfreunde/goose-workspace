@@ -28,7 +28,13 @@ export class Component extends Proto {
       }, true);
       document.addEventListener('keydown', (e) => {
         const st = this.state;
+        if (e.key === 'Escape' && st && st.docOpen) { this.schliesseLeser(); return; }
         if (e.key === 'Escape' && st && (st.menu || st.pmenu || st.modelOpen || st.modeOpen || st.extOpen)) this.setState({ menu: null, pmenu: null, modelOpen: false, modeOpen: false, extOpen: false });
+      });
+      // Verweise (Dateipfade und «Nr. N») öffnen den Leser als eigenen Seitenbereich
+      window.addEventListener('webui-verweis', (e: any) => {
+        const d = (e && e.detail) || {};
+        this.oeffneLeser(d.art === 'doc' ? 'doc' : 'karte', String(d.wert || ''), String(d.projekt || ''));
       });
     }
     this.state = {
@@ -43,6 +49,7 @@ export class Component extends Proto {
       actOpen: false, actFilter: 'alle', actSel: null,
       vw: typeof window === 'undefined' ? 1200 : window.innerWidth,
       sbOpen: typeof window === 'undefined' ? true : window.innerWidth >= 900, sbW: 320, actW: 460, actFull: false, leftHidden: false, drag: null,
+      docOpen: false, docW: 400, docSide: 'right', docArt: 'doc', docZiel: '', docProjekt: null, docSbBack: false,
       rightTab: 'act', brUrl: 'http://localhost:5173', brCtl: 'goose',
       ghStep: 'idle', model: 'm1', modelOpen: false,
       st: { c1: 'approval', c2: 'done', c3: 'error', c4: 'run', c5: 'idle', c6: 'idle', c7: 'done', c8: 'idle', c9: 'idle' },
@@ -93,6 +100,29 @@ export class Component extends Proto {
   leftRailPresent(st) { return !st.leftHidden; }
   maxAct(st) { const vw = typeof window === 'undefined' ? 1200 : window.innerWidth; return vw - 58 - (this.leftRailPresent(st) ? 58 : 0) - (st.sbOpen ? st.sbW + 9 : 0) - 9 - 460; }
   effAct(st) { return Math.max(300, Math.min(st.actW, Math.max(300, this.maxAct(st)))); }
+  // Der Leser für Dokumente (Markdown) und Vorhabenkarten sitzt auf der Seite gegenüber dem offenen Reiter,
+  // damit man Quelle und Dokument zugleich sieht. Er hat eine eigene Breite und einen eigenen Ziehgriff.
+  maxDoc(st) {
+    const vw = typeof window === 'undefined' ? 1200 : window.innerWidth;
+    const fremd = st.actOpen ? this.effAct(st) + 9 : 0;
+    return vw - 58 - (this.leftRailPresent(st) ? 58 : 0) - (st.sbOpen ? st.sbW + 9 : 0) - fremd - 9 - 300;
+  }
+  effDoc(st) { return Math.round(Math.max(260, Math.min(st.docW || 400, Math.max(260, this.maxDoc(st))))); }
+  oeffneLeser(art, ziel, projekt) {
+    const st = this.state;
+    const seiteJetzt = st.actOpen ? this.sideOf(st.rightTab) : null;
+    const patch: any = { docOpen: true, docArt: art, docZiel: ziel, docProjekt: projekt || null };
+    // Nur beim Öffnen die Seite bestimmen: ein zweiter Verweis ersetzt das Dokument in derselben Fläche
+    if (!st.docOpen) patch.docSide = seiteJetzt === 'right' ? 'left' : 'right';
+    if (patch.docSide === 'left' && st.sbOpen) { patch.sbOpen = false; patch.docSbBack = true; }
+    this.setState(patch);
+  }
+  schliesseLeser() {
+    const st = this.state;
+    const patch: any = { docOpen: false };
+    if (st.docSbBack) { patch.sbOpen = true; patch.docSbBack = false; }
+    this.setState(patch);
+  }
   layoutVals(s, set) {
     const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
     const begin = (k, lo, hi, dir) => (e) => {
@@ -117,6 +147,8 @@ export class Component extends Proto {
     const on = (t) => s.actOpen && s.rightTab === t;
     const rail = (t) => () => {
       const st = this.state; const open = !on(t); const patch: any = { actOpen: open, rightTab: t };
+      // Ein Reiter auf derselben Seite übernimmt die Fläche: zwei Fenster auf einer Seite gibt es nicht
+      if (st.docOpen && st.docSide === this.sideOf(t)) patch.docOpen = false;
       if (open && st.sbOpen && (this.maxAct(st) < 380 || this.sideOf(t) === 'left')) patch.sbOpen = false;
       if (open && st.rightTab !== t) patch.actFull = false;
       this.setState(patch);
@@ -146,6 +178,20 @@ export class Component extends Proto {
       const st = this.state; if (st.actFull) { this.setState({ actFull: false, actW: 460 }); return; }
       const cur = this.effAct(st); const next = [360, 480, 640].find((x) => x > cur + 10 && x <= this.maxAct(st));
       if (next) this.setState({ actW: next }); else this.setState({ actFull: true });
+    };
+    // Leser: eigener Ziehgriff auf der Seite gegenüber dem offenen Reiter
+    const dSeite = this.state.docSide === 'left' ? 'left' : 'right';
+    const beginDoc = (e) => {
+      e.preventDefault();
+      const dir = dSeite === 'left' ? 1 : -1; const x0 = e.clientX; const w0 = this.effDoc(this.state);
+      const move = (ev) => this.setState({ docW: clamp(w0 + dir * (ev.clientX - x0), 260, Math.max(260, this.maxDoc(this.state))) });
+      const up = () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); this.setState({ drag: null }); };
+      window.addEventListener('mousemove', move); window.addEventListener('mouseup', up); this.setState({ drag: 'docW' });
+    };
+    const cycleDoc = () => {
+      const st = this.state; const m = this.maxDoc(st); const cur = this.effDoc(st);
+      const next = [360, 480, 640].find((x) => x > cur + 10 && x <= m);
+      this.setState({ docW: next || Math.max(260, m) });
     };
     const toggleSb = () => {
       const st = this.state;
@@ -194,8 +240,19 @@ export class Component extends Proto {
       sbDown: begin('sbW', 300, 520, 1), sbKey: keys('sbW', 300, 520, 1), sbLn: ln('sbW'),
       actDown: beginAct, actKey: (e) => { if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; e.preventDefault(); const d = (e.key === 'ArrowRight' ? 1 : -1) * (side === 'left' ? 1 : -1) * -1 * 16; this.setState({ actW: clamp(this.effAct(this.state) - d, 240, Math.max(240, this.maxAct(this.state))), actFull: false }); }, actLn: ln('actW'),
       actRzStyle: 'order:' + (side === 'left' ? 4 : 6) + ';position:relative;', actCycle: cycleAct, actFullOn: full,
-      actCycleText: full ? (side === 'left' ? '‹' : '›') : (side === 'left' ? '›' : '‹'),
-      actCycleLabel: full ? 'Zurück zur normalen Breite' : 'Breiter ziehen, zuletzt Vollbild',
+      actCycleText: full ? (side === 'left' ? '‹' : '›') : (side === 'left' ? '›' : '‹'),      actCycleLabel: full ? 'Zurück zur normalen Breite' : 'Breiter ziehen, zuletzt Vollbild',
+      actBreite: effW, actZieht: s.drag === 'actW', actVoll: full,
+      // Leser als Reiter: eigene Breite, eigene Seite, Schließen stellt den Zustand von vorher wieder her
+      docOpen: !!s.docOpen, docSeite: dSeite, docBreite: this.effDoc(s),
+      docStyle: 'order:' + (dSeite === 'left' ? 3 : 7) + ';flex:0 0 ' + this.effDoc(s) + 'px;width:' + this.effDoc(s) + 'px;min-width:0;box-sizing:border-box;background:var(--pan);display:flex;flex-direction:column;overflow:hidden;min-height:0',
+      docRzStyle: 'order:' + (dSeite === 'left' ? 4 : 6) + ';position:relative;',
+      docDown: beginDoc, docCycle: cycleDoc, docZieht: s.drag === 'docW', docLn: ln('docW'),
+      docKey: (e) => { if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; e.preventDefault(); const d = (e.key === 'ArrowRight' ? 1 : -1) * (dSeite === 'left' ? -1 : 1) * 16; this.setState({ docW: clamp(this.effDoc(this.state) + d, 260, Math.max(260, this.maxDoc(this.state))) }); },
+      docClose: () => this.schliesseLeser(),
+      docArt: s.docArt, docZiel: String(s.docZiel || ''), docProjekt: s.docProjekt,
+      docTitel: s.docArt === 'karte' ? 'Nr. ' + String(s.docZiel || '').replace(/^Nr\.\s*/i, '') : String(s.docZiel || ''),
+      docHinweisSeite: dSeite === 'left' ? 'links' : 'rechts',
+      docCycleLabel: 'Breite des Lesers ändern',
       mainFull: full ? 'flex:0 0 52px;width:52px;min-width:0;overflow:hidden;' : '', chatRestore: () => this.setState(this.maxAct(this.state) < 300 ? { actFull: false, actOpen: false } : { actFull: false }),
       leftRailShow: leftRail || !!s.railDrag, projBtnStyle: rs('x', !!s.sbOpen)
     };

@@ -32,11 +32,11 @@ export class Workspace extends Component {
     this._uiStand = this.uiWert();
   }
   _uiStand = '';
-  uiWert() { const s = this.state || {}; return JSON.stringify([s.open || {}, s.sbW, s.actW, !!s.actFull, !!s.leftHidden]); }
+  uiWert() { const s = this.state || {}; return JSON.stringify([s.open || {}, s.sbW, s.actW, s.docW, !!s.actFull, !!s.leftHidden]); }
   setState(o) {
     super.setState(o);
     const jetzt = this.uiWert();
-    if (jetzt !== this._uiStand) { this._uiStand = jetzt; const s = this.state || {}; uiMerken({ open: s.open || {}, sbW: s.sbW, actW: s.actW, actFull: !!s.actFull, leftHidden: !!s.leftHidden }); }
+    if (jetzt !== this._uiStand) { this._uiStand = jetzt; const s = this.state || {}; uiMerken({ open: s.open || {}, sbW: s.sbW, actW: s.actW, docW: s.docW, actFull: !!s.actFull, leftHidden: !!s.leftHidden }); }
   }
   data = {
     goose: null, connected: false, projects: [], chats: {}, recipes: [], looseFolder: '',

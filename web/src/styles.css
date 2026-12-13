@@ -273,3 +273,16 @@ svg[width="15"], svg[width="16"], svg[width="17"] { width: 18px; height: 18px; }
   .pl-lauf button{min-height:36px}
 }
 @media (max-width:900px) and (orientation:portrait){ .kopfInfo{display:none !important} }
+
+/* Seitenbereiche (Werkzeuge und Leser) öffnen und schließen als kurze Bewegung statt als Sprung.
+   Die Breite wächst über 180 ms; während des Ziehens am Griff gibt es keinen Übergang, sonst würde er nachhinken. */
+.seitenbereich { transition: flex-basis .18s ease, width .18s ease, opacity .18s ease; }
+.seitenbereich.ziehen { transition: none; }
+@media (prefers-reduced-motion: reduce) { .seitenbereich { transition: none; } }
+
+/* Auf dem Handy sind beide Flächen Vollbild: dort schiebt sich der Bereich herein und wieder hinaus. */
+@media (max-width:900px) and (orientation:portrait){
+  aside[aria-label="Leser"] { position: fixed !important; inset: 0 0 calc(54px + env(safe-area-inset-bottom)) 0 !important; width: auto !important; flex: none !important; z-index: 56 !important; border: 0 !important; background: var(--pan) !important; }
+  .seitenbereich { transition: transform .18s ease, opacity .18s ease !important; }
+  .seitenbereich.zu { transform: translateX(6%) !important; opacity: 0 !important; }
+}
