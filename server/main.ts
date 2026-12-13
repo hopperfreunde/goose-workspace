@@ -912,7 +912,7 @@ function settingsView() {
   let files: string[] = [];
   let exists = false;
   try { exists = fs.statSync(t).isDirectory(); if (exists) files = templateFiles(t).sort(); } catch { /* keine Vorlage */ }
-  return { baseFolder: BASE_FOLDER, defaultBase: DEFAULT_BASE, looseFolder: LOOSE_FOLDER, defaultLoose: path.join(os.homedir(), 'GooseProjekte', '_lose'), template: { path: t, exists, files, custom: !!db.getSetting('agentsTemplate') }, gooseBin: GOOSE_BIN, autoMerge: db.getSetting('autoMerge') !== 'off', autoPush: db.getSetting('autoPush') === 'on', chatFach: chatstil.lesen(db).fach, chatLaenge: chatstil.lesen(db).laenge, berichtRegler: db.getSetting('berichtRegler') !== 'off', ohneFragen: ohneFragenAn(), stups: stupsAn(), ueberwacher: db.getSetting('ueberwacher') === 'on', werkzeugpaar: werkzeugpaar.an(db), werkzeugpaarWartet: werkzeugpaarNeustart, backups: [] as string[] };
+  return { baseFolder: BASE_FOLDER, defaultBase: DEFAULT_BASE, looseFolder: LOOSE_FOLDER, defaultLoose: path.join(os.homedir(), 'GooseProjekte', '_lose'), template: { path: t, exists, files, custom: !!db.getSetting('agentsTemplate') }, gooseBin: GOOSE_BIN, autoMerge: db.getSetting('autoMerge') !== 'off', autoPush: db.getSetting('autoPush') === 'on', chatFach: chatstil.lesen(db).fach, chatLaenge: chatstil.lesen(db).laenge, berichtRegler: db.getSetting('berichtRegler') !== 'off', ohneFragen: ohneFragenAn(), stups: stupsAn(), ueberwacher: db.getSetting('ueberwacher') === 'on', koordWache: koordinator.wacheAn(db), werkzeugpaar: werkzeugpaar.an(db), werkzeugpaarWartet: werkzeugpaarNeustart, backups: [] as string[] };
 }
 
 // ---------- Archivieren, LÃ¶schen, Verschieben ----------
@@ -1108,6 +1108,57 @@ function tokFelder(pid: string, wer: 'agent' | 'user'): { tokIn?: number; tokOut
   return dIn || dOut ? { tokIn: dIn, tokOut: dOut } : {};
 }
 
+// ---------- Koordinator anstupsen ----------
+// Ist der Schalter «Koordinator anstupsen» an, erfährt der Koordinator davon, sobald ein von ihm geleiteter Chat
+// fertig geworden ist. Das ist der Motor der Automatik: unabhängig von der Uhrzeit und ohne Zeitfenster.
+// Läuft er in dem Moment selbst, wird der Anstupser vorgemerkt und nach seinem Lauf nachgeholt.
+function stupsText(titel: string, ergebnis: string): string {
+  return 'Chat „' + titel + '“ ist fertig geworden, er hat mir gerade sein Ergebnis gemeldet.\n\n'
+    + (ergebnis ? 'Sein letzter Text:\n' + ergebnis + '\n\n' : '')
+    + 'Bitte lies den Stand, prüfe das Ergebnis gegen die Abnahmekriterien des Eintrags und entscheide nach deinem Modus: '
+    + 'nächsten Schritt vorschlagen, Ergänzungen anfordern oder mir berichten. Wenn du einen neuen Chat brauchst und dein Modus es verlangt, '
+    + 'bitte ich vorher um Freigabe.';
+}
+
+function letzterText(chatId: string, abschnitte = 40): string {
+  const l = live.get(chatId);
+  const texte = (l?.events || []).filter((e: any) => e.sessionUpdate === 'agent_message_chunk')
+    .map((e: any) => e.content?.text || '').join('').trim();
+  return texte.slice(-abschnitte * 60);
+}
+
+async function koordinatorWecken(chatId: string): Promise<void> {
+  try {
+    const ch = db.chat(chatId);
+    if (!ch || !ch.project_id) return;
+    if (!koordinator.wacheAn(db)) return;
+    const stand = koordinator.lies(db, ch.project_id);
+    if (!stand.chat) return;
+    const kc = db.chat(stand.chat);
+    if (!kc || kc.deleted_at || kc.archived) return;
+    // Ist dieser Chat der Koordinator selbst, werden vorgemerkte Anstupser nachgeholt – er ist jetzt frei.
+    if (stand.chat === chatId) {
+      const offen = koordinator.postLesen(db, ch.project_id);
+      if (!offen.length) return;
+      koordinator.postLeeren(db, ch.project_id);
+      const teile = offen.map((id) => { const x = db.chat(id); return x ? 'Chat „' + x.title + '“' : ''; }).filter(Boolean);
+      if (!teile.length) return;
+      await ensureLoaded(db.chat(chatId)!).catch(() => undefined);
+      runPrompt(db.chat(chatId)!, 'Diese Chats sind inzwischen fertig geworden: ' + teile.join(', ')
+        + '. Bitte sieh dir an, was daraus geworden ist, und führe deinen nächsten Schritt aus.');
+      return;
+    }
+    if (!stand.geleitet.includes(chatId)) return;
+    // Läuft der Koordinator schon, jetzt nicht stören: vormerken und später nachholen.
+    if (runner.isRunChat(stand.chat) || live.get(stand.chat)?.prompting) {
+      koordinator.postMerken(db, ch.project_id, chatId);
+      return;
+    }
+    await ensureLoaded(kc).catch(() => undefined);
+    runPrompt(kc, stupsText(ch.title || 'Chat', letzterText(chatId)));
+  } catch (e: any) { console.log('Koordinator anstupsen gescheitert: ' + (e?.message || e)); }
+}
+
 async function runPrompt(c: Chat, text: string, extra?: { blocks: any[]; label: string } | null): Promise<{ netMs: number; waitMs: number; inTok: number; outTok: number; ok: boolean }> {
   const l = L(c.id);
   l.prompting = true; l.error = null; l.promptStart = Date.now(); l.waitMs = 0; l.waitSince = 0;
@@ -1191,6 +1242,7 @@ async function runPrompt(c: Chat, text: string, extra?: { blocks: any[]; label: 
       const mm = txt.match(/FREIGABE:\s*\**\s*(JA|NEIN)/i);
       rl.release.review = { pending: false, verdict: mm ? mm[1].toUpperCase() : 'UNKLAR', text: txt.slice(-3000), at: Date.now() };
     } else if (db.chat(c.id)?.outcome === 'done') { await autoMergeAfterRun(c).catch(() => {}); } // nur nach erfolgreich beendetem Lauf, nie nach Fehler oder Abbruch
+    if (db.chat(c.id)?.outcome === 'done') void koordinatorWecken(c.id); // der Koordinator erfährt es, wenn er den Schalter kennt
     pushChat(c.id);
     if (!runner.isRunChat(c.id)) refreshTitle(db.chat(c.id)!); // LÃ¤ufe behalten ihren Titel Â«Nr. N Â· â€¦Â»
     runner.afterPrompt(c.id, res);
@@ -1644,7 +1696,7 @@ const server = http.createServer(async (req, res) => {
     if (m === 'GET' && url.pathname === '/api/state') {
       return json(res, 200, {
         goose: gooseState(), projects: db.projects().map((x: any) => ({ ...x, stand: projektstand.aktuell(x.folder) })), chats: db.chats().map(chatView), recipes: recipeView(), looseFolder: LOOSE_FOLDER, baseFolder: BASE_FOLDER, stand: standInfo(), update: update.status(),
-        ohneFragen: ohneFragenAn(), stups: stupsAn(), autoMerge: db.getSetting('autoMerge') !== 'off', ueberwacher: db.getSetting('ueberwacher') === 'on',
+        ohneFragen: ohneFragenAn(), stups: stupsAn(), autoMerge: db.getSetting('autoMerge') !== 'off', ueberwacher: db.getSetting('ueberwacher') === 'on', koordWache: koordinator.wacheAn(db),
         unterbrochen: wiedervorholen.hinweise(ROOT).map((e) => ({ chatId: e.chatId, titel: db.chat(e.chatId)?.title || e.titel || '', art: e.art, at: e.at })),
         koordinatoren: koordinator.alle(db)
       });
@@ -1730,7 +1782,7 @@ const server = http.createServer(async (req, res) => {
       if (typeof b.autoPush === 'boolean') db.setSetting('autoPush', b.autoPush ? 'on' : 'off');
       if (typeof b.berichtRegler === 'boolean') db.setSetting('berichtRegler', b.berichtRegler ? 'on' : 'off');
       if (typeof b.ohneFragen === 'boolean') db.setSetting('ohneRueckfragen', b.ohneFragen ? 'on' : 'off');
-      if (typeof b.stups === 'boolean') db.setSetting('stups', b.stups ? 'on' : 'off'); if (typeof b.ueberwacher === 'boolean') db.setSetting('ueberwacher', b.ueberwacher ? 'on' : 'off');
+      if (typeof b.stups === 'boolean') db.setSetting('stups', b.stups ? 'on' : 'off'); if (typeof b.ueberwacher === 'boolean') db.setSetting('ueberwacher', b.ueberwacher ? 'on' : 'off'); if (typeof b.koordWache === 'boolean') koordinator.setzeWache(db, b.koordWache);
       for (const k of ['chatFach', 'chatLaenge']) if (b[k] !== undefined) db.setSetting(k, String(Math.max(0, Math.min(100, Math.round(Number(b[k]) || 0)))));
       return json(res, 200, settingsView());
     }

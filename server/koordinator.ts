@@ -167,3 +167,26 @@ export function anzahl(folder: string, stand: Stand): number {
     }).length;
   } catch { return 0; }
 }
+
+// ---------- Wache: der Motor der Automatik ----------
+// Kein Zeitfenster, sondern ein Schalter wie beim Überwacher: Ist er an, erfährt der Koordinator davon,
+// sobald ein von ihm geleiteter Chat fertig wird. Er entscheidet dann selbst, ob er etwas vorschlägt.
+const wacheSchluessel = 'koordinator.wache';
+export const wacheAn = (db: Db): boolean => db.getSetting(wacheSchluessel) === 'on';
+export const setzeWache = (db: Db, an: boolean): void => db.setSetting(wacheSchluessel, an ? 'on' : 'off');
+
+// Läuft der Koordinator gerade selbst, geht der Anstupser nicht verloren: er wird vorgemerkt und
+// nach seinem Lauf nachgeholt.
+const postSchluessel = (projectId: string) => 'koordinator.post.' + projectId;
+export function postMerken(db: Db, projectId: string, chatId: string): void {
+  const liste = postLesen(db, projectId);
+  if (!liste.includes(chatId)) liste.push(chatId);
+  db.setSetting(postSchluessel(projectId), JSON.stringify(liste.slice(-12)));
+}
+export function postLesen(db: Db, projectId: string): string[] {
+  try {
+    const roh = JSON.parse(db.getSetting(postSchluessel(projectId)) || '[]');
+    return Array.isArray(roh) ? roh.filter((x: any) => typeof x === 'string') : [];
+  } catch { return []; }
+}
+export const postLeeren = (db: Db, projectId: string): void => db.setSetting(postSchluessel(projectId), '[]');
