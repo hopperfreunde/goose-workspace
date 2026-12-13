@@ -18,6 +18,7 @@ import { LaufPanel } from './LaufPanel';
 import { PlanSummary } from './PlanSummary';
 import { Slices, DashReiter } from './Slices';
 import { pushUndo } from './undo';
+import { ortAmKnopf } from './MenueFenster';
 import { lesen as uiLesen, merken as uiMerken } from './uiState';
 import { ST, PRI, LBL, dot, dotT, standText, fmt, mmss, EMPTY_LIVE, RAIL, railReihenfolge, railSeiten, workVerb, workPulse, MODE, lsDenken, lsDenkenSet, denken, lsRev, lsRevSet, slug, verlaufAnchors } from './workspaceKlein';
 
@@ -87,14 +88,15 @@ export function ableiten(v: any) {
     const active = s.tab === 'chat' && d.current === c.id;
     const dis = c.status === 'error' || c.status === 'done';
     return {
-      id: c.id, title: c.title, style: rowStyle(active),
+      id: c.id, title: c.title, isPin: !!c.pinned, style: rowStyle(active),
       dotStyle: dot(c.status) + (dis ? ';padding:0;box-sizing:content-box;border:4px solid transparent;background-clip:padding-box;margin:-4px;cursor:pointer' : ''),
       dotTitle: dotT(c.status) + (dis ? '. Klick blendet den Hinweis aus.' : ''),
       canAck: dis,
       ackDot: (e) => { if (e && e.stopPropagation) e.stopPropagation(); v.ack(c.id); v.setState({ menu: null }); },
       pick: () => v.select(c.id),
-      menu: set({ menu: s.menu === mkey ? null : mkey, pmenu: null, modelOpen: false }),
-      ctx: (e) => { if (e && e.preventDefault) { e.preventDefault(); e.stopPropagation(); } v.setState({ menu: mkey, pmenu: null, modelOpen: false }); },
+      // Das Menü merkt sich beim Öffnen, wo es aufgehen soll; gezeichnet wird es als schwebende Fläche über allen Zeilen
+      menu: (e) => { const el = e && e.currentTarget ? e.currentTarget : null; v.setState({ menu: s.menu === mkey ? null : mkey, menuAt: el ? ortAmKnopf(el) : null, pmenu: null, modelOpen: false }); },
+      ctx: (e) => { if (e && e.preventDefault) { e.preventDefault(); e.stopPropagation(); } v.setState({ menu: mkey, menuAt: e && typeof e.clientX === 'number' ? { x: e.clientX, y: e.clientY } : null, pmenu: null, modelOpen: false }); },
       menuOpen: s.menu === mkey, closeMenu: set({ menu: null }),
       pin: () => { v.setState({ menu: null }); const was = !!c.pinned; api('/api/chats/' + c.id, { method: 'PATCH', body: { pinned: !was } }).then(() => pushUndo(was ? 'Pin lösen' : 'Anpinnen', () => api('/api/chats/' + c.id, { method: 'PATCH', body: { pinned: was } }))).catch((e) => v.notify(e.message)); },
       pinLabel: c.pinned ? 'Pin lösen' : 'Anpinnen',
@@ -142,8 +144,9 @@ export function ableiten(v: any) {
     return {
       name: p.name, running,
       expanded: open, menuOpen: s.pmenu === p.id,
-      menu: set({ pmenu: s.pmenu === p.id ? null : p.id, menu: null, modelOpen: false }), closePm: set({ pmenu: null }),
-      ctx: (e) => { if (e && e.preventDefault) { e.preventDefault(); e.stopPropagation(); } v.setState({ pmenu: p.id, menu: null, modelOpen: false }); },
+      // Auch das Projektmenü schwebt über allen Zeilen
+      menu: (e) => { const el = e && e.currentTarget ? e.currentTarget : null; v.setState({ pmenu: s.pmenu === p.id ? null : p.id, menuAt: el ? ortAmKnopf(el) : null, menu: null, modelOpen: false }); }, closePm: set({ pmenu: null }),
+      ctx: (e) => { if (e && e.preventDefault) { e.preventDefault(); e.stopPropagation(); } v.setState({ pmenu: p.id, menuAt: e && typeof e.clientX === 'number' ? { x: e.clientX, y: e.clientY } : null, menu: null, modelOpen: false }); },
       openPlan: () => {
         // Die Vorhabenliste hängt am Projekt des aktuellen Chats: dessen jüngsten Chat öffnen, falls der aktuelle nicht im Projekt liegt
         const mine = list.filter((c) => c.project_id === p.id);
@@ -422,5 +425,5 @@ export function ableiten(v: any) {
   const g = d.goose;
   const gooseOk = g && g.status === 'ready';
 
-  return { d, s, set, dlg, mvVals, cur, curLive, chats, projects, q, leave, finish, projItems, left, arRows, delRows, seg, looseOver, pinned, loose, dash, sliceAktiv, sliceProj, pr, curV, st, modelOpt, modelHint, alle, models, mode, lastUser, agentSel, actNeu, f, klarKey, klarAb, actRev, timeline, acts, actAgents, actFilters, ncId, ncP, useRecipe, ncLocked, blocked, startNc, g, gooseOk };
+  return { menuAt: s.menuAt || null, menuZu: () => v.setState({ menu: null, pmenu: null }), d, s, set, dlg, mvVals, cur, curLive, chats, projects, q, leave, finish, projItems, left, arRows, delRows, seg, looseOver, pinned, loose, dash, sliceAktiv, sliceProj, pr, curV, st, modelOpt, modelHint, alle, models, mode, lastUser, agentSel, actNeu, f, klarKey, klarAb, actRev, timeline, acts, actAgents, actFilters, ncId, ncP, useRecipe, ncLocked, blocked, startNc, g, gooseOk };
 }
