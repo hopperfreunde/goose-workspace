@@ -157,6 +157,7 @@ export class Workspace extends Component {
   ack(id) { api('/api/chats/' + id + '/seen', { body: {} }).catch(() => {}); }
   start() {
     this.loadState().catch((e) => this.notify(e.message)); this.loadTrash(); this.loadLaeufe();
+    const ab = hoereChatEreignisse(this);
     const un = subscribe((m) => {
       const d = this.data;
       if (m.type === 'hello' || m.type === 'goose') {
@@ -188,7 +189,7 @@ export class Workspace extends Component {
       this.touch();
     }, (ok) => { this.data.connected = ok; this.touch(); if (ok) this.loadState().catch(() => {}); });
     this._tick = setInterval(() => { const c = this.data.chats[this.data.current]; const dash = this.state.tab === 'dash'; if (dash && Date.now() - (this._aufAt || 0) > 4000) { this._aufAt = Date.now(); this.loadAuftraege(); } if (this.state.actAgent && c && Date.now() - (this._subAt || 0) > 3000 && (c.running || this._subWasRun)) { this._subAt = Date.now(); this._subWasRun = c.running; this.refreshAgent(); } if ((c && c.running) || dash) { this.data.now = Date.now(); this.touch(); } }, 1000);
-    return () => { un(); clearInterval(this._tick); };
+    return () => { un(); clearInterval(this._tick); ab(); };
   }
 
   pick(description, start) {

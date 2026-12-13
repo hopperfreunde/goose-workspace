@@ -57,9 +57,19 @@ Stand: 13.12.2026, Beginn im Arbeitszweig `endausbau` (Worktree `/home/Jinzo/goo
   (Koordinator anlegen liefert beim zweiten Mal denselben Chat, Übergeben trägt den Chat ein,
   sich selbst leiten wird mit 409 abgelehnt, Lösen nimmt ihn wieder heraus).
 
-## Geplant: Bauschritt 5 – Schreiben aus Eintrag in Chat
-- Im Detailfenster: Eingabefeld unten schreibt in den Chat des Eintrags, stellt gelesenes Kapitel voran.
-- Chat pausiert, wenn Chris dort schreibt.
+## Erledigt: Bauschritt 5 – Schreiben aus Eintrag in Chat
+- Fenster mit zwei Reitern «Plan» und «Details», wie im Entwurf.
+- Plan: links die Kapitelspalte (bei weniger als 540 Pixeln eine waagrechte Leiste oben), rechts der Text.
+  Klick auf ein Kapitel rollt sanft an die Stelle und jeder Anker landet oben; beim Lesen wandert die
+  Markierung mit. Die Spalte rollt allein, die Seite nicht.
+- Details: Eintragstext und das verknüpfte Vorhaben mit Tor, Parkplatz, Abnahme und Slices.
+- Unten ein Eingabefeld. Es schreibt in den Chat des Eintrags und stellt das gelesene Kapitel voran
+  («Zu <Eintrag>, <Kapitel>: …»). Gibt es noch keinen Chat, wird einer mit eigenem Zweig angelegt und
+  der Eintrag ihm übergeben. Über «Chat öffnen» springt die App in den Chat.
+- Fragen an den Stand: dieselbe Deutung wie in Bauschritt 3; eine Frage liefert die passenden Einträge.
+- Geprüft: `npm run typecheck` grün, `npm run build` grün, an der Testinstanz 8448
+  (sieben Kapitel für Welle 8 mit gefundenen Stellen, PATCH des Ausführers, echte Nachricht an einen Chat
+  mit Antwort des Modells).
 
 ## Geplant: Bauschritt 6 – Koordinator liest und antwortet
 - Koordinator-Chat mit eigenen Werkzeugen: `chats_auflisten`, `stand_lesen`, `nachricht_senden`, `anhalten`, `chat_starten`, `an_chris_berichten`.

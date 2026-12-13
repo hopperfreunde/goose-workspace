@@ -14,6 +14,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { WEITER } from './weiter.ts';
+import { routenKoordinator } from './koordinator.ts';
 import type { Haupt } from '../main.ts';
 import * as register from '../register.ts';
 import * as stelle from '../registertext.ts';
@@ -106,6 +107,10 @@ function offeneListe(reg: register.Register): { titel: string; thema: string }[]
 }
 
 export async function routenRegister(haupt: Haupt, req: any, res: any, url: URL, m: string, parts: string[]) {
+  // Die Koordinator-Routen liegen unter demselben Projektdach; sie werden hier zuerst gefragt,
+  // damit die Hauptdatei dafür keine Zeile mehr braucht.
+  const kk = await routenKoordinator(haupt, req, res, url, m, parts);
+  if (kk !== WEITER) return kk;
   if (parts[1] !== 'projects' || !parts[2] || parts[3] !== 'register') return WEITER;
   const p = haupt.db.project(parts[2]); if (!p) throw haupt.httpError(404, 'Projekt nicht gefunden');
   if (!fs.existsSync(p.folder)) throw haupt.httpError(409, 'Der Projektordner existiert nicht mehr');
