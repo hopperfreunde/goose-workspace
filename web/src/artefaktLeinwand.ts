@@ -22,6 +22,24 @@ export function zoome(z: number, faktor: number): number {
   return Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, n));
 }
 
+// Zoom um einen festen Punkt: Der Punkt unter dem Zeiger soll beim Zoomen stehen bleiben.
+// Die Fläche liegt mittig und wird mit «versatz» verschoben und mit «zoom» skaliert; (px, py) ist der Zeiger
+// gemessen vom Mittelpunkt der Fläche aus.
+export function zoomAmPunkt(alt: number, neu: number, versatz: { x: number; y: number }, px: number, py: number) {
+  const k = (Number(neu) || 1) / (Number(alt) || 1);
+  return { zoom: neu, x: px - (px - versatz.x) * k, y: py - (py - versatz.y) * k };
+}
+
+// Feste Zoomstufen für die Tasten: 0 holt alles ins Bild, 1 zeigt 100 Prozent.
+export const ZOOM_STUFEN = [0.25, 0.5, 0.75, 1, 1.5, 2];
+
+// Die nächste Stufe über oder unter dem aktuellen Zoom.
+export function stufe(z: number, hoch: boolean): number {
+  const liste = hoch ? ZOOM_STUFEN : [...ZOOM_STUFEN].reverse();
+  const t = liste.find((x) => (hoch ? x > z + 0.001 : x < z - 0.001));
+  return zoome(t == null ? z : t, 1);
+}
+
 // Passend machen: so groß, dass die gewählte Gerätebreite samt Rand in die Fläche passt, aber nie über 1:1.
 export function passend(platzBreite: number, platzHoehe: number, geraetBreite: number, geraetHoehe: number, anzahl = 1, luecke = 20): number {
   const b = Math.max(120, Number(platzBreite) || 0) - 2 * luecke;

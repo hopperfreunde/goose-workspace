@@ -15,6 +15,7 @@ import { ArtefaktKopf } from './ArtefaktKopf';
 import { ArtefaktFehler, type Fehler } from './ArtefaktFehler';
 import { knopf as btn } from './artefaktStil';
 import { ArtefaktBibliothek } from './ArtefaktBibliothek';
+import { ArtefaktSchublade } from './ArtefaktSchublade';
 import * as bib from './artefaktBibliothek';
 
 const SCHMAL = 1180;
@@ -41,6 +42,7 @@ export function ArtefaktPanel({ chatId, projektId, events, want, notify, setDraf
   const [zoom, setZoom] = useState(1);
   const [versatz, setVersatz] = useState({ x: 0, y: 0 });
   const [markierModus, setMarkierModus] = useState(false);
+  const [gestalten, setGestalten] = useState(false);
   const [marker, setMarker] = useState<Marker[]>([]);
   const [wahlIndex, setWahlIndex] = useState(0);
   const [texte, setTexte] = useState<TextAenderung[]>([]);
@@ -95,7 +97,7 @@ export function ArtefaktPanel({ chatId, projektId, events, want, notify, setDraf
   }, [a, nonce]);
 
   // Beim Wechsel des Artefakts oder der Fassung beginnt die Sammlung von vorn: Markierungen gehören zu einer Fassung.
-  useEffect(() => { setMarker([]); setTexte([]); setMarkierModus(false); setWahlIndex(0); setFehler(null); }, [merke, nr]);
+  useEffect(() => { setMarker([]); setTexte([]); setMarkierModus(false); setGestalten(false); setWahlIndex(0); setFehler(null); }, [merke, nr]);
 
   const sende = (msg: any, i?: number) => { try { rahmen.current[i ?? idx.current]?.contentWindow?.postMessage(msg, '*'); } catch { /* Rahmen noch nicht bereit */ } };
   const anAlle = (msg: any) => rahmen.current.forEach((r) => { try { r?.contentWindow?.postMessage(msg, '*'); } catch { /* egal */ } });
@@ -153,7 +155,9 @@ export function ArtefaktPanel({ chatId, projektId, events, want, notify, setDraf
     anAlle({ gooseArtefakt: 'befehl', art: 'zurueck' });
     setMarker(marker.map((m) => ({ ...m, stil: {} }))); setTexte([]); setMarkierModus(false);
   };
-  const markieren = (an: boolean) => { setMarkierModus(an); sende({ gooseArtefakt: 'befehl', art: 'markieren', an }); };
+  const markieren = (an: boolean) => { setMarkierModus(an); if (an) setGestalten(false); sende({ gooseArtefakt: 'befehl', art: 'markieren', an }); };
+  // Gestalten: Die Fläche im Rahmen nimmt die Maus an und meldet Verschiebungen und Größen zurück.
+  const gestaltenAn = (an: boolean) => { setGestalten(an); if (an) setMarkierModus(false); anAlle({ gooseArtefakt: 'befehl', art: 'gestalten', an }); };
   const baustein = (b: Baustein) => setBausteine((l) => (l.some((x) => x.key === b.key) ? l.filter((x) => x.key !== b.key) : [...l, b]));
   // Die zuletzt markierte Stelle steht in der Feinjustierung oben; sie ist die, an der gerade gearbeitet wird.
   useEffect(() => { if (marker.length) setAktivNr(marker[marker.length - 1].nr); }, [marker.length]);
@@ -204,7 +208,6 @@ export function ArtefaktPanel({ chatId, projektId, events, want, notify, setDraf
     </div>
   );
 
-  const letzte = stuecke.filter((s) => s.text && s.kind !== 'tool').slice(-2);
   return (
     <div style={css('display:flex;flex-direction:column;flex:1 1 0;min-height:0;position:relative')}>
       <ArtefaktKopf titel={a.titel} art={a.art} anzahl={a.fassungen.length} fassungen={a.fassungen.map((x) => x.nr)} nr={nr}
@@ -219,29 +222,15 @@ export function ArtefaktPanel({ chatId, projektId, events, want, notify, setDraf
       <ArtefaktBuehne artefakt={a} seiten={seiten} nr={nr} nebeneinander={nebeneinander} geraet={geraet} zoom={zoom} versatz={versatz}
         markierModus={markierModus} marker={marker} wahlIndex={wahlIndex} rahmen={rahmen} nonce={nonce}
         onZoom={setZoom} onVersatz={setVersatz} onWahlIndex={(i) => { setWahlIndex(i); }} onGeraet={setGeraet}
-        onNebeneinander={setNebeneinander} onBereit={bereit} />
+        onNebeneinander={setNebeneinander} onBereit={bereit}
+        gestalten={gestalten} onGestalten={gestaltenAn} onMarkieren={markieren} />
 
       <ArtefaktWerkzeug marker={marker} aktiv={aktiv} markierModus={markierModus} texte={texte} bausteine={bausteine}
         onMarkieren={markieren} onNotiz={notiz} onWeg={weg} onStil={stil} onText={textAendern} onZurueck={zurueck} onBaustein={baustein} />
 
       {schubfach}
 
-      {schmal && schublade && (
-        <div style={css('border-top:1px solid var(--bd);background:var(--pan);padding:8px 10px;display:flex;flex-direction:column;gap:6px;max-height:34vh;overflow:auto;z-index:7')}>
-          <div style={css('display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--mu)')}>
-            <span style={css('flex:1 1 0')}>Der Chat läuft weiter, während die Leinwand offen ist.</span>
-            <button onClick={() => setSchublade(false)} style={css(btn)}>Zuklappen</button>
-            {onClose && <button onClick={onClose} style={css(btn)}>Zum Chat</button>}
-          </div>
-          {letzte.length === 0 && <div style={css('font-size:12px;color:var(--mu)')}>Noch keine Nachrichten.</div>}
-          {letzte.map((s, i) => (
-            <div key={i} style={css('padding:6px 8px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);font-size:12px;color:' + (s.kind === 'user' ? 'var(--tx)' : 'var(--mu)') + ';white-space:pre-wrap;overflow-wrap:anywhere;max-height:90px;overflow:hidden')}>
-              <div style={css('font-size:10.5px;color:var(--mu);margin-bottom:2px')}>{s.kind === 'user' ? 'Du' : 'Goose'}</div>
-              {String(s.text || '').replace(/```artefakt[\s\S]*?```/g, '(Vorschau, siehe Leinwand)').slice(0, 400)}
-            </div>
-          ))}
-        </div>
-      )}
+      {schmal && schublade && <ArtefaktSchublade stuecke={stuecke} onZu={() => setSchublade(false)} onZumChat={onClose} />}
     </div>
   );
 }
