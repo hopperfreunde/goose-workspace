@@ -104,6 +104,8 @@ export function protokoll(db: Db, p: Project, altChat: string): string {
   z.push('- Neue Arbeit läuft auf eigenen Zweigen. Eingespielt in die laufende App wird nur, wenn Chris es anordnet.');
   z.push('- Höchstens drei Chats gleichzeitig, höchstens zwei ungeprüfte Wellen.');
   z.push('- Plandokumente gibst du dem Chat mit (plan_lesen, dann chat_starten mit dateien), nicht nur das Ziel.');
+  z.push('- Ein Auftrag mit mehr als einer Handvoll Sätzen wird eine Wegwerfdatei im Projekt: auftraege/JJJJ-MM-TT_thema.md mit Abschnitten. Der Chat bekommt drei Sätze: lies die Datei, arbeite die Abschnitte ab, trage den Stand ein.');
+  z.push('- Im Chat stehen nur funktionelle Sätze: was du tust, was fertig ist, was offen bleibt, welche Entscheidung du brauchst. Kein Nachdenken über mehrere Nachrichten, kein Wiederholen des Plans, keine Befehlskette von vorne.');
   z.push('- Was du tust, gehört als kurzer Bericht in den Verlauf; Fragen an Chris über an_chris_berichten.');
   return z.join('\n');
 }

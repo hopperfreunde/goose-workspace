@@ -62,3 +62,12 @@ export function anhaengen(text: string, db: { getSetting: (k: string) => string 
   return text + '\n\n' + bloecke.join(' ').trim().replace(/\s+/g, ' ');
 }
 
+// Arbeits-Chats (die der Koordinator fuehrt) brauchen den ganzen Beipackzettel nicht: keine Vorschauen,
+// keine Stilregeln fuer Chris, und vor allem keine Zwischenmeldungen – die treiben genau das Nachdenken
+// im Chat, das dort nichts zu suchen hat. Ein kurzer Satz genuegt, alles andere steht in der Rolle.
+const ARBEIT = 'Arbeite still: keine Zwischenmeldungen, keine Erklärungen, kein Nachdenken im Chat. Am Ende zwei bis fünf Zeilen: was fertig ist, was offen bleibt, welche Entscheidung du brauchst.';
+
+export function anhaengenArbeitschat(text: string): string {
+  return text + '\n\n' + MARKE_AUF + ' ' + ARBEIT + ' ' + MARKE_ZU;
+}
+

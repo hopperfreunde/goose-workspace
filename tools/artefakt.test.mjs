@@ -140,6 +140,20 @@ const { sammle, baueSeite, attribut, schluessel, istJsx, vorhabenText, ohneImpor
   assert.ok(an.includes('artefakt titel='), 'eingeschaltet fehlt der Hinweis');
 }
 
+// K18: Ein Arbeits-Chat (der eines Koordinators) bekommt nur den kurzen Hinweis. Der volle Beipackzettel
+// kostet rund 2.400 Zeichen je Nachricht; bei kurzen Aufträgen war das über die Hälfte der ganzen Nachricht.
+{
+  const cs = await import('../server/chatstil.ts');
+  const db = { getSetting: () => null };
+  const voll = cs.anhaengen('X', db);
+  const kurz = cs.anhaengenArbeitschat('X');
+  assert.ok(kurz.length < 320, 'der Arbeitshinweis ist zu lang: ' + kurz.length);
+  assert.ok(voll.length - 1 > 2000, 'der volle Beipackzettel ist unerwartet klein: ' + voll.length);
+  assert.ok(kurz.includes('<chatstil>'), 'die Marke fehlt, der Hinweis bliebe im Verlauf sichtbar');
+  assert.equal(cs.ohneHinweis(kurz).trim(), 'X');
+  assert.match(kurz, /Zwischenmeldungen/, 'der Hinweis auf die Zwischenmeldungen fehlt');
+}
+
 console.log('artefakt.test.mjs: alle Prüfungen bestanden');
 
 // K14: Zoom bleibt in seinen Grenzen, «Passend» holt eine breite Seite in eine schmale Fläche.

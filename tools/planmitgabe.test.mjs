@@ -29,10 +29,10 @@ assert.deepEqual(liste.map((d) => d.pfad).sort(), ['plan/gross.md', 'plan/konzep
 assert.equal(liste.find((d) => d.pfad === 'plan/ziel.md').titel, 'Ziel');
 assert.equal(liste.find((d) => d.pfad === 'plan/gross.md').zeichen, 30008);
 
-// 3. Lesen liefert den Wortlaut, gekappt auf 20000 Zeichen; Unbekanntes meldet einen Fehler statt zu werfen.
+// 3. Lesen liefert den Wortlaut, gekappt auf 8000 Zeichen (ein Auftrag ist kein Nachlagewerk); Unbekanntes meldet einen Fehler statt zu werfen.
 const g = pm.lies(ordner, 'plan/ziel.md');
 assert.equal(g.fehler, null); assert.match(g.text, /Das Projekt soll laufen/);
-assert.equal(pm.lies(ordner, 'plan/gross.md').text.length, 20000);
+assert.equal(pm.lies(ordner, 'plan/gross.md').text.length, 8000);
 assert.match(pm.lies(ordner, 'plan/gibt-es-nicht.md').fehler, /gibt es im Projekt nicht/);
 assert.match(pm.lies(ordner, '../../etc/passwd').fehler, /Nur Dateien unter plan/);
 
@@ -43,10 +43,17 @@ assert.deepEqual(m1.abgelehnt, ['geheim.md', 'plan/register.json']);
 assert.match(m1.text, /--- plan\/ziel\.md ---/);
 assert.equal(m1.gekuerzt, false);
 
-const m2 = pm.mitgeben(ordner, ['plan/gross.md', 'plan/ziel.md']);
-assert.deepEqual(m2.genommen, ['plan/gross.md', 'plan/ziel.md'], 'Der Rest reicht noch für die zweite Datei');
-assert.equal(m2.gekuerzt, true, 'Ein zu großer Stapel wird gekürzt');
-assert.ok(m2.text.length <= 24100, 'Der Stapel bleibt im Rahmen');
+// Kleine Dateien kommen vollständig mit, solange der Deckel reicht.
+const m2 = pm.mitgeben(ordner, ['plan/ziel.md', 'plan/konzepte/architektur.md']);
+assert.deepEqual(m2.genommen, ['plan/ziel.md', 'plan/konzepte/architektur.md'], 'Beide kleinen Dateien passen');
+assert.equal(m2.gekuerzt, false);
+
+// Eine große Datei füllt den Deckel allein: der Stapel wird gekürzt und die zweite Datei fällt weg,
+// statt den Auftrag mit 30.000 Zeichen zu verstopfen.
+const m3 = pm.mitgeben(ordner, ['plan/gross.md', 'plan/ziel.md']);
+assert.deepEqual(m3.genommen, ['plan/gross.md'], 'Nur was in den Deckel passt');
+assert.equal(m3.gekuerzt, true, 'Ein zu großer Stapel wird gekürzt');
+assert.ok(m3.text.length <= 8200, 'Der Stapel bleibt im Rahmen von 8000 Zeichen');
 
 // 5. Ohne Wunschliste oder mit Unsinn bleibt der Block leer, statt den Auftrag zu verstopfen.
 assert.equal(pm.mitgeben(ordner, undefined).text, '');

@@ -1248,7 +1248,11 @@ async function runPrompt(c: Chat, text: string, extra?: { blocks: any[]; label: 
     const zg0 = key && !runner.isRunChat(c.id) ? zugang.fuer(key, auswahlZ) : null;
     let aufAbo = false;
     // Chatverhalten (Einstellungen): Stilhinweis an die Nachricht haengen, nur in freien Chats, nicht in Laeufen und im Arbeitsverlauf
-    const senden = runner.isRunChat(c.id) || ablaufChats.has(c.id) ? text : chatstil.anhaengen(text, db);
+    // Chats, die der Koordinator fuehrt, bekommen nur den kurzen Arbeitshinweis statt des vollen Beipackzettels.
+    const gefuehrt = !!c.project_id && koordinator.lies(db, c.project_id).geleitet.includes(c.id);
+    const senden = runner.isRunChat(c.id) || ablaufChats.has(c.id)
+      ? text
+      : gefuehrt ? chatstil.anhaengenArbeitschat(text) : chatstil.anhaengen(text, db);
     if (zg0 && posZ <= 0) aufAbo = await wechsel(zg0.provider, zg0.model);
     let r: any;
     try {

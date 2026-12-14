@@ -8,8 +8,8 @@ import path from 'node:path';
 export type Datei = { pfad: string; titel: string; zeichen: number };
 
 const MAX_DATEIEN = 200;
-const MAX_JE_DATEI = 20_000;
-const MAX_GESAMT = 24_000;
+const MAX_JE_DATEI = 8_000;
+const MAX_GESAMT = 8_000;
 
 const wurzel = (folder: string) => path.join(folder, 'plan');
 
@@ -62,7 +62,8 @@ export function lies(folder: string, pfad: string): { pfad: string; text: string
   }
 }
 
-// Der Block, der an den Auftrag eines neuen Chats gehängt wird.
+// Der Block, der an den Auftrag eines neuen Chats gehängt wird. Die Grenze ist bewusst knapp:
+// ein Auftrag ist ein Auftrag, kein Nachschlagewerk. Was fehlt, liest der Chat selbst im Projekt nach.
 // Es wird nichts abgeschrieben oder umgeschrieben: die Dateien kommen im Wortlaut mit.
 export function mitgeben(folder: string, liste: unknown): { text: string; genommen: string[]; abgelehnt: string[]; gekuerzt: boolean } {
   const roh = Array.isArray(liste) ? liste.map(String).slice(0, 12) : [];

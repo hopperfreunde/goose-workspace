@@ -283,8 +283,21 @@ function liesEintrag(folder: string, id: string): register.Eintrag | null {
   return liesRegister(folder).eintraege.find((e) => e.id === id) || null;
 }
 
+// Das Ziel wird nur angebrochen mitgegeben: der Chat liest den Wortlaut ohnehin selbst nach.
+const ZIEL_MAX = 700;
+const EINTRAG_MAX = 700;
+
 function zielText(folder: string): string {
-  try { return fs.readFileSync(path.join(folder, 'plan', 'ziel.md'), 'utf8').trim().slice(0, 3000); } catch { return ''; }
+  try {
+    const voll = fs.readFileSync(path.join(folder, 'plan', 'ziel.md'), 'utf8').trim();
+    if (voll.length <= ZIEL_MAX) return voll;
+    return voll.slice(0, ZIEL_MAX).replace(/\s+\S*$/, '') + ' … (ganzer Wortlaut in plan/ziel.md)';
+  } catch { return ''; }
+}
+
+function kurz(text: string, max: number): string {
+  const t = String(text || '').trim();
+  return t.length <= max ? t : t.slice(0, max).replace(/\s+\S*$/, '') + ' … (gekürzt)';
 }
 
 // Der erste Auftrag eines gestarteten Chats: Ziel, Registereintrag, Auftrag, mitgegebene Plandokumente und die Bedingungen.
@@ -294,7 +307,8 @@ function auftragText(folder: string, auftrag: string, cid: string, wt: string, e
   if (ziel) teile.push('Ziel des Projekts (plan/ziel.md):\n' + ziel, '');
   if (eintrag) {
     const kopf = eintrag.titel + (eintrag.thema ? ' (' + eintrag.thema + ')' : '');
-    teile.push('Eintrag im Register [' + eintrag.id + ']: ' + kopf + (eintrag.text ? '\n' + eintrag.text : ''), '');
+    const text = eintrag.text ? '\n' + kurz(eintrag.text, EINTRAG_MAX) : '';
+    teile.push('Eintrag im Register [' + eintrag.id + ']: ' + kopf + text, '');
   }
   teile.push('Auftrag:\n' + auftrag, '');
   if (plan) teile.push(plan, '');

@@ -151,3 +151,26 @@ Stand: 13.12.2026, Beginn im Arbeitszweig `endausbau` (Worktree `/home/Jinzo/goo
 
 ## Abweichungen / Offene Fragen
 - Keine bislang.
+
+## Bauschritt 10 — Aufträge ohne Befehlskette (14. Dezember 2026)
+
+Gemessen an echten Nachrichten aus dem Projekt Tamagotchi: jede Nachricht trug 2.087 Zeichen feste Regeln mit
+(Stilhinweis, Zwischenmeldungen, Artefakt-Regel, Werkzeugkasten). Bei kurzen Aufträgen des Koordinators war das
+54 bis 77 Prozent der ganzen Nachricht. Dazu kamen Ziel (bis 3.000 Zeichen), Registereintrag (ungedeckelt) und
+bis zu 24.000 Zeichen Plandokumente.
+
+- Arbeits-Chats (die ein Koordinator führt) bekommen statt des vollen Beipackzettels einen Hinweis von 205 Zeichen:
+  keine Zwischenmeldungen, am Ende zwei bis fünf Zeilen Bericht (`chatstil.anhaengenArbeitschat`, in `main.ts`
+  über `koordinator.lies(...).geleitet` erkannt). Ersparnis rund 2.280 Zeichen je Nachricht.
+- Ziel wird auf 700 Zeichen angebrochen (mit Verweis auf den Wortlaut), Registereintrag auf 700 Zeichen gekürzt.
+- Plandokumente: 8.000 statt 24.000 Zeichen gesamt, 8.000 statt 20.000 je Datei. Die Grenze ist bewusst knapp:
+  was fehlt, liest der Chat selbst im Projekt nach.
+- Die Rolle des Koordinators (`uebergabe.ts`) hat zwei neue Regeln: lange Aufträge werden eine Wegwerfdatei unter
+  `auftraege/JJJJ-MM-TT_thema.md`, im Chat stehen nur funktionelle Sätze, kein Nachdenken über mehrere Nachrichten.
+- Die Werkzeugbeschreibungen von `chat_starten` und `nachricht_senden` sagen dasselbe kürzer.
+- Neuer Skill `koordinator-auftraege` (in `~/.claude/skills`): wann Datei, wann Chat, Vorlage für die drei Sätze,
+  Regeln fürs Nachbessern, Verbote und Prüfliste vor dem Absenden.
+- Tests: `planmitgabe` auf die neuen Deckel umgestellt, neuer Fall K18 in `artefakt.test.mjs` für den kurzen Hinweis.
+
+Offen: `tools/groesse.test.mjs` meldet weiter zwei Altlasten über der Grenze (`server/main.ts` 1949/1889,
+`web/src/proto.ts` 973/912) — Wachstum kam beim Zusammenführen des Hauptzweigs, nicht aus diesem Schritt.
