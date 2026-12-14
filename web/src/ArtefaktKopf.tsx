@@ -26,6 +26,8 @@ export type KopfProps = {
   onZurueck: () => void;
   onBibliothek: () => void;
   onChat: () => void;
+  // Das Ausgabemenü (PDF, PNG, PowerPoint) reicht die Leinwand herein; die Kopfleiste kennt nur seinen Platz.
+  ausgabe?: React.ReactNode;
   // Eigenes Whiteboard öffnen: eine freie Fläche für Skizzen, unabhängig von dieser Vorschau.
   onBoard?: () => void;
   onInDenChat: () => void;
@@ -48,6 +50,7 @@ export function ArtefaktKopf(p: KopfProps) {
       {p.fassungen.map((nr) => (
         <button key={nr} onClick={() => p.onFassung(nr)} aria-pressed={nr === p.nr} title={'Fassung ' + nr + ' zeigen'} style={css(chip(nr === p.nr))}>v{nr}</button>
       ))}
+      {p.ausgabe}
       <button onClick={p.onNeu} title="Neu laden" style={css(btn)}>Neu laden</button>
       <button onClick={p.onKopieren} title="Quelltext in die Zwischenablage" style={css(btn)}>Quelltext</button>
       <button onClick={p.onTab} title="In einem eigenen Tab öffnen. Dort gilt die Abschottung des Rahmens nicht: nur zum Prüfen eigener Vorschauen." style={css(btn)}>Neuer Tab</button>

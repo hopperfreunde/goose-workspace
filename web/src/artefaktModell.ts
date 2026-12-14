@@ -78,6 +78,24 @@ const WACHE = [
   '})();<' + '/script>',
 ].join('\n');
 
+// Tailwind für die Ausgabe: Der Wegwerf-Browser des Servers hat kein /artefakt/tailwind.js, deshalb kommt es aus dem Netz.
+const TAILWIND_NETZ = '<script src="https://cdn.tailwindcss.com"><' + '/script>';
+
+// Die Seite für die Ausgabe (PDF, PNG): dasselbe Aussehen wie in der Vorschau, aber ohne die Skripte zum
+// Mitmachen, Gestalten und Melden. Die gehören zur Leinwand, nicht in eine Datei zum Weitergeben.
+export function baueAusgabeseite(code: string, art = ''): string {
+  const quelle = String(code || '');
+  const jsx = art === 'react' || art === 'jsx' || istJsx(quelle);
+  if (/<!doctype|<html[\s>]/i.test(quelle)) return quelle;
+  const eigenes = /<style[\s>]|<link[^>]+stylesheet/i.test(quelle);
+  const tw = !eigenes && !/tailwindcss|tailwind\.config/i.test(quelle) && /class(Name)?\s*=/.test(quelle) ? TAILWIND_NETZ + '\n' : '';
+  if (jsx) {
+    return '<!doctype html><html lang="de"><head>' + KOPF + tw + GRUND + '</head><body>\n<div id="root"></div>\n'
+      + REACT + '\n<script type="text/babel" data-presets="react,env">\n' + ohneImporte(quelle) + '\n</' + 'script>\n</body></html>';
+  }
+  return '<!doctype html><html lang="de"><head>' + KOPF + tw + GRUND + '</head><body>\n' + quelle + '\n</body></html>';
+}
+
 // Bausteine, die im Modell oft vorne stehen, im Rahmen aber nicht laufen: React und ReactDOM liegen dort schon bereit.
 // Ohne diese Zeilen bricht der übersetzte Code beim Start ab (require gibt es im Rahmen nicht).
 export function ohneImporte(code: string): string {

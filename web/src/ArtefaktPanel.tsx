@@ -21,6 +21,7 @@ import { sende, anAlle, nadeln, auffrischen, type Auffrisch } from './artefaktRa
 import { merkeLage, type GestaltAenderung } from './artefaktGestaltWerte.ts';
 import { verbindeRahmen } from './artefaktNachrichten.ts';
 import { ArtefaktFolien } from './ArtefaktFolien';
+import { ArtefaktAusgabe } from './ArtefaktAusgabe';
 import { istFolienArt, leseFolien } from './artefaktFolienDaten';
 import { folienHtml } from './artefaktFolienHtml';
 import { ArtefaktBoard } from './ArtefaktBoard';
@@ -65,6 +66,8 @@ export function ArtefaktPanel({ chatId, projektId, events, want, notify, setDraf
   const [schublade, setSchublade] = useState(false);
   const [uebernehmen, setUebernehmen] = useState<'ruhe' | 'laeuft' | 'fertig'>('ruhe');
   const [aktivNr, setAktivNr] = useState(0);
+  // Die offene Folie, damit die Ausgabe das Bild genau dieser Seite macht.
+  const [folienSeite, setFolienSeite] = useState(0);
   // Die Bibliothek sammelt sich still im Hintergrund; geöffnet wird sie als Schubfach über der Leinwand.
   const [bibOffen, setBibOffen] = useState(false);
   const [bibZaehler, setBibZaehler] = useState(0);
@@ -296,13 +299,14 @@ export function ArtefaktPanel({ chatId, projektId, events, want, notify, setDraf
         fremdAus={fremd ? fremd.aus : null} gesammelt={gesammelt} vorhaben={uebernehmen} vorhabenMoeglich={!!projektFuerVorhaben}
         schmal={schmal} schublade={schublade} onFassung={(n) => setFassungen((m) => ({ ...m, [merke]: n }))} onNeu={() => setNonce((n) => n + 1)}
         onKopieren={kopieren} onTab={neuerTab} onVorhaben={alsVorhaben} onZurueck={() => setFremd(null)} onBibliothek={() => setBibOffen(true)}
-        onChat={() => setSchublade((x) => !x)} onInDenChat={inDenChat} onClose={onClose} onBoard={neuesBoard} />
+        onChat={() => setSchublade((x) => !x)} onInDenChat={inDenChat} onClose={onClose} onBoard={neuesBoard}
+        ausgabe={<ArtefaktAusgabe titel={a.titel} art={a.art} code={f.code} folie={folienSeite} notify={notify} />} />
 
       <ArtefaktFehler fehler={fehler} titel={a.titel} fassung={f.nr} onAusblenden={() => setFehler(null)}
         onAnChat={setDraft ? (t) => { setDraft(t); notify('Der Fehlerbericht liegt in der Eingabe'); } : undefined} />
 
       {folien ? (
-        <ArtefaktFolien titel={a.titel} code={f.code} nr={f.nr} schmal={schmal}
+        <ArtefaktFolien titel={a.titel} code={f.code} nr={f.nr} schmal={schmal} onSeite={setFolienSeite}
           onAuftrag={(t) => { if (!setDraft) { notify('Bitte im Chat darum bitten, dann erscheint die Vorschau hier.'); return; } setDraft(t); notify('Der Auftrag liegt in der Eingabe, du kannst ihn losschicken'); }} />
       ) : (
       <ArtefaktBuehne artefakt={a} seiten={seiten} nr={nr} nebeneinander={nebeneinander} geraet={geraet} zoom={zoom} versatz={versatz}

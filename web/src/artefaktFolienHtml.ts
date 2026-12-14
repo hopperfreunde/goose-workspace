@@ -83,15 +83,20 @@ const CSS = [
   '@page{size:1280px 720px;margin:0}',
 ].join('\n');
 
-export function folienHtml(satz: Foliensatz, titel = ''): string {
+// druck: für PDF und PNG. Dann keine Skalierung im Fenster, kein dunkler Grund und kein Schatten –
+// die Blätter stehen in ihrer vollen Größe von 1280 × 720, eine Seite je Blatt.
+const DRUCK_CSS = 'body{background:#fff}.buehne{padding:0;gap:0;display:block}.blatt{box-shadow:none;margin:0}';
+
+export function folienHtml(satz: Foliensatz, titel = '', o: { druck?: boolean } = {}): string {
   const anzahl = satz.folien.length;
   const koerper = satz.folien.map((f, i) => blatt(f, i, anzahl, satz)).join('\n');
-  return '<!doctype html><html lang="de"><head><meta charset="utf-8"><title>' + esc(titel || satz.titel) + '</title>'
-    + '<meta name="viewport" content="width=device-width,initial-scale=1"><style>' + CSS + '</style></head>'
-    + '<body><div class="buehne">' + koerper + '</div>'
-    + '<script>(function(){function skal(){var b=document.body.clientWidth-24;'
+  const druck = o.druck === true;
+  const skript = druck ? '' : '<script>(function(){function skal(){var b=document.body.clientWidth-24;'
     + 'var s=Math.min(1,b/1280);var bs=document.querySelectorAll(".blatt");'
     + 'for(var i=0;i<bs.length;i++){bs[i].style.transform="scale("+s+")";'
     + 'bs[i].style.marginBottom=(720*(s-1))+"px";}'
-    + '}skal();window.addEventListener("resize",skal);})();<' + '/script></body></html>';
+    + '}skal();window.addEventListener("resize",skal);})();<' + '/script>';
+  return '<!doctype html><html lang="de"><head><meta charset="utf-8"><title>' + esc(titel || satz.titel) + '</title>'
+    + '<meta name="viewport" content="width=device-width,initial-scale=1"><style>' + CSS + (druck ? DRUCK_CSS : '') + '</style></head>'
+    + '<body><div class="buehne">' + koerper + '</div>' + skript + '</body></html>';
 }

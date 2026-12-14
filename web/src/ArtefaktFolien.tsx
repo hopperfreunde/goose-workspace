@@ -12,6 +12,8 @@ export type FolienProps = {
   nr: number;
   schmal: boolean;
   onAuftrag: (text: string) => void;
+  // Meldet die offene Seite nach oben, damit die Ausgabe das Bild dieser Folie machen kann.
+  onSeite?: (i: number) => void;
 };
 
 const knopf = 'height:28px;min-width:28px;padding:0 9px;border:1px solid var(--bd);border-radius:8px;background:transparent;color:var(--tx);cursor:pointer;font-size:12.5px;';
@@ -22,7 +24,7 @@ const imFeld = (t: EventTarget | null) => {
   return /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName) || e.isContentEditable === true;
 };
 
-export function ArtefaktFolien({ titel, code, nr, schmal, onAuftrag }: FolienProps) {
+export function ArtefaktFolien({ titel, code, nr, schmal, onAuftrag, onSeite }: FolienProps) {
   const satz = useMemo(() => leseFolien(code), [code]);
   const anzahl = satz.folien.length;
   const [seite, setSeite] = useState(0);
@@ -35,6 +37,7 @@ export function ArtefaktFolien({ titel, code, nr, schmal, onAuftrag }: FolienPro
   // Neue Fassung, neues Blatt: Bei einer anderen Fassung wieder vorne anfangen.
   useEffect(() => { setSeite(0); setUebersicht(false); setVorlagen(false); }, [code, nr]);
   useEffect(() => { setSeite((s) => Math.max(0, Math.min(anzahl - 1, s))); }, [anzahl]);
+  useEffect(() => { onSeite?.(seite); }, [seite, onSeite]);
 
   // Das Blatt füllt die Fläche, ohne sie zu überragen.
   useEffect(() => {
