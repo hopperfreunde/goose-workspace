@@ -2,7 +2,8 @@
 // (ArtefaktBoard.tsx) überschaubar bleibt.
 import React from 'react';
 import { css } from './css';
-import { ARTEN, AUFRAEUMEN, beschreibe, type BoardArt, type BoardElement, type BoardStand } from './artefaktBoardDaten';
+import { ARTEN, beschreibe, type BoardArt, type BoardElement, type BoardStand } from './artefaktBoardDaten';
+import { AUFRAEUMEN } from './artefaktBoardAuftrag';
 
 export type BoardWerkzeug = 'zeiger' | 'hand' | BoardArt;
 export type { BoardStand };

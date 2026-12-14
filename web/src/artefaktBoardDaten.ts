@@ -146,7 +146,8 @@ export function runter(b: Board, id: string): Board {
   return { ...b, elemente: l };
 }
 
-const NAMEN: Record<BoardArt, string> = {
+// Die Namen der Arten, auch für Aufträge und Ebenenliste.
+export const NAMEN: Record<BoardArt, string> = {
   zettel: 'Zettel', text: 'Text', rechteck: 'Rechteck', ellipse: 'Ellipse',
   pfeil: 'Pfeil', linie: 'Linie', rahmen: 'Bereich', stift: 'Stiftstrich',
 };
@@ -206,94 +207,3 @@ export function pfad(el: BoardElement): string {
   for (let i = 2; i + 1 < p.length; i += 2) d += ' L ' + p[i] + ' ' + p[i + 1];
   return d;
 }
-
-// Feste JSON-Form für die Datenbank. Zahlen werden gerundet, damit kleine Zitterbewegungen keine
-// neuen Fassungen erzeugen.
-export function schreiben(b: Board): string {
-  const elemente = (b.elemente || []).map((e) => ({
-    id: String(e.id), art: e.art, x: Math.round(e.x), y: Math.round(e.y),
-    w: Math.round(e.w), h: Math.round(e.h),
-    ...(e.text != null ? { text: String(e.text) } : {}),
-    ...(e.farbe ? { farbe: String(e.farbe) } : {}),
-    ...(e.fuellung ? { fuellung: String(e.fuellung) } : {}),
-    ...(e.schrift ? { schrift: Math.round(e.schrift) } : {}),
-    ...(e.dicke ? { dicke: Math.round(e.dicke) } : {}),
-    ...(e.punkte && e.punkte.length ? { punkte: e.punkte.map((n) => Math.round(n)) } : {}),
-  }));
-  return JSON.stringify({ v: 1, titel: b.titel, breite: b.breite, hoehe: b.hoehe, grund: b.grund, elemente });
-}
-
-// Gelesen wird mit Vorsicht: Alte oder fremde Daten sollen die Fläche nicht lahmlegen.
-export function lesen(code: string): Board {
-  let roh: any = null;
-  try { roh = JSON.parse(String(code || '')); } catch { roh = null; }
-  if (!roh || typeof roh !== 'object') return leeresBoard();
-  const b = leeresBoard(String(roh.titel || 'Whiteboard'));
-  b.breite = zahl(roh.breite, 1600, 400, 6000);
-  b.hoehe = zahl(roh.hoehe, 1000, 300, 6000);
-  b.grund = /^#[0-9a-f]{3,8}$/i.test(String(roh.grund || '')) ? String(roh.grund) : '#ffffff';
-  const liste: BoardElement[] = [];
-  (Array.isArray(roh.elemente) ? roh.elemente : []).slice(0, 400).forEach((e: any, i: number) => {
-    if (!e || !ARTEN.some((a) => a.key === e.art)) return;
-    const el: BoardElement = {
-      id: String(e.id || 'e' + (i + 1)), art: e.art,
-      x: zahl(e.x, 0, -8000, 8000), y: zahl(e.y, 0, -8000, 8000),
-      w: zahl(e.w, 120, 1, 8000), h: zahl(e.h, 80, 1, 8000),
-    };
-    if (e.text != null) el.text = String(e.text).slice(0, 4000);
-    if (/^#[0-9a-f]{3,8}$/i.test(String(e.farbe || ''))) el.farbe = String(e.farbe);
-    if (/^#[0-9a-f]{3,8}$/i.test(String(e.fuellung || '')) || e.fuellung === 'transparent') el.fuellung = String(e.fuellung);
-    if (e.schrift) el.schrift = zahl(e.schrift, 16, 8, 96);
-    if (e.dicke) el.dicke = zahl(e.dicke, 3, 1, 40);
-    if (Array.isArray(e.punkte)) {
-      el.punkte = e.punkte.filter((n: any) => Number.isFinite(Number(n))).slice(0, 6000).map((n: any) => Math.round(Number(n)));
-    }
-    liste.push(el);
-  });
-  b.elemente = liste;
-  return b;
-}
-
-function zahl(v: any, aus: number, min: number, max: number): number {
-  const n = Math.round(Number(v));
-  return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : aus;
-}
-
-// Der Weg vom Board in den Chat: eine Skizze wird als Auftrag beschrieben, damit der Agent daraus
-// einen sauberen Entwurf bauen kann. Die Lage in Worten hilft, ohne dass ein Bild nötig wäre.
-export function alsAuftrag(b: Board, zusatz = ''): string {
-  const z: string[] = [];
-  z.push('Bitte baue aus dieser Skizze auf dem Whiteboard «' + b.titel + '» einen sauberen Entwurf.');
-  z.push('Schreibe das Ergebnis als Artefakt-Block mit dem Titel „' + b.titel + '“, damit es hier als Vorschau erscheint.');
-  z.push('');
-  z.push('Fläche: ' + b.breite + ' × ' + b.hoehe + ' Pixel. Oben links ist 0,0.');
-  z.push('');
-  if (b.elemente.length) {
-    z.push('## Was auf dem Board steht');
-    z.push('');
-    for (const e of b.elemente) {
-      const lage = 'bei x ' + Math.round(e.x) + ', y ' + Math.round(e.y) + ', ' + Math.round(e.w) + ' × ' + Math.round(e.h) + ' px';
-      if (e.art === 'stift') {
-        const p = punkteVon(e);
-        const anfang = p[0], ende = p[p.length - 1];
-        const von = anfang ? ' von (' + Math.round(anfang.x) + ',' + Math.round(anfang.y) + ')' : '';
-        const bis = ende ? ' bis (' + Math.round(ende.x) + ',' + Math.round(ende.y) + ')' : '';
-        z.push('- Stiftstrich mit ' + p.length + ' Punkten' + von + bis + ', Rahmen ' + lage);
-      } else {
-        z.push('- ' + NAMEN[e.art] + (e.text ? ' „' + kurzText(e.text, 120) + '“' : '') + ' ' + lage);
-      }
-    }
-    z.push('');
-  }
-  if (zusatz.trim()) { z.push('## Dazu'); z.push(''); z.push(zusatz.trim()); z.push(''); }
-  z.push('## Regeln');
-  z.push('');
-  z.push('- Die Anordnung der Skizze übernehmen: was links steht, steht links; was untereinander steht, bleibt untereinander.');
-  z.push('- Aus den Strichen eine echte Oberfläche machen: echte Abstände, lesbare Schrift, stimmige Farben statt der Skizzenfarben.');
-  z.push('- Erfundene Beispieldaten dürfen ergänzt werden, wo die Skizze nur Stichworte nennt.');
-  z.push('- Die Skizze selbst nicht mitbauen; sie ist die Vorlage, nicht das Ergebnis.');
-  return z.join('\n');
-}
-
-// Der Zusatz für «Skizze aufräumen»: Der Agent soll die Striche deuten, nicht abzeichnen.
-export const AUFRAEUMEN = 'Die Freihandstriche sind eine grobe Skizze. Erkenne, was gemeint ist – Kästen als Bereiche, Pfeile als Richtungen, Gekritzeltes als Beschriftung – und setze es als saubere Oberfläche um.';

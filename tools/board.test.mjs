@@ -7,9 +7,11 @@ import fs from 'node:fs/promises';
 
 const {
   leeresBoard, neuesElement, hinzu, ersetze, entferne, finde, schiebe, groesse,
-  hoch, runter, schreiben, lesen, alsAuftrag, beschreibe, normalisiere, rasten, KLEIN, RASTER,
-  stiftAus, stiftPunkt, punkteVon, pfad, AUFRAEUMEN,
+  hoch, runter, beschreibe, normalisiere, rasten, KLEIN, RASTER,
+  stiftAus, stiftPunkt, punkteVon, pfad,
 } = await import('../web/src/artefaktBoardDaten.ts');
+const { schreiben, lesen } = await import('../web/src/artefaktBoardForm.ts');
+const { alsAuftrag, AUFRAEUMEN } = await import('../web/src/artefaktBoardAuftrag.ts');
 
 // B1: Ein leeres Board ist bereit, und jedes Werkzeug legt ein Element an.
 {
@@ -149,7 +151,8 @@ process.env.GOOSE_UI_BROWSER_NOSANDBOX = '1';
     "import React, { useState } from 'react';",
     "import { createRoot } from 'react-dom/client';",
     "import { ArtefaktBoard } from '" + pfad(new URL('../web/src/ArtefaktBoard.tsx', import.meta.url)) + "';",
-    "import { alsAuftrag, leeresBoard, hinzu, neuesElement } from '" + pfad(new URL('../web/src/artefaktBoardDaten.ts', import.meta.url)) + "';",
+    "import { leeresBoard, hinzu, neuesElement } from '" + pfad(new URL('../web/src/artefaktBoardDaten.ts', import.meta.url)) + "';",
+    "import { alsAuftrag } from '" + pfad(new URL('../web/src/artefaktBoardAuftrag.ts', import.meta.url)) + "';",
     'function Test() {',
     "  const [b, setB] = useState(() => hinzu(leeresBoard('Lauf'), neuesElement('zettel', 100, 100, [])));",
     '  (window).__stand = b;',

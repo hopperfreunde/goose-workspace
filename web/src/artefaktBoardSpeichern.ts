@@ -2,7 +2,8 @@
 // Der Inhalt ist die feste JSON-Form aus artefaktBoardDaten.ts. Beim Bearbeiten wird derselbe Eintrag fortgeschrieben,
 // damit nicht bei jedem Tastendruck eine neue Fassung entsteht; auf Wunsch legt «Fassung» eine daneben an.
 import { api } from './api';
-import { leeresBoard, lesen, schreiben, type Board } from './artefaktBoardDaten';
+import { leeresBoard, type Board } from './artefaktBoardDaten';
+import { lesen, schreiben } from './artefaktBoardForm';
 import type { Artefakt } from './artefaktModell';
 
 // Ohne Chat (Bibliothek ohne ausgewählten Chat) landen Boards unter dieser Kennung.

@@ -21,7 +21,8 @@ import { sende, anAlle, nadeln, auffrischen, type Auffrisch } from './artefaktRa
 import { merkeLage, type GestaltAenderung } from './artefaktGestaltWerte.ts';
 import { verbindeRahmen } from './artefaktNachrichten.ts';
 import { ArtefaktBoard } from './ArtefaktBoard';
-import { alsAuftrag, type Board, type BoardStand } from './artefaktBoardDaten';
+import { type Board, type BoardStand } from './artefaktBoardDaten';
+import { alsAuftrag } from './artefaktBoardAuftrag';
 import { boardNeu, boardSpeichern, boardFassung, boardAusArtefakt, type BoardDaten } from './artefaktBoardSpeichern';
 import { LEERE_MASSE, istAusgang, type StilFeld } from './artefaktStilWerte';
 
