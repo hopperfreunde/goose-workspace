@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { css } from './css';
 import { BAUSTEINE, kurz, type Baustein, type Marker } from './artefaktLeinwand';
+import { kurzLage, type GestaltAenderung } from './artefaktGestaltWerte.ts';
 
 export type WerkzeugProps = {
   marker: Marker[];
@@ -17,9 +18,11 @@ export type WerkzeugProps = {
   onZurueck: () => void;
   onBaustein: (b: Baustein) => void;
   bausteine: Baustein[];
+  gestalt: GestaltAenderung[];
+  onGestaltWeg: (selector: string) => void;
 };
 
-type Reiter = 'marker' | 'fein' | 'bausteine' | null;
+type Reiter = 'marker' | 'fein' | 'bausteine' | 'aenderungen' | null;
 
 const knopf = 'height:28px;padding:0 10px;border:1px solid var(--bd);border-radius:8px;background:transparent;color:var(--tx);cursor:pointer;font-size:12px;';
 const chip = (an: boolean) => 'height:28px;padding:0 10px;border:1px solid ' + (an ? 'var(--acc)' : 'var(--bd)') + ';border-radius:8px;background:' + (an ? 'var(--acc)' : 'transparent') + ';color:' + (an ? 'var(--onacc)' : 'var(--tx)') + ';cursor:pointer;font-size:12px;';
@@ -108,6 +111,23 @@ export function ArtefaktWerkzeug(p: WerkzeugProps) {
             </>
           )}
 
+          {offen === 'aenderungen' && (
+            <>
+              <div style={css('font-weight:600')}>Angefasste Elemente</div>
+              <div style={css('color:var(--mu)')}>Was du im Gestaltungsmodus verschoben oder in der Größe verändert hast. Es geht als Auftrag in den Chat; der Quelltext bleibt unberührt.</div>
+              {p.gestalt.length === 0 && <div style={css('color:var(--mu)')}>Noch nichts angefasst. Werkzeug «Gestalten» wählen und ein Element ziehen oder an den Griffen skalieren.</div>}
+              {p.gestalt.map((a) => (
+                <div key={a.selector} style={css('border:1px solid var(--bd);border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:3px;background:var(--bg)')}>
+                  <div style={css('display:flex;align-items:center;gap:6px')}>
+                    <span style={css('flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:\'JetBrains Mono\',monospace;font-size:11.5px')}>{'<' + a.tag + '>' + (a.text ? ' ' + kurz(a.text, 24) : '')}</span>
+                    <button onClick={() => p.onGestaltWeg(a.selector)} title="Änderung zurücknehmen" aria-label="Änderung zurücknehmen" style={css('width:22px;height:22px;border:0;border-radius:6px;background:transparent;color:var(--mu);cursor:pointer')}>×</button>
+                  </div>
+                  <div style={css('color:var(--mu);font-size:11.5px')}>{kurzLage(a)}</div>
+                </div>
+              ))}
+            </>
+          )}
+
           {offen === 'bausteine' && (
             <>
               <div style={css('font-weight:600')}>Bausteine</div>
@@ -136,6 +156,7 @@ export function ArtefaktWerkzeug(p: WerkzeugProps) {
         {reiter('marker', 'Markieren' + (p.marker.length ? ' · ' + p.marker.length : ''))}
         {reiter('fein', 'Fein')}
         {reiter('bausteine', 'Bausteine' + (p.bausteine.length ? ' · ' + p.bausteine.length : ''))}
+        {reiter('aenderungen', 'Änderungen' + (p.gestalt.length ? ' · ' + p.gestalt.length : ''))}
       </div>
     </div>
   );

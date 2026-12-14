@@ -6,6 +6,7 @@ export type Artefakt = { key: string; titel: string; art: string; fassungen: Fas
 // Ein Stück des Chats, wie es buildTranscript liefert: 'user' trennt die Antworten, 'agent' trägt den Text.
 export type ChatStueck = { kind?: string; text?: string; ts?: number };
 import { MITMACH } from './artefaktMitarbeit.ts';
+import { GESTALTEN } from './artefaktGestalten.ts';
 
 const BLOCK = /```artefakt([^\n]*)\n([\s\S]*?)```/g;
 // Schlüssel aus dem Titel: derselbe Titel ergibt immer denselben Schlüssel, damit aus einer neuen Antwort eine Fassung wird.
@@ -121,7 +122,7 @@ export function baueSeite(code: string, art = ''): string {
 
   if (voll) {
     let seite = quelle;
-    const zugabe = KOPF + '\n' + tw + WACHE + '\n' + MITMACH + '\n';
+    const zugabe = KOPF + '\n' + tw + WACHE + '\n' + MITMACH + '\n' + GESTALTEN + '\n';
     if (/<head[^>]*>/i.test(seite)) seite = seite.replace(/<head[^>]*>/i, (m) => m + '\n' + zugabe);
     else if (/<html[^>]*>/i.test(seite)) seite = seite.replace(/<html[^>]*>/i, (m) => m + '\n<head>' + zugabe + '</head>');
     else seite = zugabe + seite;
@@ -130,11 +131,11 @@ export function baueSeite(code: string, art = ''): string {
 
   if (jsx) {
     return '<!doctype html><html lang="de"><head>' + KOPF + tw + GRUND + '</head><body>\n<div id="root"></div>\n'
-      + REACT + '\n' + WACHE + '\n' + MITMACH + '\n'
+      + REACT + '\n' + WACHE + '\n' + MITMACH + '\n' + GESTALTEN + '\n'
       + '<script type="text/babel" data-presets="react,env">\n' + ohneImporte(quelle) + '\n</' + 'script>\n' + STARTHILFE + '\n</body></html>';
   }
 
-  return '<!doctype html><html lang="de"><head>' + KOPF + tw + GRUND + '</head><body>\n' + quelle + '\n' + WACHE + '\n' + MITMACH + '\n</body></html>';
+  return '<!doctype html><html lang="de"><head>' + KOPF + tw + GRUND + '</head><body>\n' + quelle + '\n' + WACHE + '\n' + MITMACH + '\n' + GESTALTEN + '\n</body></html>';
 }
 
 // Text für die Vorhabenliste, wenn der Nutzer das Artefakt als Vorhaben übernimmt.

@@ -17,6 +17,8 @@ import { knopf as btn } from './artefaktStil';
 import { ArtefaktBibliothek } from './ArtefaktBibliothek';
 import { ArtefaktSchublade } from './ArtefaktSchublade';
 import * as bib from './artefaktBibliothek';
+import { sende, anAlle, nadeln, auffrischen, type Auffrisch } from './artefaktRahmen.ts';
+import { ausMeldung, merkeLage, type GestaltAenderung } from './artefaktGestaltWerte.ts';
 
 const SCHMAL = 1180;
 
@@ -48,6 +50,7 @@ export function ArtefaktPanel({ chatId, projektId, events, want, notify, setDraf
   const [texte, setTexte] = useState<TextAenderung[]>([]);
   const [bausteine, setBausteine] = useState<Baustein[]>([]);
   const [nonce, setNonce] = useState(0);
+  const [gestalt, setGestalt] = useState<GestaltAenderung[]>([]);
   const [fehler, setFehler] = useState<Fehler>(null);
   const [schmal, setSchmal] = useState(false);
   const [schublade, setSchublade] = useState(false);
@@ -99,9 +102,10 @@ export function ArtefaktPanel({ chatId, projektId, events, want, notify, setDraf
   // Beim Wechsel des Artefakts oder der Fassung beginnt die Sammlung von vorn: Markierungen gehören zu einer Fassung.
   useEffect(() => { setMarker([]); setTexte([]); setMarkierModus(false); setGestalten(false); setWahlIndex(0); setFehler(null); }, [merke, nr]);
 
-  const sende = (msg: any, i?: number) => { try { rahmen.current[i ?? idx.current]?.contentWindow?.postMessage(msg, '*'); } catch { /* Rahmen noch nicht bereit */ } };
-  const anAlle = (msg: any) => rahmen.current.forEach((r) => { try { r?.contentWindow?.postMessage(msg, '*'); } catch { /* egal */ } });
-  const nadeln = (liste: Marker[]) => anAlle({ gooseArtefakt: 'befehl', art: 'nadeln', marken: liste.map((m) => ({ nr: m.nr, selector: m.selector, notiz: m.notiz, text: m.text })) });
+  // Kurzformen: ohne Angabe geht ein Befehl an den gerade gewählten Rahmen.
+  const sendeAn = (msg: any, i?: number) => sende(rahmen, msg, i ?? idx.current);
+  const anAlleR = (msg: any) => anAlle(rahmen, msg);
+  const nadelnR = (liste: Marker[]) => nadeln(rahmen, liste);
 
   // Meldungen aus den Rahmen: angeklickte Elemente und Laufzeitfehler.
   useEffect(() => {
@@ -111,16 +115,30 @@ export function ArtefaktPanel({ chatId, projektId, events, want, notify, setDraf
       const i = rahmen.current.findIndex((r) => r && r.contentWindow === e.source);
       if (i < 0) return;
       if (d.gooseArtefakt === 'fehler') { setFehler({ art: String(d.art || 'Fehler'), text: String(d.text || '').slice(0, 1200) }); return; }
-      if (d.gooseArtefakt !== 'ziel') return;
-      if (idx.current !== i) setWahlIndex(i);
-      setMarker((alt) => {
-        const m: Marker = { nr: alt.length + 1, selector: String(d.selector || ''), tag: String(d.tag || ''), text: String(d.text || ''), notiz: '', masse: d.masse || { abstand: 0, ecken: 0, schrift: 14 }, stil: {} };
-        const liste = [...alt, m];
-        setTimeout(() => nadeln(liste), 0);
-        return liste;
-      });
-      setMarkierModus(false);
-      sende({ gooseArtefakt: 'befehl', art: 'markieren', an: false }, i);
+      if (d.gooseArtefakt === 'ziel') {
+        if (idx.current !== i) setWahlIndex(i);
+        setMarker((alt) => {
+          const m: Marker = { nr: alt.length + 1, selector: String(d.selector || ''), tag: String(d.tag || ''), text: String(d.text || ''), notiz: '', masse: d.masse || { abstand: 0, ecken: 0, schrift: 14 }, stil: {} };
+          const liste = [...alt, m];
+          setTimeout(() => nadelnR(liste), 0);
+          return liste;
+        });
+        setMarkierModus(false);
+        sendeAn({ gooseArtefakt: 'befehl', art: 'markieren', an: false }, i);
+        return;
+      }
+      if (d.gooseArtefakt === 'gestaltwahl') {
+        // nur anzeigen, was ausgewählt ist – Änderung kommt über 'aenderung'
+        return;
+      }
+      if (d.gooseArtefakt === 'aenderung') {
+        if (d.art === 'lage') {
+          setGestalt((alt) => merkeLage(alt, ausMeldung(d)));
+        } else if (d.art === 'text') {
+          textAendern(d.selector, d.altText || d.text || '', d.neuText || d.text || '');
+        }
+        return;
+      }
     };
     window.addEventListener('message', h);
     return () => window.removeEventListener('message', h);
@@ -129,41 +147,42 @@ export function ArtefaktPanel({ chatId, projektId, events, want, notify, setDraf
 
   // Nach jedem Laden eines Rahmens: Nadeln und Markiermodus nachreichen, sonst ginge die Sammlung beim Neuladen verloren.
   const bereit = (i: number) => {
-    try { rahmen.current[i]?.contentWindow?.postMessage({ gooseArtefakt: 'befehl', art: 'nadeln', marken: marker.map((m) => ({ nr: m.nr, selector: m.selector, notiz: m.notiz, text: m.text })) }, '*'); } catch { /* egal */ }
-    if (i === idx.current) {
-      sende({ gooseArtefakt: 'befehl', art: 'markieren', an: markierModus }, i);
-      marker.forEach((m) => { if (Object.keys(m.stil).length) sende({ gooseArtefakt: 'befehl', art: 'stil', selector: m.selector, werte: m.stil }, i); });
-      texte.forEach((t) => sende({ gooseArtefakt: 'befehl', art: 'text', selector: t.selector, text: t.neu }, i));
-    }
+    auffrischen(rahmen, i, { gewaehlt: i === idx.current, markieren: markierModus, gestalten: gestalten, marker, texte, gestalt });
   };
 
-  const markerSetzen = (liste: Marker[]) => { setMarker(liste); nadeln(liste); };
+  const markerSetzen = (liste: Marker[]) => { setMarker(liste); nadelnR(liste); };
   const notiz = (n: number, text: string) => markerSetzen(marker.map((m) => (m.nr === n ? { ...m, notiz: text } : m)));
   const weg = (n: number) => markerSetzen(marker.filter((m) => m.nr !== n).map((m, i) => ({ ...m, nr: i + 1 })));
   const stil = (n: number, feld: 'abstand' | 'ecken' | 'schrift', wert: number) => {
     const m = marker.find((x) => x.nr === n); if (!m) return;
     const stil2 = { ...m.stil, [feld]: wert };
     markerSetzen(marker.map((x) => (x.nr === n ? { ...x, stil: stil2 } : x)));
-    sende({ gooseArtefakt: 'befehl', art: 'stil', selector: m.selector, werte: { [feld]: wert } });
+    sendeAn({ gooseArtefakt: 'befehl', art: 'stil', selector: m.selector, werte: { [feld]: wert } });
   };
   const textAendern = (selector: string, alt: string, neu: string) => {
     const ohne = texte.filter((t) => t.selector !== selector);
     setTexte(neu === alt ? ohne : [...ohne, { selector, alt, neu }]);
-    sende({ gooseArtefakt: 'befehl', art: 'text', selector, text: neu });
+    sendeAn({ gooseArtefakt: 'befehl', art: 'text', selector, text: neu });
   };
   const zurueck = () => {
-    anAlle({ gooseArtefakt: 'befehl', art: 'zurueck' });
-    setMarker(marker.map((m) => ({ ...m, stil: {} }))); setTexte([]); setMarkierModus(false);
+    anAlleR({ gooseArtefakt: 'befehl', art: 'zurueck' });
+    anAlleR({ gooseArtefakt: 'befehl', art: 'gestaltenZurueck' });
+    setMarker(marker.map((m) => ({ ...m, stil: {} }))); setTexte([]); setMarkierModus(false); setGestalt([]);
   };
-  const markieren = (an: boolean) => { setMarkierModus(an); if (an) setGestalten(false); sende({ gooseArtefakt: 'befehl', art: 'markieren', an }); };
+  // Eine einzelne Lage zurücknehmen: Die Vorschau springt an ihren Platz, die Liste verliert den Eintrag.
+  const gestaltWeg = (selector: string) => {
+    setGestalt((l) => l.filter((x) => x.selector !== selector));
+    sendeAn({ gooseArtefakt: 'befehl', art: 'gestaltZurueckEin', selector });
+  };
+  const markieren = (an: boolean) => { setMarkierModus(an); if (an) setGestalten(false); sendeAn({ gooseArtefakt: 'befehl', art: 'markieren', an }); };
   // Gestalten: Die Fläche im Rahmen nimmt die Maus an und meldet Verschiebungen und Größen zurück.
-  const gestaltenAn = (an: boolean) => { setGestalten(an); if (an) setMarkierModus(false); anAlle({ gooseArtefakt: 'befehl', art: 'gestalten', an }); };
+  const gestaltenAn = (an: boolean) => { setGestalten(an); if (an) setMarkierModus(false); anAlleR({ gooseArtefakt: 'befehl', art: 'gestalten', an }); };
   const baustein = (b: Baustein) => setBausteine((l) => (l.some((x) => x.key === b.key) ? l.filter((x) => x.key !== b.key) : [...l, b]));
   // Die zuletzt markierte Stelle steht in der Feinjustierung oben; sie ist die, an der gerade gearbeitet wird.
   useEffect(() => { if (marker.length) setAktivNr(marker[marker.length - 1].nr); }, [marker.length]);
   const aktiv = marker.find((m) => m.nr === aktivNr) || marker[0] || null;
 
-  const auftrag = (): string => (a && f ? baueAuftrag({ titel: a.titel, nr: f.nr, react: a.art === 'react', marker, texte, bausteine }) : '');
+  const auftrag = (): string => (a && f ? baueAuftrag({ titel: a.titel, nr: f.nr, react: a.art === 'react', marker, texte, bausteine, gestalt }) : '');
   const inDenChat = () => {
     const t = auftrag();
     if (!t) return;
@@ -225,8 +244,9 @@ export function ArtefaktPanel({ chatId, projektId, events, want, notify, setDraf
         onNebeneinander={setNebeneinander} onBereit={bereit}
         gestalten={gestalten} onGestalten={gestaltenAn} onMarkieren={markieren} />
 
-      <ArtefaktWerkzeug marker={marker} aktiv={aktiv} markierModus={markierModus} texte={texte} bausteine={bausteine}
-        onMarkieren={markieren} onNotiz={notiz} onWeg={weg} onStil={stil} onText={textAendern} onZurueck={zurueck} onBaustein={baustein} />
+      <ArtefaktWerkzeug marker={marker} aktiv={aktiv} markierModus={markierModus} texte={texte} bausteine={bausteine} gestalt={gestalt}
+        onMarkieren={markieren} onNotiz={notiz} onWeg={weg} onStil={stil} onText={textAendern} onZurueck={zurueck} onBaustein={baustein}
+        onGestaltWeg={gestaltWeg} />
 
       {schubfach}
 

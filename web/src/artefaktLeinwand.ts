@@ -8,6 +8,7 @@ export type Stil = { abstand?: number; ecken?: number; schrift?: number };
 export type Marker = { nr: number; selector: string; tag: string; text: string; notiz: string; masse: Masse; stil: Stil };
 export type TextAenderung = { selector: string; alt: string; neu: string };
 export type Baustein = { key: string; name: string; zweck: string; code: string };
+import { gestaltAbschnitt, type GestaltAenderung } from './artefaktGestaltWerte.ts';
 
 export const ZOOM_MIN = 0.2;
 export const ZOOM_MAX = 2.5;
@@ -78,7 +79,7 @@ export function beschreibe(m: Marker): string {
 
 // Der Auftrag an den Chat. Er nennt Fassung und Titel, damit die Antwort als neue Fassung desselben Artefakts gilt,
 // und fasst alles zusammen, was in der Leinwand gesammelt wurde.
-export function baueAuftrag(o: { titel: string; nr: number; react: boolean; marker: Marker[]; texte: TextAenderung[]; bausteine: Baustein[] }): string {
+export function baueAuftrag(o: { titel: string; nr: number; react: boolean; marker: Marker[]; texte: TextAenderung[]; bausteine: Baustein[]; gestalt?: GestaltAenderung[] }): string {
   const z: string[] = [];
   z.push('Bitte überarbeite das Artefakt «' + o.titel + '» (bisher Fassung v' + o.nr + ') und schreibe es als neuen Block neu:');
   z.push('Schreibe das Ergebnis wieder als Artefakt-Block mit demselben Titel „' + o.titel + '“, damit es hier als neue Fassung erscheint.');
@@ -89,6 +90,7 @@ export function baueAuftrag(o: { titel: string; nr: number; react: boolean; mark
     z.push('');
     mark.forEach((m) => { z.push(beschreibe(m)); z.push(''); });
   }
+  z.push(...gestaltAbschnitt(o.gestalt || []));
   if (o.texte.length) {
     z.push('## Texte');
     z.push('');
@@ -112,6 +114,7 @@ export function baueAuftrag(o: { titel: string; nr: number; react: boolean; mark
   z.push('## Regeln');
   z.push('');
   z.push('- Alles, was oben nicht genannt ist, bleibt unverändert: Aufbau, Farben, Texte und Beispieldaten.');
+  z.push('- Angefasste Elemente bekommen Lage und Größe als feste Werte (CSS), ohne ihr übriges Aussehen zu ändern; die Verschiebung wird nicht als negatives Außenmaß nachgebaut.');
   z.push('- ' + (o.react ? 'Es bleibt React (JSX). Der Block läuft ohne Importe, React liegt bereit.'
     : 'Es bleibt eine HTML-Seite mit Tailwind-Klassen.'));
   z.push('- Die Beschriftungen der Werkzeuge nicht mitbauen; sie gehören zur Vorschau, nicht zur Seite.');

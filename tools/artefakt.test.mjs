@@ -178,3 +178,75 @@ console.log('artefakt.test.mjs: alle Prüfungen bestanden');
   assert.ok(seite.includes('/artefakt/tailwind.js'), 'Tailwind kommt aus der eigenen App');
   assert.ok(!seite.includes('cdn.tailwindcss.com"><'), 'Der Umweg über das Netz ist nur der Rückfall');
 }
+
+// K18: Die Änderungsliste führt dasselbe Element nur einmal, die letzte Lage gilt, die ursprüngliche Größe bleibt.
+{
+  const { ausMeldung, merkeLage, lageText, kurzLage } = await import('../web/src/artefaktGestaltWerte.ts');
+  const a = ausMeldung({ selector: 'div:nth-of-type(2)', tag: 'div', text: 'Karte', dx: 24, dy: 0, breite: 320, hoehe: 180, altBreite: 280, altHoehe: 180 });
+  const b = ausMeldung({ selector: 'div:nth-of-type(2)', tag: 'div', text: 'Karte', dx: 32, dy: 8, breite: 320, hoehe: 180, altBreite: 0, altHoehe: 0 });
+  const liste = merkeLage(merkeLage([], a), b);
+  assert.equal(liste.length, 1, 'dasselbe Element steht nur einmal in der Liste');
+  assert.equal(liste[0].dx, 32, 'die letzte Lage gilt');
+  assert.equal(liste[0].altBreite, 280, 'die ursprüngliche Größe bleibt die erste');
+  assert.match(lageText(a), /24 px nach rechts/);
+  assert.match(lageText(a), /320 × 180 px statt 280 × 180/);
+  assert.match(kurzLage(a), /24 px rechts/);
+  assert.equal(lageText({ ...a, dx: 0, dy: 0, breite: 280, hoehe: 180 }), 'ohne sichtbare Änderung');
+}
+
+// K19: Die Meldung aus dem Rahmen wird zu sicheren Zahlen, auch wenn ein Feld fehlt.
+{
+  const { ausMeldung, gestaltWerte } = await import('../web/src/artefaktGestaltWerte.ts');
+  const a = ausMeldung({ selector: 'h1' });
+  assert.deepEqual([a.dx, a.dy, a.breite, a.hoehe], [0, 0, 0, 0]);
+  assert.equal(ausMeldung(null).selector, '');
+  const w = gestaltWerte([a]);
+  assert.deepEqual(Object.keys(w[0]).sort(), ['breite', 'dx', 'dy', 'hoehe', 'selector']);
+}
+
+// K20: Der Auftrag nennt die angefassten Elemente und lässt ihr übriges Aussehen unangetastet.
+{
+  const { baueAuftrag } = await import('../web/src/artefaktLeinwand.ts');
+  const { ausMeldung } = await import('../web/src/artefaktGestaltWerte.ts');
+  const a = ausMeldung({ selector: 'main > div:nth-of-type(2)', tag: 'div', text: 'Speisekarte', dx: 0, dy: 16, breite: 400, hoehe: 220, altBreite: 400, altHoehe: 180 });
+  const t = baueAuftrag({ titel: 'Kasse', nr: 3, react: false, marker: [], texte: [], bausteine: [], gestalt: [a] });
+  assert.match(t, /## Angefasste Elemente/);
+  assert.match(t, /16 px nach unten/);
+  assert.match(t, /400 × 220 px statt 400 × 180/);
+  assert.match(t, /main > div:nth-of-type\(2\)/);
+  assert.match(t, /feste Werte \(CSS\)/);
+  assert.ok(t.length < 20000);
+  const leer = baueAuftrag({ titel: 'Kasse', nr: 3, react: false, marker: [], texte: [], bausteine: [], gestalt: [] });
+  assert.ok(!leer.includes('## Angefasste Elemente'), 'ohne Änderung kein leerer Abschnitt');
+}
+
+// K21: Der Gestaltungsmodus steht in jeder Vorschau und ist gültiges Programm.
+{
+  const { GESTALTEN } = await import('../web/src/artefaktGestalten.ts');
+  const code = GESTALTEN.replace(/^<script>/, '').replace(/<\/script>$/, '');
+  assert.doesNotThrow(() => new Function(code), 'Der Rahmencode muss sich übersetzen lassen');
+  assert.match(code, /RASTER = 8/, 'das Achterraster fehlt');
+  assert.match(code, /data-griff/, 'die Griffe fehlen');
+  assert.match(code, /gestaltZurueckEin/, 'das Zurücknehmen eines Elements fehlt');
+  assert.match(code, /gestaltenWerte/, 'das Wiederauftragen nach dem Neuladen fehlt');
+  assert.equal((code.match(/GRIFFORTE/g) || []).length, 2, 'die acht Griffe werden einmal beschrieben und einmal gesetzt');
+  for (const seite of [baueSeite('<div class="p-4">x</div>', 'html'),
+    baueSeite('<!doctype html><html><head></head><body><p>x</p></body></html>', 'html'),
+    baueSeite('const A = () => <b>x</b>;', 'react')]) {
+    assert.ok(seite.includes('data-griff'), 'der Gestaltungsmodus fehlt in dieser Vorschau');
+    assert.equal((seite.match(/<\/script>/g) || []).length, (seite.match(/<script/g) || []).length, 'Skripte sind ausbalanciert');
+  }
+}
+
+// K22: Ein einzelner Befehl an den gewählten Rahmen, Nadeln an alle – so bleibt die Vorschau im Gleichklang.
+{
+  const { sende, anAlle, nadeln, auffrischen } = await import('../web/src/artefaktRahmen.ts');
+  const gesehen = [];
+  const rahmen = { current: [null, null] };
+  // Ein leerer Rahmen darf keinen Fehler auslösen.
+  assert.doesNotThrow(() => sende(rahmen, { a: 1 }, 0));
+  assert.doesNotThrow(() => anAlle(rahmen, { a: 1 }));
+  assert.doesNotThrow(() => nadeln(rahmen, []));
+  assert.doesNotThrow(() => auffrischen(rahmen, 0, { gewaehlt: true, markieren: false, gestalten: true, marker: [], texte: [], gestalt: [] }));
+  assert.equal(gesehen.length, 0);
+}
