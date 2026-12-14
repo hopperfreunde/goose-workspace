@@ -36,6 +36,14 @@ export function ArtefaktBibliothek(p: BibliothekProps) {
     return () => { weg = true; clearTimeout(t); };
   }, [p.offen, frage, p.zaehler]);
 
+  // Escape schließt das Schubfach, wie man es von Überlagerungen kennt.
+  useEffect(() => {
+    if (!p.offen) return;
+    const taste = (e: KeyboardEvent) => { if (e.key === 'Escape') p.onSchliessen(); };
+    window.addEventListener('keydown', taste);
+    return () => window.removeEventListener('keydown', taste);
+  }, [p.offen, p.onSchliessen]);
+
   if (!p.offen) return null;
 
   const oeffnen = async (g: bib.Gruppe) => {

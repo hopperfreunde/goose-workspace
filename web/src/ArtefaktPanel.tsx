@@ -193,14 +193,13 @@ export function ArtefaktPanel({ chatId, projektId, events, want, notify, setDraf
     setBibOffen(false);
   };
   const vorschlag = (t: string) => { if (!setDraft) { notify('Bitte im Chat darum bitten, dann erscheint die Vorschau hier.'); return; } setDraft(t); notify('Der Auftrag liegt in der Eingabe, du kannst ihn losschicken'); };
-  if (!chatId) return <div style={css('padding:16px;font-size:13px;color:var(--mu)')}>Die Vorschau gehört zu einem Chat. Wähle links einen Chat.</div>;
   const schubfach = (
     <ArtefaktBibliothek offen={bibOffen} chatId={chatId} onSchliessen={() => setBibOffen(false)} zaehler={bibZaehler}
       notify={notify} onOeffnen={bibOeffnen} />
   );
   if (!a || !f) return (
     <div style={css('display:flex;flex-direction:column;flex:1 1 0;min-height:0;position:relative')}>
-      <ArtefaktLeer onVorschlag={vorschlag} onClose={onClose} onBibliothek={() => setBibOffen(true)} />
+      <ArtefaktLeer onVorschlag={vorschlag} onClose={onClose} onBibliothek={() => setBibOffen(true)} ohneChat={!chatId} />
       {schubfach}
     </div>
   );

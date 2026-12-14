@@ -21,7 +21,7 @@ const VORSCHLAEGE: { knopf: string; text: string }[] = [
   },
 ];
 
-export function ArtefaktLeer({ onVorschlag, onClose, onBibliothek }: { onVorschlag: (t: string) => void; onClose?: () => void; onBibliothek?: () => void }) {
+export function ArtefaktLeer({ onVorschlag, onClose, onBibliothek, ohneChat }: { onVorschlag: (t: string) => void; onClose?: () => void; onBibliothek?: () => void; ohneChat?: boolean }) {
   return (
     <div style={css('flex:1 1 0;min-height:0;overflow:auto;display:flex;flex-direction:column')}>
       <div style={css('display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--bd)')}>
@@ -38,13 +38,14 @@ export function ArtefaktLeer({ onVorschlag, onClose, onBibliothek }: { onVorschl
             </svg>
           </div>
           <div>
-            <div style={css('font-size:15px;font-weight:600')}>Hier entstehen die Vorschauen aus diesem Chat</div>
+            <div style={css('font-size:15px;font-weight:600')}>{ohneChat ? 'Die Leinwand gehört zu einem Chat' : 'Hier entstehen die Vorschauen aus diesem Chat'}</div>
             <div style={css('margin-top:6px;font-size:13px;color:var(--mu)')}>
-              Diese Fläche ist immer da, auch wenn noch nichts gebaut ist. Bittet man im Chat um eine Oberfläche, eine Seite oder einen Prototyp,
-              schreibt Goose einen Block mit dem Kennzeichen „artefakt“. Er erscheint dann hier als lebendige Seite, in der man klicken, tippen und blättern kann.
+              {ohneChat
+                ? 'Wähle links einen Chat, dann liegt seine Vorschau hier auf der Leinwand. Was schon gebaut wurde, findest du in der Bibliothek, auch aus anderen Chats.'
+                : 'Diese Fläche ist immer da, auch wenn noch nichts gebaut ist. Bittet man im Chat um eine Oberfläche, eine Seite oder einen Prototyp, schreibt Goose einen Block mit dem Kennzeichen „artefakt“. Er erscheint dann hier als lebendige Seite, in der man klicken, tippen und blättern kann.'}
             </div>
           </div>
-          <div style={css('display:flex;flex-direction:column;gap:8px')}>
+          {!ohneChat && <div style={css('display:flex;flex-direction:column;gap:8px')}>
             <div style={css('font-size:12px;font-weight:600')}>Oder gleich einen Vorschlag in die Eingabe legen</div>
             <div style={css('display:flex;flex-wrap:wrap;gap:6px')}>
               {VORSCHLAEGE.map((w) => (
@@ -60,7 +61,7 @@ export function ArtefaktLeer({ onVorschlag, onClose, onBibliothek }: { onVorschl
                 Schon gebaute Vorschauen aus anderen Chats liegen in der <button onClick={onBibliothek} style={css('border:0;background:transparent;color:var(--acc);cursor:pointer;font-size:11.5px;padding:0;text-decoration:underline')}>Bibliothek</button>.
               </div>
             )}
-          </div>
+          </div>}
         </div>
       </div>
     </div>
