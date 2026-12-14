@@ -8,6 +8,7 @@ import fs from 'node:fs/promises';
 const {
   leeresBoard, neuesElement, hinzu, ersetze, entferne, finde, schiebe, groesse,
   hoch, runter, schreiben, lesen, alsAuftrag, beschreibe, normalisiere, rasten, KLEIN, RASTER,
+  stiftAus, stiftPunkt, punkteVon, pfad, AUFRAEUMEN,
 } = await import('../web/src/artefaktBoardDaten.ts');
 
 // B1: Ein leeres Board ist bereit, und jedes Werkzeug legt ein Element an.
@@ -87,6 +88,29 @@ const {
   assert.match(t, /Schreibe das Ergebnis als Artefakt-Block mit dem Titel „Anmeldung“/);
 }
 
+// B5b: Der Stift sammelt Punkte, der Rahmen wächst mit, und alles übersteht Speichern und Lesen.
+{
+  let el = stiftAus([{ x: 100, y: 100 }, { x: 120, y: 110 }]);
+  assert.equal(el.art, 'stift');
+  assert.deepEqual([el.x, el.y, el.w, el.h], [100, 100, 20, 10], 'der Rahmen umschließt den Strich');
+  assert.deepEqual(el.punkte, [0, 0, 20, 10], 'die Punkte liegen am eigenen Ursprung');
+  assert.deepEqual(punkteVon(el).map((p) => [p.x, p.y]), [[100, 100], [120, 110]], 'die Punkte kommen heil zurück');
+  el = stiftPunkt(el, 80, 90);
+  assert.deepEqual([el.x, el.y, el.w, el.h], [80, 90, 40, 20], 'nach links wächst der Rahmen mit');
+  assert.equal(el.id, el.punkte ? el.id : '', 'die Kennung bleibt beim Wachsen erhalten');
+  assert.deepEqual(punkteVon(el).map((p) => [p.x, p.y]), [[100, 100], [120, 110], [80, 90]], 'alte Punkte wandern mit');
+  assert.match(pfad(el), /^M 20 10 L 40 20 L 0 0$/, 'der Pfad folgt den Punkten');
+  assert.match(beschreibe(el), /Stiftstrich \(3 Punkte\)/);
+
+  const roh = schreiben({ ...leeresBoard('Gekritzelt'), elemente: [el] });
+  assert.match(roh, /"punkte":\[20,10,40,20,0,0\]/, 'die Punkte stehen in der gespeicherten Form');
+  assert.deepEqual(lesen(roh).elemente[0], el, 'Hin und Zurück verliert keine Striche');
+
+  const b = { ...leeresBoard('Skizze'), elemente: [el] };
+  assert.match(alsAuftrag(b), /Stiftstrich mit 3 Punkten von \(100,100\) bis \(80,90\)/);
+  assert.match(alsAuftrag(b, AUFRAEUMEN), /Die Freihandstriche sind eine grobe Skizze/);
+}
+
 // B6: Anzeige ohne Browser: Werkzeuge, Ebenen und Elemente stehen im Markup.
 {
   const { build } = await import('esbuild');
@@ -125,11 +149,12 @@ process.env.GOOSE_UI_BROWSER_NOSANDBOX = '1';
     "import React, { useState } from 'react';",
     "import { createRoot } from 'react-dom/client';",
     "import { ArtefaktBoard } from '" + pfad(new URL('../web/src/ArtefaktBoard.tsx', import.meta.url)) + "';",
-    "import { leeresBoard, hinzu, neuesElement } from '" + pfad(new URL('../web/src/artefaktBoardDaten.ts', import.meta.url)) + "';",
+    "import { alsAuftrag, leeresBoard, hinzu, neuesElement } from '" + pfad(new URL('../web/src/artefaktBoardDaten.ts', import.meta.url)) + "';",
     'function Test() {',
     "  const [b, setB] = useState(() => hinzu(leeresBoard('Lauf'), neuesElement('zettel', 100, 100, [])));",
     '  (window).__stand = b;',
-    '  return <ArtefaktBoard board={b} onChange={(n) => { setB(n); (window).__stand = n; }} />;',
+    '  return <ArtefaktBoard board={b} onChange={(n) => { setB(n); (window).__stand = n; }}',
+    '    onAuftrag={(t) => { (window).__auftrag = alsAuftrag(b, t); }} />;',
     '}',
     "createRoot(document.getElementById('root')).render(<Test />);",
   ].join('\n'));
@@ -214,6 +239,38 @@ process.env.GOOSE_UI_BROWSER_NOSANDBOX = '1';
     const reihen = await b.js("[...document.querySelectorAll('[data-el]')].map(function (x) { return x.getAttribute('data-el'); })");
     assert.equal(reihen.length, 2);
     assert.equal(reihen[1], String((await stand()).elemente[1].id), 'die Zeichenreihenfolge stimmt nicht');
+  });
+
+  await t('Der Stift zeichnet einen freien Strich', async () => {
+    await b.js(`(function(){ var b = Array.from(document.querySelectorAll('button')).find(function (x) { return x.textContent.trim() === 'Stift'; });
+      if (!b) throw new Error('Stift-Knopf fehlt'); b.click(); return true; })()`);
+    await warte(60);
+    const r = await b.js(`(function(){ var f = document.querySelector('[data-brett]').parentElement.parentElement; var b = f.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height }; })()`);
+    const x0 = r.x + 40, y0 = r.y + 40;
+    await zeiger('pointerdown', `document.elementFromPoint(${x0}, ${y0})`, x0, y0);
+    for (const [dx, dy] of [[40, 10], [80, 40], [120, 30]]) {
+      await zeiger('pointermove', 'window', x0 + dx, y0 + dy);
+      await warte(30);
+    }
+    await zeiger('pointerup', 'window', x0 + 120, y0 + 30);
+    await warte();
+    const s = await stand();
+    const strich = s.elemente[s.elemente.length - 1];
+    assert.equal(strich.art, 'stift', 'es wurde kein Strich angelegt: ' + s.elemente.map((e) => e.art).join(', '));
+    assert.ok((strich.punkte || []).length >= 6, 'zu wenige Punkte: ' + (strich.punkte || []).length);
+    assert.ok(strich.w > 0 && strich.h > 0, 'der Rahmen des Strichs ist leer');
+    const text = await b.js('document.body.innerText');
+    assert.match(text, /Stiftstrich \(\d+ Punkte\)/, 'der Strich fehlt in der Ebenenliste');
+  });
+
+  await t('«Skizze aufräumen» legt einen Auftrag in die Eingabe', async () => {
+    await b.js(`(function(){ var b = Array.from(document.querySelectorAll('button')).find(function (x) { return x.textContent.trim() === 'Skizze aufräumen'; });
+      if (!b) throw new Error('Knopf «Skizze aufräumen» fehlt'); b.click(); return true; })()`);
+    await warte();
+    const t = await b.js('window.__auftrag || ""');
+    assert.match(t, /Whiteboard «Lauf»/);
+    assert.match(t, /Stiftstrich mit \d+ Punkten/);
+    assert.match(t, /Die Freihandstriche sind eine grobe Skizze/);
   });
 
   await b.stop();

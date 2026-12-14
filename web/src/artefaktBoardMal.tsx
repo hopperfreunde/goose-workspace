@@ -2,7 +2,7 @@
 // Reine Anzeige mit Auswahlrahmen und acht Griffen; das Ziehen und Skalieren rechnet ArtefaktBoard.tsx.
 import React from 'react';
 import { css } from './css';
-import { GRIFFE, type BoardElement, type Griff } from './artefaktBoardDaten';
+import { GRIFFE, pfad, type BoardElement, type Griff } from './artefaktBoardDaten';
 
 export type MalProps = {
   el: BoardElement;
@@ -73,18 +73,34 @@ function Inhalt({ el, bearbeitet, onText, onEnde }: { el: BoardElement; bearbeit
   );
 }
 
+// Ein Stiftstrich: Der Rahmen selbst lässt Klicks durch, damit er nicht die Fläche darunter verdeckt.
+// Anfassen kann man den Strich genau auf der Linie.
+function Strich(p: MalProps) {
+  const { el } = p;
+  const d = pfad(el);
+  return (
+    <svg width="100%" height="100%" viewBox={'0 0 ' + Math.max(1, el.w) + ' ' + Math.max(1, el.h)} preserveAspectRatio="none"
+      aria-hidden="true" style={{ position: 'absolute', left: 0, top: 0, overflow: 'visible', pointerEvents: 'none' }}>
+      <path d={d || 'M 0.5 0.5 l 0.5 0.5'} fill="none" stroke={el.farbe || '#0f172a'} strokeWidth={el.dicke || 3}
+        strokeLinecap="round" strokeLinejoin="round" style={{ pointerEvents: 'stroke', cursor: 'move' }}
+        onPointerDown={(e) => p.onRunter(e, el)} />
+    </svg>
+  );
+}
+
 export function BoardElementAnsicht(p: MalProps) {
   const { el } = p;
+  const striche = el.art === 'stift';
   return (
     <div data-el={el.id} onPointerDown={(e) => p.onRunter(e, el)} onDoubleClick={() => p.onDoppel(el)}
-      style={css('position:absolute;left:' + el.x + 'px;top:' + el.y + 'px;width:' + el.w + 'px;height:' + el.h + 'px;box-sizing:border-box;cursor:move;touch-action:none')}>
-      <Inhalt el={el} bearbeitet={p.bearbeitet} onText={p.onText} onEnde={p.onEnde} />
+      style={css('position:absolute;left:' + el.x + 'px;top:' + el.y + 'px;width:' + el.w + 'px;height:' + el.h + 'px;box-sizing:border-box;cursor:move;touch-action:none;pointer-events:' + (striche ? 'none' : 'auto'))}>
+      {striche ? <Strich {...p} /> : <Inhalt el={el} bearbeitet={p.bearbeitet} onText={p.onText} onEnde={p.onEnde} />}
       {p.gewaehlt && !p.bearbeitet && (
         <>
           <div style={css('position:absolute;inset:-2px;border:2px solid var(--acc);border-radius:8px;pointer-events:none')} />
           {GRIFFE.map((g) => (
             <div key={g} role="button" aria-label={'Größe ändern ' + g} data-griff={g} onPointerDown={(e) => { e.stopPropagation(); p.onGriff(e, el, g); }}
-              style={css('position:absolute;width:9px;height:9px;border:1.5px solid var(--acc);border-radius:2px;background:#fff;left:' + GRIFFLAGE[g].left + ';top:' + GRIFFLAGE[g].top + ';transform:translate(-50%,-50%);cursor:' + GRIFFLAGE[g].cursor)} />
+              style={css('position:absolute;width:9px;height:9px;border:1.5px solid var(--acc);border-radius:2px;background:#fff;pointer-events:auto;left:' + GRIFFLAGE[g].left + ';top:' + GRIFFLAGE[g].top + ';transform:translate(-50%,-50%);cursor:' + GRIFFLAGE[g].cursor)} />
           ))}
         </>
       )}

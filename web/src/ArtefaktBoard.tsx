@@ -1,12 +1,12 @@
-// Die Whiteboard-Fläche: zoomen, schieben, Formen ziehen, Elemente verschieben und skalieren,
-// Text ändern, Ebenen tauschen, zurücknehmen. Alles rechnet in Board-Koordinaten, damit Zoom
-// und Verschiebung der Ansicht die Lage der Elemente nicht verfälschen.
+// Die Whiteboard-Fläche: zoomen, schieben, Formen und Striche zeichnen, Elemente verschieben und
+// skalieren, Text ändern, Ebenen tauschen, zurücknehmen. Alles rechnet in Board-Koordinaten.
 import React, { useEffect, useRef, useState } from 'react';
 import { css } from './css';
 import {
-  hinzu, ersetze, entferne, finde, hoch, runter, groesse, schiebe, neuesElement, normalisiere, rasten,
-  KLEIN, RASTER, ARTEN, type Board, type BoardElement, type Griff,
+  hinzu, ersetze, entferne, hoch, runter, groesse, schiebe, neuesElement, normalisiere, rasten,
+  stiftAus, stiftPunkt, KLEIN, RASTER, type Board, type BoardElement, type Griff,
 } from './artefaktBoardDaten';
+import { begrenze, useBoardTasten } from './artefaktBoardTasten';
 import { BoardElementAnsicht } from './artefaktBoardMal';
 import { ArtefaktBoardKopf, BoardEbenen, BOARD_HILFE, type BoardStand, type BoardWerkzeug } from './ArtefaktBoardKopf';
 
@@ -19,18 +19,8 @@ export type BoardProps = {
   onSchliessen?: () => void;
   stand?: BoardStand;
   titel?: string;
-  // Schmale Geräte zeigen die Ebenenliste nicht dauerhaft, sondern auf Knopfdruck.
-  schmal?: boolean;
+  schmal?: boolean; // Schmale Geräte zeigen die Ebenenliste auf Knopfdruck statt dauerhaft.
 };
-
-const imFeld = (t: EventTarget | null) => {
-  const e = t as HTMLElement | null;
-  if (!e || !e.tagName) return false;
-  return /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName) || e.isContentEditable === true;
-};
-
-const ZOOM_MIN = 0.15, ZOOM_MAX = 3;
-const begrenze = (z: number) => Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Math.round(z * 100) / 100));
 
 export function ArtefaktBoard(p: BoardProps) {
   const [werkzeug, setWerkzeug] = useState<BoardWerkzeug>('zeiger');
@@ -106,6 +96,29 @@ export function ArtefaktBoard(p: BoardProps) {
 
     e.preventDefault();
     const start = nachBoard(e.clientX, e.clientY);
+
+    // Freihand: Ein Strich entsteht aus der Bewegung und wächst mit, statt bei jeder Bewegung neu zu beginnen.
+    if (werkzeug === 'stift') {
+      let stand = stiftAus([{ x: start.x, y: start.y }], board.elemente, '#0f172a', 3);
+      const basis = hinzu(board, stand);
+      aendern(basis);
+      setGewaehlt(stand.id);
+      let letzter = start;
+      const move = (ev: PointerEvent) => {
+        const pt = nachBoard(ev.clientX, ev.clientY);
+        if (Math.hypot(pt.x - letzter.x, pt.y - letzter.y) < 2) return;
+        letzter = pt;
+        stand = stiftPunkt(stand, pt.x, pt.y);
+        p.onChange(ersetze(basis, stand));
+      };
+      const up = () => {
+        window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+        setWerkzeug('zeiger');
+      };
+      window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+      return;
+    }
+
     const art = werkzeug;
     const roh = { ...neuesElement(art, start.x, start.y, board.elemente), w: 1, h: 1 };
     const basis = hinzu(board, roh);
@@ -191,35 +204,10 @@ export function ArtefaktBoard(p: BoardProps) {
   const zoomen = (f: number) => (f === 0 ? passend() : setZoom(begrenze(zoom * f)));
 
   // Tasten wie in einem Grafikprogramm; in Textfeldern gilt nichts davon.
-  useEffect(() => {
-    const runter2 = (e: KeyboardEvent) => {
-      if (imFeld(e.target)) return;
-      if (e.key === ' ') { if (!e.repeat) setLeer(true); e.preventDefault(); return; }
-      if (e.ctrlKey || e.metaKey) {
-        if (e.key.toLowerCase() === 'z') { e.preventDefault(); zurueck(); }
-        return;
-      }
-      const k = e.key.toLowerCase();
-      if (e.key === 'Escape') { setGewaehlt(''); setBearbeitet(''); setWerkzeug('zeiger'); return; }
-      if (e.key === 'Delete' || e.key === 'Backspace') { if (gewaehlt) { e.preventDefault(); weg(gewaehlt); } return; }
-      const treffer = ARTEN.find((a) => a.taste === k);
-      if (treffer) { setWerkzeug(treffer.key); return; }
-      if (k === 'v') { setWerkzeug('zeiger'); return; }
-      if (k === 'h') { setWerkzeug('hand'); return; }
-      if (e.key.startsWith('Arrow') && gewaehlt) {
-        const s = e.shiftKey ? 10 : 1;
-        const d = { ArrowLeft: [-s, 0], ArrowRight: [s, 0], ArrowUp: [0, -s], ArrowDown: [0, s] }[e.key] as [number, number] | undefined;
-        const el = finde(board, gewaehlt);
-        if (!d || !el) return;
-        e.preventDefault();
-        p.onChange(ersetze(board, { ...el, x: el.x + d[0], y: el.y + d[1] }));
-      }
-    };
-    const hoch2 = (e: KeyboardEvent) => { if (e.key === ' ') setLeer(false); };
-    window.addEventListener('keydown', runter2); window.addEventListener('keyup', hoch2);
-    return () => { window.removeEventListener('keydown', runter2); window.removeEventListener('keyup', hoch2); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [board, gewaehlt, zoom, versatz]);
+  useBoardTasten({
+    board, gewaehlt, onWerkzeug: setWerkzeug, onGewaehlt: setGewaehlt, onBearbeitet: setBearbeitet,
+    onLeer: setLeer, onZurueck: zurueck, onWeg: weg, onAendern: p.onChange,
+  });
 
   const cursor = zieht ? 'grabbing' : leer || werkzeug === 'hand' ? 'grab' : werkzeug === 'zeiger' ? 'default' : 'crosshair';
 
@@ -227,7 +215,8 @@ export function ArtefaktBoard(p: BoardProps) {
     <div style={css('display:flex;flex-direction:column;flex:1 1 0;min-height:0')}>
       <ArtefaktBoardKopf titel={p.titel || board.titel} werkzeug={werkzeug} zoom={zoom} stand={p.stand || 'ruhe'} undoTiefe={undoTiefe}
         onWerkzeug={setWerkzeug} onZoom={zoomen} onPassend={passend} onUndo={zurueck}
-        onSichern={() => p.onSichern?.()} onFassung={() => p.onFassung?.()} onAuftrag={() => p.onAuftrag?.('')} onSchliessen={p.onSchliessen} />
+        onSichern={() => p.onSichern?.()} onFassung={() => p.onFassung?.()} onAuftrag={(z) => p.onAuftrag?.(z || '')}
+        striche={board.elemente.filter((e) => e.art === 'stift').length} onSchliessen={p.onSchliessen} />
 
       <div style={css('display:flex;flex:1 1 0;min-height:0')}>
         <div style={css('flex:1 1 0;min-width:0;display:flex;flex-direction:column;min-height:0;position:relative')}>

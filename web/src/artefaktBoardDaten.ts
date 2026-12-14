@@ -4,11 +4,14 @@
 // Grundsatz wie bei den Artefakten: Das Board ist eine Skizze. Es wird gespeichert und kann als Auftrag
 // in den Chat gehen; der Quelltext einer Seite ändert sich dadurch nie von selbst.
 
-export type BoardArt = 'zettel' | 'text' | 'rechteck' | 'ellipse' | 'pfeil' | 'rahmen' | 'linie';
+export type BoardArt = 'zettel' | 'text' | 'rechteck' | 'ellipse' | 'pfeil' | 'rahmen' | 'linie' | 'stift';
 export type BoardElement = {
   id: string; art: BoardArt; x: number; y: number; w: number; h: number;
-  text?: string; farbe?: string; fuellung?: string; schrift?: number;
+  text?: string; farbe?: string; fuellung?: string; schrift?: number; dicke?: number;
+  // Beim Stift: die Punkte als flache Liste [x1,y1,x2,y2,…], gemessen vom eigenen linken oberen Rand.
+  punkte?: number[];
 };
+export type Punkt = { x: number; y: number };
 export type Board = { titel: string; breite: number; hoehe: number; grund?: string; elemente: BoardElement[] };
 // Wie es um das Speichern steht; die Anzeige im Kopf richtet sich danach.
 export type BoardStand = 'ruhe' | 'speichert' | 'gesichert' | 'fehler';
@@ -26,6 +29,7 @@ export const ARTEN: { key: BoardArt; name: string; taste: string }[] = [
   { key: 'pfeil', name: 'Pfeil', taste: 'p' },
   { key: 'linie', name: 'Linie', taste: 'l' },
   { key: 'rahmen', name: 'Bereich', taste: 'b' },
+  { key: 'stift', name: 'Stift', taste: 's' },
 ];
 
 export function rasten(v: number): number {
@@ -55,6 +59,7 @@ const VORGABEN: Record<BoardArt, Partial<BoardElement>> = {
   pfeil: { w: 0, h: 0, farbe: '#0f172a' },
   linie: { w: 0, h: 0, farbe: '#0f172a' },
   rahmen: { w: 340, h: 240, text: 'Bereich', fuellung: 'transparent', farbe: '#94a3b8' },
+  stift: { w: 0, h: 0, farbe: '#0f172a', dicke: 3 },
 };
 
 // Ein neues Element an der Stelle, an der die Maus gedrückt wurde. Pfeil und Linie beginnen bei null
@@ -66,6 +71,8 @@ export function neuesElement(art: BoardArt, x: number, y: number, liste: BoardEl
   if (v.farbe) el.farbe = v.farbe;
   if (v.fuellung) el.fuellung = v.fuellung;
   if (v.schrift) el.schrift = v.schrift;
+  if (v.dicke) el.dicke = v.dicke;
+  if (art === 'stift') el.punkte = [];
   return el;
 }
 
@@ -74,7 +81,7 @@ export function normalisiere(el: BoardElement): BoardElement {
   const o = { ...el };
   if (o.w < 0) { o.x += o.w; o.w = -o.w; }
   if (o.h < 0) { o.y += o.h; o.h = -o.h; }
-  if (o.art === 'pfeil' || o.art === 'linie') { o.w = Math.max(1, o.w); o.h = Math.max(1, o.h); }
+  if (o.art === 'pfeil' || o.art === 'linie' || o.art === 'stift') { o.w = Math.max(1, o.w); o.h = Math.max(1, o.h); }
   else { o.w = Math.max(KLEIN, o.w); o.h = Math.max(KLEIN, o.h); }
   return o;
 }
@@ -102,7 +109,7 @@ export function groesse(el: BoardElement, griff: Griff, dx: number, dy: number, 
   if (griff.includes('e')) r = r0 + dx;
   if (griff.includes('n')) y = y0 + dy;
   if (griff.includes('s')) u = u0 + dy;
-  const min = el.art === 'pfeil' || el.art === 'linie' ? 1 : KLEIN;
+  const min = el.art === 'pfeil' || el.art === 'linie' || el.art === 'stift' ? 1 : KLEIN;
   if (r - x < min) { if (griff.includes('w')) x = r - min; else r = x + min; }
   if (u - y < min) { if (griff.includes('n')) y = u - min; else u = y + min; }
   return { ...o, x, y, w: r - x, h: u - y };
@@ -141,7 +148,7 @@ export function runter(b: Board, id: string): Board {
 
 const NAMEN: Record<BoardArt, string> = {
   zettel: 'Zettel', text: 'Text', rechteck: 'Rechteck', ellipse: 'Ellipse',
-  pfeil: 'Pfeil', linie: 'Linie', rahmen: 'Bereich',
+  pfeil: 'Pfeil', linie: 'Linie', rahmen: 'Bereich', stift: 'Stiftstrich',
 };
 
 export function kurzText(t: string | undefined, n = 22): string {
@@ -151,7 +158,53 @@ export function kurzText(t: string | undefined, n = 22): string {
 
 // Was in der Ebenenliste steht: Art und, wenn es eine Beschriftung gibt, ihr Anfang.
 export function beschreibe(el: BoardElement): string {
+  if (el.art === 'stift') return NAMEN.stift + ' (' + punkteVon(el).length + ' Punkte)';
   return NAMEN[el.art] + (el.text ? ': „' + kurzText(el.text) + '“' : '');
+}
+
+// --- Stift ---------------------------------------------------------------------------------
+// Ein Strich wird aus der Bewegung der Maus geboren. Gespeichert werden die Punkte vom eigenen
+// Ursprung aus; der Rahmen wächst mit, damit der Strich später wie jedes andere Element greifbar ist.
+
+export function punkteVon(el: BoardElement): Punkt[] {
+  const r: Punkt[] = [];
+  const p = el.punkte || [];
+  for (let i = 0; i + 1 < p.length; i += 2) r.push({ x: el.x + p[i], y: el.y + p[i + 1] });
+  return r;
+}
+
+function rahmen(punkte: Punkt[]) {
+  let l = Infinity, o = Infinity, r = -Infinity, u = -Infinity;
+  for (const p of punkte) { l = Math.min(l, p.x); o = Math.min(o, p.y); r = Math.max(r, p.x); u = Math.max(u, p.y); }
+  if (!punkte.length) return { x: 0, y: 0, w: 1, h: 1 };
+  return { x: Math.round(l), y: Math.round(o), w: Math.max(1, Math.round(r - l)), h: Math.max(1, Math.round(u - o)) };
+}
+
+// Ein fertiger Strich aus einer Punktfolge. Die Kennung darf von außen kommen, damit beim Zeichnen
+// immer dasselbe Element wächst statt bei jeder Mausbewegung ein neues zu entstehen.
+export function stiftAus(punkte: Punkt[], liste: BoardElement[] = [], farbe = '#0f172a', dicke = 3, id = ''): BoardElement {
+  const k = rahmen(punkte);
+  const flach: number[] = [];
+  for (const p of punkte) { flach.push(Math.round(p.x) - k.x, Math.round(p.y) - k.y); }
+  return { id: id || neueId(liste), art: 'stift', ...k, farbe, dicke, punkte: flach };
+}
+
+// Einen weiteren Punkt anhängen. Geht die Maus über den bisherigen Rahmen hinaus, wandert der
+// Ursprung mit und alle alten Punkte werden entsprechend verschoben.
+export function stiftPunkt(el: BoardElement, x: number, y: number): BoardElement {
+  const alt = punkteVon(el);
+  alt.push({ x: Math.round(x), y: Math.round(y) });
+  return stiftAus(alt, [], el.farbe, el.dicke, el.id);
+}
+
+// Der Weg für die Anzeige (SVG-Pfad im eigenen Koordinatenraum). Kurze Striche mit einem Punkt
+// bekommen einen winzigen Haken, sonst wäre nichts zu sehen.
+export function pfad(el: BoardElement): string {
+  const p = el.punkte || [];
+  if (p.length < 4) return p.length === 2 ? 'M ' + p[0] + ' ' + p[1] + ' l 0.5 0.5' : '';
+  let d = 'M ' + p[0] + ' ' + p[1];
+  for (let i = 2; i + 1 < p.length; i += 2) d += ' L ' + p[i] + ' ' + p[i + 1];
+  return d;
 }
 
 // Feste JSON-Form für die Datenbank. Zahlen werden gerundet, damit kleine Zitterbewegungen keine
@@ -164,6 +217,8 @@ export function schreiben(b: Board): string {
     ...(e.farbe ? { farbe: String(e.farbe) } : {}),
     ...(e.fuellung ? { fuellung: String(e.fuellung) } : {}),
     ...(e.schrift ? { schrift: Math.round(e.schrift) } : {}),
+    ...(e.dicke ? { dicke: Math.round(e.dicke) } : {}),
+    ...(e.punkte && e.punkte.length ? { punkte: e.punkte.map((n) => Math.round(n)) } : {}),
   }));
   return JSON.stringify({ v: 1, titel: b.titel, breite: b.breite, hoehe: b.hoehe, grund: b.grund, elemente });
 }
@@ -189,6 +244,10 @@ export function lesen(code: string): Board {
     if (/^#[0-9a-f]{3,8}$/i.test(String(e.farbe || ''))) el.farbe = String(e.farbe);
     if (/^#[0-9a-f]{3,8}$/i.test(String(e.fuellung || '')) || e.fuellung === 'transparent') el.fuellung = String(e.fuellung);
     if (e.schrift) el.schrift = zahl(e.schrift, 16, 8, 96);
+    if (e.dicke) el.dicke = zahl(e.dicke, 3, 1, 40);
+    if (Array.isArray(e.punkte)) {
+      el.punkte = e.punkte.filter((n: any) => Number.isFinite(Number(n))).slice(0, 6000).map((n: any) => Math.round(Number(n)));
+    }
     liste.push(el);
   });
   b.elemente = liste;
@@ -214,7 +273,15 @@ export function alsAuftrag(b: Board, zusatz = ''): string {
     z.push('');
     for (const e of b.elemente) {
       const lage = 'bei x ' + Math.round(e.x) + ', y ' + Math.round(e.y) + ', ' + Math.round(e.w) + ' × ' + Math.round(e.h) + ' px';
-      z.push('- ' + NAMEN[e.art] + (e.text ? ' „' + kurzText(e.text, 120) + '“' : '') + ' ' + lage);
+      if (e.art === 'stift') {
+        const p = punkteVon(e);
+        const anfang = p[0], ende = p[p.length - 1];
+        const von = anfang ? ' von (' + Math.round(anfang.x) + ',' + Math.round(anfang.y) + ')' : '';
+        const bis = ende ? ' bis (' + Math.round(ende.x) + ',' + Math.round(ende.y) + ')' : '';
+        z.push('- Stiftstrich mit ' + p.length + ' Punkten' + von + bis + ', Rahmen ' + lage);
+      } else {
+        z.push('- ' + NAMEN[e.art] + (e.text ? ' „' + kurzText(e.text, 120) + '“' : '') + ' ' + lage);
+      }
     }
     z.push('');
   }
@@ -227,3 +294,6 @@ export function alsAuftrag(b: Board, zusatz = ''): string {
   z.push('- Die Skizze selbst nicht mitbauen; sie ist die Vorlage, nicht das Ergebnis.');
   return z.join('\n');
 }
+
+// Der Zusatz für «Skizze aufräumen»: Der Agent soll die Striche deuten, nicht abzeichnen.
+export const AUFRAEUMEN = 'Die Freihandstriche sind eine grobe Skizze. Erkenne, was gemeint ist – Kästen als Bereiche, Pfeile als Richtungen, Gekritzeltes als Beschriftung – und setze es als saubere Oberfläche um.';

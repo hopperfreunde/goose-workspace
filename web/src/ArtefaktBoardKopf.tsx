@@ -2,7 +2,7 @@
 // (ArtefaktBoard.tsx) überschaubar bleibt.
 import React from 'react';
 import { css } from './css';
-import { ARTEN, beschreibe, type BoardArt, type BoardElement, type BoardStand } from './artefaktBoardDaten';
+import { ARTEN, AUFRAEUMEN, beschreibe, type BoardArt, type BoardElement, type BoardStand } from './artefaktBoardDaten';
 
 export type BoardWerkzeug = 'zeiger' | 'hand' | BoardArt;
 export type { BoardStand };
@@ -22,7 +22,10 @@ export type KopfProps = {
   onUndo: () => void;
   onSichern: () => void;
   onFassung: () => void;
-  onAuftrag: () => void;
+  // Der Zusatz ist für «Skizze aufräumen» gedacht; «In den Chat» ruft ohne Zusatz.
+  onAuftrag: (zusatz?: string) => void;
+  // Anzahl der Freihandstriche: nur dann erscheint der Knopf zum Aufräumen.
+  striche?: number;
   onSchliessen?: () => void;
 };
 
@@ -53,7 +56,11 @@ export function ArtefaktBoardKopf(p: KopfProps) {
         style={css(knopf + (p.undoTiefe ? '' : 'opacity:.45;cursor:not-allowed;'))}>Zurück</button>
       <button onClick={p.onSichern} title="Jetzt speichern" style={css(knopf)}>Sichern</button>
       <button onClick={p.onFassung} title="Eine neue Fassung anlegen, die alte bleibt erhalten" style={css(knopf)}>Fassung</button>
-      <button onClick={p.onAuftrag} title="Das Board als Auftrag in die Eingabe des Chats legen" style={css(knopf)}>In den Chat</button>
+      <button onClick={() => p.onAuftrag()} title="Das Board als Auftrag in die Eingabe des Chats legen" style={css(knopf)}>In den Chat</button>
+      {(p.striche || 0) > 0 && (
+        <button onClick={() => p.onAuftrag(AUFRAEUMEN)} title="Die Striche als Skizze in den Chat geben und daraus einen sauberen Entwurf machen"
+          style={css(knopf + 'border-color:var(--acc);')}>Skizze aufräumen</button>
+      )}
       {p.onSchliessen && <button onClick={p.onSchliessen} aria-label="Whiteboard schließen" title="Schließen" style={css('width:28px;height:28px;border:0;border-radius:8px;background:transparent;color:var(--mu);cursor:pointer')}>×</button>}
     </div>
   );
