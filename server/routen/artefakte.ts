@@ -2,7 +2,7 @@
 //   GET    /api/artefakte            Sammlung (Suche q, Filter chat/projekt/key, voll=1 mit Quelltext)
 //   GET    /api/artefakte/<id>       eine Fassung mit Quelltext
 //   POST   /api/artefakte            Fassungen ablegen (einzeln oder als Liste)
-//   PUT    /api/artefakte/<id>       Stern setzen oder Titel ändern
+//   PUT    /api/artefakte/<id>       Stern oder Titel ändern, Inhalt fortschreiben (Whiteboard)
 //   DELETE /api/artefakte/<id>       eine Fassung entfernen
 // Die Oberfläche schickt beim Anzeigen der Leinwand still vorbei, was im Chat entstanden ist.
 import http from 'node:http';
@@ -63,7 +63,12 @@ export async function routenArtefakte(req: http.IncomingMessage, res: http.Serve
   }
   if (m === 'PUT') {
     const b = await haupt.readBody(req);
-    const z = bib.aendern(speicher(), id, { stern: typeof b?.stern === 'boolean' ? b.stern : undefined, titel: typeof b?.titel === 'string' ? b.titel : undefined });
+    const z = bib.aendern(speicher(), id, {
+      stern: typeof b?.stern === 'boolean' ? b.stern : undefined,
+      titel: typeof b?.titel === 'string' ? b.titel : undefined,
+      code: typeof b?.code === 'string' ? b.code : undefined,
+      art: typeof b?.art === 'string' ? b.art : undefined,
+    });
     if (!z) throw haupt.httpError(404, 'Diese Fassung gibt es nicht mehr');
     haupt.broadcast({ type: 'artefakte' });
     return haupt.json(res, 200, z);

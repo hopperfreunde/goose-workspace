@@ -7,7 +7,7 @@ import { css } from './css';
 import { api } from './api';
 import { buildTranscript } from './transcriptModel';
 import { sammle, baueSeite, vorhabenText, type Artefakt } from './artefaktModell';
-import { baueAuftrag, type Baustein, type Marker, type TextAenderung } from './artefaktLeinwand';
+import { baueAuftrag, type Baustein, type Marker, type Stil, type TextAenderung } from './artefaktLeinwand';
 import { ArtefaktBuehne } from './ArtefaktBuehne';
 import { ArtefaktWerkzeug } from './ArtefaktWerkzeug';
 import { ArtefaktLeer } from './ArtefaktLeer';
@@ -18,7 +18,12 @@ import { ArtefaktBibliothek } from './ArtefaktBibliothek';
 import { ArtefaktSchublade } from './ArtefaktSchublade';
 import * as bib from './artefaktBibliothek';
 import { sende, anAlle, nadeln, auffrischen, type Auffrisch } from './artefaktRahmen.ts';
-import { ausMeldung, merkeLage, type GestaltAenderung } from './artefaktGestaltWerte.ts';
+import { merkeLage, type GestaltAenderung } from './artefaktGestaltWerte.ts';
+import { verbindeRahmen } from './artefaktNachrichten.ts';
+import { ArtefaktBoard } from './ArtefaktBoard';
+import { alsAuftrag, type Board, type BoardStand } from './artefaktBoardDaten';
+import { boardNeu, boardSpeichern, boardFassung, boardAusArtefakt, type BoardDaten } from './artefaktBoardSpeichern';
+import { LEERE_MASSE, istAusgang, type StilFeld } from './artefaktStilWerte';
 
 const SCHMAL = 1180;
 
@@ -60,6 +65,11 @@ export function ArtefaktPanel({ chatId, projektId, events, want, notify, setDraf
   const [bibOffen, setBibOffen] = useState(false);
   const [bibZaehler, setBibZaehler] = useState(0);
   const [fremd, setFremd] = useState<{ a: Artefakt; aus: string } | null>(null);
+  // Ein Whiteboard ist keine Seite im Rahmen, sondern eine eigene Fläche. Es liegt trotzdem in der
+  // Artefakt-Sammlung, damit es Fassungen hat und in der Bibliothek auftaucht.
+  const [board, setBoard] = useState<BoardDaten | null>(null);
+  const [boardStand, setBoardStand] = useState<BoardStand>('ruhe');
+  const speicherUhr = useRef<ReturnType<typeof setTimeout> | null>(null);
   const schon = useRef(new Set<string>());
   const rahmen = useRef<(HTMLIFrameElement | null)[]>([]);
   const idx = useRef(0); idx.current = wahlIndex;
@@ -107,43 +117,20 @@ export function ArtefaktPanel({ chatId, projektId, events, want, notify, setDraf
   const anAlleR = (msg: any) => anAlle(rahmen, msg);
   const nadelnR = (liste: Marker[]) => nadeln(rahmen, liste);
 
-  // Meldungen aus den Rahmen: angeklickte Elemente und Laufzeitfehler.
-  useEffect(() => {
-    const h = (e: MessageEvent) => {
-      const d = (e as any).data;
-      if (!d || !d.gooseArtefakt) return;
-      const i = rahmen.current.findIndex((r) => r && r.contentWindow === e.source);
-      if (i < 0) return;
-      if (d.gooseArtefakt === 'fehler') { setFehler({ art: String(d.art || 'Fehler'), text: String(d.text || '').slice(0, 1200) }); return; }
-      if (d.gooseArtefakt === 'ziel') {
-        if (idx.current !== i) setWahlIndex(i);
-        setMarker((alt) => {
-          const m: Marker = { nr: alt.length + 1, selector: String(d.selector || ''), tag: String(d.tag || ''), text: String(d.text || ''), notiz: '', masse: d.masse || { abstand: 0, ecken: 0, schrift: 14 }, stil: {} };
-          const liste = [...alt, m];
-          setTimeout(() => nadelnR(liste), 0);
-          return liste;
-        });
-        setMarkierModus(false);
-        sendeAn({ gooseArtefakt: 'befehl', art: 'markieren', an: false }, i);
-        return;
-      }
-      if (d.gooseArtefakt === 'gestaltwahl') {
-        // nur anzeigen, was ausgewählt ist – Änderung kommt über 'aenderung'
-        return;
-      }
-      if (d.gooseArtefakt === 'aenderung') {
-        if (d.art === 'lage') {
-          setGestalt((alt) => merkeLage(alt, ausMeldung(d)));
-        } else if (d.art === 'text') {
-          textAendern(d.selector, d.altText || d.text || '', d.neuText || d.text || '');
-        }
-        return;
-      }
-    };
-    window.addEventListener('message', h);
-    return () => window.removeEventListener('message', h);
+  // Meldungen aus den Rahmen: angeklickte Elemente, Fehler, angefasste und geänderte Elemente.
+  useEffect(() => verbindeRahmen({
+    rahmen,
+    aktuell: () => idx.current,
+    aufIndex: setWahlIndex,
+    aufFehler: setFehler,
+    setMarker,
+    nadeln: nadelnR,
+    sende: (msg, i) => sendeAn(msg, i),
+    setMarkierModus,
+    merke: (g) => setGestalt((alt) => merkeLage(alt, g)),
+    text: (selector, alt, n) => textAendern(selector, alt, n),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }), []);
 
   // Nach jedem Laden eines Rahmens: Nadeln und Markiermodus nachreichen, sonst ginge die Sammlung beim Neuladen verloren.
   const bereit = (i: number) => {
@@ -153,11 +140,20 @@ export function ArtefaktPanel({ chatId, projektId, events, want, notify, setDraf
   const markerSetzen = (liste: Marker[]) => { setMarker(liste); nadelnR(liste); };
   const notiz = (n: number, text: string) => markerSetzen(marker.map((m) => (m.nr === n ? { ...m, notiz: text } : m)));
   const weg = (n: number) => markerSetzen(marker.filter((m) => m.nr !== n).map((m, i) => ({ ...m, nr: i + 1 })));
-  const stil = (n: number, feld: 'abstand' | 'ecken' | 'schrift', wert: number) => {
+  // Eine Eigenschaft setzen: in der Vorschau sofort sichtbar, in der Liste nur, solange sie vom Ausgang abweicht.
+  const stil = (n: number, werte: Stil) => {
     const m = marker.find((x) => x.nr === n); if (!m) return;
-    const stil2 = { ...m.stil, [feld]: wert };
+    const stil2: Stil = { ...m.stil, ...werte };
+    (Object.keys(werte) as StilFeld[]).forEach((k) => { if (istAusgang(k, werte[k], m.masse)) delete stil2[k]; });
     markerSetzen(marker.map((x) => (x.nr === n ? { ...x, stil: stil2 } : x)));
-    sendeAn({ gooseArtefakt: 'befehl', art: 'stil', selector: m.selector, werte: { [feld]: wert } });
+    sendeAn({ gooseArtefakt: 'befehl', art: 'stil', selector: m.selector, werte });
+  };
+  // Eine einzelne Eigenschaft zurücknehmen: Der Rahmen bekommt den Ausgangswert, die Liste einen Eintrag weniger.
+  const stilZurueck = (n: number, feld: StilFeld) => {
+    const m = marker.find((x) => x.nr === n); if (!m) return;
+    const stil2: Stil = { ...m.stil }; delete stil2[feld];
+    markerSetzen(marker.map((x) => (x.nr === n ? { ...x, stil: stil2 } : x)));
+    sendeAn({ gooseArtefakt: 'befehl', art: 'stil', selector: m.selector, werte: { [feld]: (m.masse as any)[feld] } });
   };
   const textAendern = (selector: string, alt: string, neu: string) => {
     const ohne = texte.filter((t) => t.selector !== selector);
@@ -181,6 +177,49 @@ export function ArtefaktPanel({ chatId, projektId, events, want, notify, setDraf
   // Die zuletzt markierte Stelle steht in der Feinjustierung oben; sie ist die, an der gerade gearbeitet wird.
   useEffect(() => { if (marker.length) setAktivNr(marker[marker.length - 1].nr); }, [marker.length]);
   const aktiv = marker.find((m) => m.nr === aktivNr) || marker[0] || null;
+
+  const sichereBoard = async (d: BoardDaten) => {
+    setBoardStand('speichert');
+    try {
+      await boardSpeichern({ id: d.id, board: d.board });
+      setBoardStand('gesichert');
+      setBibZaehler((x) => x + 1);
+    } catch { setBoardStand('fehler'); }
+  };
+  // Jede Änderung erscheint sofort; geschrieben wird kurz nach der letzten Bewegung, nicht bei jedem Pixel.
+  const boardAendern = (b: Board) => {
+    setBoard((alt) => {
+      if (!alt) return alt;
+      const neu = { ...alt, board: b };
+      if (speicherUhr.current) clearTimeout(speicherUhr.current);
+      speicherUhr.current = setTimeout(() => { void sichereBoard(neu); }, 900);
+      return neu;
+    });
+    setBoardStand('speichert');
+  };
+  useEffect(() => () => { if (speicherUhr.current) clearTimeout(speicherUhr.current); }, []);
+  const neuesBoard = async () => {
+    try {
+      const b = await boardNeu({ chatId, projektId, titel: 'Whiteboard' });
+      setBoard(b); setBoardStand('ruhe'); setBibOffen(false); setBibZaehler((x) => x + 1);
+    } catch (e: any) { notify(e.message); }
+  };
+  const boardZu = () => {
+    setBoard(null);
+    setFremd((x) => (x && x.a.art === 'board' ? null : x));
+  };
+  const boardAuftrag = (zusatz: string) => {
+    if (!board) return;
+    if (!setDraft) { notify('Bitte im Chat darum bitten, dann erscheint die Vorschau hier.'); return; }
+    setDraft(alsAuftrag(board.board, zusatz)); notify('Der Auftrag liegt in der Eingabe, du kannst ihn losschicken');
+  };
+  const neueBoardFassung = async () => {
+    if (!board) return;
+    try {
+      const n = await boardFassung(board);
+      setBoard(n); setBoardStand('gesichert'); notify('Neue Fassung v' + n.faellung + ' angelegt');
+    } catch (e: any) { setBoardStand('fehler'); notify(e.message); }
+  };
 
   const auftrag = (): string => (a && f ? baueAuftrag({ titel: a.titel, nr: f.nr, react: a.art === 'react', marker, texte, bausteine, gestalt }) : '');
   const inDenChat = () => {
@@ -211,6 +250,11 @@ export function ArtefaktPanel({ chatId, projektId, events, want, notify, setDraf
 
   // Eine Vorschau aus der Bibliothek auf die Bühne holen; der Chat bleibt, wo er ist.
   const bibOeffnen = (x: Artefakt, g: bib.Gruppe) => {
+    if (x.art === 'board') {
+      const d = boardAusArtefakt(x, x.fassungen.length, g.chat_id);
+      if (d) { setBoard(d); setBoardStand('ruhe'); setFremd({ a: x, aus: g.chat_titel }); setBibOffen(false); return; }
+    }
+    setBoard(null);
     setFremd({ a: x, aus: g.chat_titel });
     setFassungen((m) => ({ ...m, ['bib:' + x.key]: x.fassungen.length }));
     setBibOffen(false);
@@ -220,9 +264,20 @@ export function ArtefaktPanel({ chatId, projektId, events, want, notify, setDraf
     <ArtefaktBibliothek offen={bibOffen} chatId={chatId} onSchliessen={() => setBibOffen(false)} zaehler={bibZaehler}
       notify={notify} onOeffnen={bibOeffnen} />
   );
+  // Board offen: eigene Fläche statt Bühne. Der Chat bleibt als Schublade erreichbar.
+  if (board) return (
+    <div style={css('display:flex;flex-direction:column;flex:1 1 0;min-height:0;position:relative')}>
+      <ArtefaktBoard board={board.board} onChange={boardAendern} stand={boardStand} schmal={schmal}
+        titel={board.board.titel} onSichern={() => { void sichereBoard(board); }} onFassung={() => { void neueBoardFassung(); }}
+        onAuftrag={boardAuftrag} onSchliessen={boardZu} />
+      {schubfach}
+      {schmal && schublade && <ArtefaktSchublade stuecke={stuecke} onZu={() => setSchublade(false)} onZumChat={onClose} />}
+    </div>
+  );
+
   if (!a || !f) return (
     <div style={css('display:flex;flex-direction:column;flex:1 1 0;min-height:0;position:relative')}>
-      <ArtefaktLeer onVorschlag={vorschlag} onClose={onClose} onBibliothek={() => setBibOffen(true)} ohneChat={!chatId} />
+      <ArtefaktLeer onVorschlag={vorschlag} onClose={onClose} onBibliothek={() => setBibOffen(true)} ohneChat={!chatId} onBoard={neuesBoard} />
       {schubfach}
     </div>
   );
@@ -233,7 +288,7 @@ export function ArtefaktPanel({ chatId, projektId, events, want, notify, setDraf
         fremdAus={fremd ? fremd.aus : null} gesammelt={gesammelt} vorhaben={uebernehmen} vorhabenMoeglich={!!projektFuerVorhaben}
         schmal={schmal} schublade={schublade} onFassung={(n) => setFassungen((m) => ({ ...m, [merke]: n }))} onNeu={() => setNonce((n) => n + 1)}
         onKopieren={kopieren} onTab={neuerTab} onVorhaben={alsVorhaben} onZurueck={() => setFremd(null)} onBibliothek={() => setBibOffen(true)}
-        onChat={() => setSchublade((x) => !x)} onInDenChat={inDenChat} onClose={onClose} />
+        onChat={() => setSchublade((x) => !x)} onInDenChat={inDenChat} onClose={onClose} onBoard={neuesBoard} />
 
       <ArtefaktFehler fehler={fehler} titel={a.titel} fassung={f.nr} onAusblenden={() => setFehler(null)}
         onAnChat={setDraft ? (t) => { setDraft(t); notify('Der Fehlerbericht liegt in der Eingabe'); } : undefined} />
@@ -245,7 +300,7 @@ export function ArtefaktPanel({ chatId, projektId, events, want, notify, setDraf
         gestalten={gestalten} onGestalten={gestaltenAn} onMarkieren={markieren} />
 
       <ArtefaktWerkzeug marker={marker} aktiv={aktiv} markierModus={markierModus} texte={texte} bausteine={bausteine} gestalt={gestalt}
-        onMarkieren={markieren} onNotiz={notiz} onWeg={weg} onStil={stil} onText={textAendern} onZurueck={zurueck} onBaustein={baustein}
+        onMarkieren={markieren} onNotiz={notiz} onWeg={weg} onStil={stil} onStilZurueck={stilZurueck} onText={textAendern} onZurueck={zurueck} onBaustein={baustein}
         onGestaltWeg={gestaltWeg} />
 
       {schubfach}

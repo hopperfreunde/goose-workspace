@@ -1,7 +1,7 @@
 // Artefakte: Schreibt der Chat einen Block ```artefakt titel="…" … ```, wird daraus eine lebendige Vorschau.
 // Hier steht nur das Lesen der Blöcke und das Bauen der Seite; die Anzeige macht ArtefaktPanel.tsx.
 // Fassungen entstehen von selbst: derselbe Titel in einer späteren Antwort wird zu v2, v3 und so weiter.
-export type Fassung = { nr: number; code: string; ts: number; nachricht: number };
+export type Fassung = { nr: number; code: string; ts: number; nachricht: number; id?: string };
 export type Artefakt = { key: string; titel: string; art: string; fassungen: Fassung[] };
 // Ein Stück des Chats, wie es buildTranscript liefert: 'user' trennt die Antworten, 'agent' trägt den Text.
 export type ChatStueck = { kind?: string; text?: string; ts?: number };

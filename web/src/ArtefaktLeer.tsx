@@ -21,11 +21,13 @@ const VORSCHLAEGE: { knopf: string; text: string }[] = [
   },
 ];
 
-export function ArtefaktLeer({ onVorschlag, onClose, onBibliothek, ohneChat }: { onVorschlag: (t: string) => void; onClose?: () => void; onBibliothek?: () => void; ohneChat?: boolean }) {
+export function ArtefaktLeer({ onVorschlag, onClose, onBibliothek, ohneChat, onBoard }: { onVorschlag: (t: string) => void; onClose?: () => void; onBibliothek?: () => void; ohneChat?: boolean; onBoard?: () => void }) {
   return (
     <div style={css('flex:1 1 0;min-height:0;overflow:auto;display:flex;flex-direction:column')}>
       <div style={css('display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--bd)')}>
         <div style={css('flex:1 1 0;min-width:0;font-size:13px;font-weight:600')}>Artefakte</div>
+        {onBoard && <button onClick={onBoard} title="Ein leeres Whiteboard öffnen: Formen, Zettel, Pfeile, Bereiche"
+          style={css('height:28px;padding:0 10px;border:1px solid var(--bd);border-radius:8px;background:transparent;color:var(--tx);cursor:pointer;font-size:12px')}>Whiteboard</button>}
         {onBibliothek && <button onClick={onBibliothek} title="Alle Vorschauen aus allen Chats ansehen"
           style={css('height:28px;padding:0 10px;border:1px solid var(--bd);border-radius:8px;background:transparent;color:var(--tx);cursor:pointer;font-size:12px')}>Bibliothek</button>}
         {onClose && <button onClick={onClose} aria-label="Leinwand schließen" title="Schließen" style={css('width:28px;height:28px;border:0;border-radius:8px;background:transparent;color:var(--mu);cursor:pointer')}>×</button>}
@@ -56,6 +58,11 @@ export function ArtefaktLeer({ onVorschlag, onClose, onBibliothek, ohneChat }: {
               ))}
             </div>
             <div style={css('font-size:11.5px;color:var(--mu)')}>Der Vorschlag landet nur in der Eingabe. Abschicken entscheidest du.</div>
+            {onBoard && (
+              <div style={css('font-size:11.5px;color:var(--mu)')}>
+                Zum Skizzieren gibt es ein eigenes <button onClick={onBoard} style={css('border:0;background:transparent;color:var(--acc);cursor:pointer;font-size:11.5px;padding:0;text-decoration:underline')}>Whiteboard</button>: Zettel, Formen, Pfeile, Bereiche. Von dort geht eine Skizze als Auftrag in den Chat.
+              </div>
+            )}
             {onBibliothek && (
               <div style={css('font-size:11.5px;color:var(--mu)')}>
                 Schon gebaute Vorschauen aus anderen Chats liegen in der <button onClick={onBibliothek} style={css('border:0;background:transparent;color:var(--acc);cursor:pointer;font-size:11.5px;padding:0;text-decoration:underline')}>Bibliothek</button>.

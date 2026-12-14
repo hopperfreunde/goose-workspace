@@ -26,6 +26,8 @@ export type KopfProps = {
   onZurueck: () => void;
   onBibliothek: () => void;
   onChat: () => void;
+  // Eigenes Whiteboard öffnen: eine freie Fläche für Skizzen, unabhängig von dieser Vorschau.
+  onBoard?: () => void;
   onInDenChat: () => void;
   onClose?: () => void;
 };
@@ -42,6 +44,7 @@ export function ArtefaktKopf(p: KopfProps) {
       </div>
       {p.fremdAus && <button onClick={p.onZurueck} title="Zurück zu den Vorschauen dieses Chats" style={css(btn)}>Zurück</button>}
       <button onClick={p.onBibliothek} title="Alle Vorschauen aus allen Chats ansehen" style={css(btn)}>Bibliothek</button>
+      {p.onBoard && <button onClick={p.onBoard} title="Ein eigenes Whiteboard öffnen: Formen, Zettel, Pfeile, Bereiche" style={css(btn)}>Board</button>}
       {p.fassungen.map((nr) => (
         <button key={nr} onClick={() => p.onFassung(nr)} aria-pressed={nr === p.nr} title={'Fassung ' + nr + ' zeigen'} style={css(chip(nr === p.nr))}>v{nr}</button>
       ))}

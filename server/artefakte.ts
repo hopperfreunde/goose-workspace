@@ -62,11 +62,18 @@ export function holen(speicher: Speicher, id: string): Zeile | undefined {
   return speicher.db.prepare('SELECT a.*, c.title AS chat_titel FROM artefakte a LEFT JOIN chats c ON c.id = a.chat_id WHERE a.id = ?').get(id) as Zeile | undefined;
 }
 
-export function aendern(speicher: Speicher, id: string, f: { stern?: boolean; titel?: string }): Zeile | undefined {
+export function aendern(speicher: Speicher, id: string, f: { stern?: boolean; titel?: string; code?: string; art?: string }): Zeile | undefined {
   const da = holen(speicher, id);
   if (!da) return undefined;
   if (typeof f.stern === 'boolean') speicher.db.prepare('UPDATE artefakte SET stern = ? WHERE id = ?').run(f.stern ? 1 : 0, id);
   if (typeof f.titel === 'string' && f.titel.trim()) speicher.db.prepare('UPDATE artefakte SET titel = ? WHERE id = ?').run(f.titel.trim().slice(0, 200), id);
+  // Ein Whiteboard wird beim Bearbeiten fortgeschrieben: derselbe Eintrag behält seinen Platz,
+  // nur Inhalt, Fingerabdruck und Zeit ziehen nach. Eine neue Fassung entsteht auf Wunsch daneben.
+  if (typeof f.code === 'string' && f.code.trim()) {
+    const code = f.code.slice(0, MAX_CODE);
+    speicher.db.prepare('UPDATE artefakte SET code = ?, hash = ?, ts = ?, art = ? WHERE id = ?')
+      .run(code, fingerabdruck(code), Date.now(), String(f.art || da.art || 'html').slice(0, 20), id);
+  }
   return holen(speicher, id);
 }
 

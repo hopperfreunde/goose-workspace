@@ -100,7 +100,7 @@ export function ArtefaktBibliothek(p: BibliothekProps) {
                 <button onClick={() => oeffnen(g)} title="Diese Vorschau auf der Leinwand ansehen" style={css('flex:1 1 0;min-width:0;text-align:left;border:0;background:transparent;color:var(--tx);cursor:pointer;padding:0')}>
                   <div style={css('font-size:12.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap')}>{g.stern ? '★ ' : ''}{g.titel}</div>
                   <div style={css('font-size:11px;color:var(--mu);overflow:hidden;text-overflow:ellipsis;white-space:nowrap')}>
-                    {g.chat_titel} · {(g.art === 'react' ? 'React' : 'HTML')} · {g.zeilen.length} {g.zeilen.length === 1 ? 'Fassung' : 'Fassungen'}
+                    {g.chat_titel} · {g.art === 'board' ? 'Whiteboard' : g.art === 'react' ? 'React' : 'HTML'} · {g.zeilen.length} {g.zeilen.length === 1 ? 'Fassung' : 'Fassungen'}
                   </div>
                   <div style={css('font-size:10.5px;color:var(--mu);margin-top:2px')}>{bib.wann(g.ts)}{p.chatId === g.chat_id ? ' · dieser Chat' : ''}</div>
                 </button>

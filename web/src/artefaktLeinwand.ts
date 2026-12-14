@@ -3,12 +3,23 @@
 // Grundsatz: Die Vorschau zeigt Änderungen sofort, der Quelltext bleibt unangetastet. Erst der Auftrag im Chat
 // ändert ihn. So bleibt nachvollziehbar, was wann geändert wurde.
 
-export type Masse = { abstand: number; ecken: number; schrift: number; rand?: number; breite?: number; hoehe?: number };
-export type Stil = { abstand?: number; ecken?: number; schrift?: number };
+export type Masse = {
+  abstand: number; ecken: number; schrift: number;
+  rand?: number; rahmen?: number; schatten?: number; staerke?: number;
+  farbe?: string; fuellung?: string; ausricht?: string;
+  breite?: number; hoehe?: number;
+};
+// Was in der Vorschau anders aussehen soll. Gesetzt wird nur, was vom Ausgangsstand abweicht.
+export type Stil = {
+  abstand?: number; rand?: number; ecken?: number; rahmen?: number; schatten?: number;
+  schrift?: number; staerke?: number; farbe?: string; fuellung?: string;
+  ausricht?: 'left' | 'center' | 'right'; breite?: number; hoehe?: number;
+};
 export type Marker = { nr: number; selector: string; tag: string; text: string; notiz: string; masse: Masse; stil: Stil };
 export type TextAenderung = { selector: string; alt: string; neu: string };
 export type Baustein = { key: string; name: string; zweck: string; code: string };
 import { gestaltAbschnitt, type GestaltAenderung } from './artefaktGestaltWerte.ts';
+import { aenderungen, ausgangswerte, hatStil } from './artefaktStilWerte.ts';
 
 export const ZOOM_MIN = 0.2;
 export const ZOOM_MAX = 2.5;
@@ -61,17 +72,9 @@ export function beschreibe(m: Marker): string {
   const art = m.tag ? '<' + m.tag + '>' : 'Element';
   teile.push('**' + (m.nr ? 'Nr. ' + m.nr + ' · ' : '') + art + '**' + (m.text ? ' mit der Beschriftung „' + kurz(m.text) + '“' : ''));
   if (m.notiz) teile.push('Wunsch: ' + m.notiz);
-  const ist: string[] = [];
-  if (m.masse) {
-    ist.push('Innenabstand ' + m.masse.abstand + 'px');
-    ist.push('Ecken ' + m.masse.ecken + 'px');
-    ist.push('Schrift ' + m.masse.schrift + 'px');
-  }
+  const ist = ausgangswerte(m.stil, m.masse);
   if (ist.length) teile.push('So sieht es jetzt aus: ' + ist.join(', ') + '.');
-  const soll: string[] = [];
-  if (m.stil.abstand != null) soll.push('Innenabstand ' + m.stil.abstand + 'px');
-  if (m.stil.ecken != null) soll.push('Ecken ' + m.stil.ecken + 'px');
-  if (m.stil.schrift != null) soll.push('Schrift ' + m.stil.schrift + 'px');
+  const soll = aenderungen(m.stil).map((x) => x.text);
   if (soll.length) teile.push('So soll es aussehen: ' + soll.join(', ') + '.');
   teile.push('Stelle im Quelltext: `' + m.selector + '`');
   return '- ' + teile.join(' ') ;
@@ -84,7 +87,7 @@ export function baueAuftrag(o: { titel: string; nr: number; react: boolean; mark
   z.push('Bitte überarbeite das Artefakt «' + o.titel + '» (bisher Fassung v' + o.nr + ') und schreibe es als neuen Block neu:');
   z.push('Schreibe das Ergebnis wieder als Artefakt-Block mit demselben Titel „' + o.titel + '“, damit es hier als neue Fassung erscheint.');
   z.push('');
-  const mark = o.marker.filter((m) => m.notiz.trim() || m.stil.abstand != null || m.stil.ecken != null || m.stil.schrift != null);
+  const mark = o.marker.filter((m) => m.notiz.trim() || hatStil(m.stil));
   if (mark.length) {
     z.push('## Markierungen');
     z.push('');

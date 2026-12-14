@@ -35,7 +35,7 @@ export async function laden(chatId: string, key: string): Promise<Artefakt | nul
   const r = await api<{ artefakte: BibZeile[] }>('/api/artefakte?voll=1&chat=' + encodeURIComponent(chatId) + '&key=' + encodeURIComponent(key));
   const zeilen = (r.artefakte || []).slice().sort((x, y) => x.faellung - y.faellung);
   if (!zeilen.length) return null;
-  const fassungen: Fassung[] = zeilen.map((z) => ({ nr: z.faellung, code: String(z.code || ''), ts: z.ts, nachricht: 0 }));
+  const fassungen: Fassung[] = zeilen.map((z) => ({ nr: z.faellung, code: String(z.code || ''), ts: z.ts, nachricht: 0, id: z.id }));
   return { key: zeilen[0].key, titel: zeilen[0].titel, art: zeilen[0].art || 'html', fassungen };
 }
 

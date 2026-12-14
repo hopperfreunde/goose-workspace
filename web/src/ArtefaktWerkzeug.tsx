@@ -1,9 +1,11 @@
-// Die Werkzeuge der Leinwand, unten rechts als schwebende Karte: markieren, feinjustieren, Bausteine.
+// Die Werkzeuge der Leinwand, unten rechts als schwebende Karte: markieren, Eigenschaften, Bausteine, Änderungen.
 // Nichts davon ändert den Quelltext. Die Vorschau zeigt jede Änderung sofort; erst der Auftrag im Chat schreibt sie fest.
 import React, { useState } from 'react';
 import { css } from './css';
-import { BAUSTEINE, kurz, type Baustein, type Marker } from './artefaktLeinwand';
+import { BAUSTEINE, kurz, type Baustein, type Marker, type Stil } from './artefaktLeinwand';
 import { kurzLage, type GestaltAenderung } from './artefaktGestaltWerte.ts';
+import { ArtefaktEigenschaften } from './ArtefaktEigenschaften';
+import type { StilFeld } from './artefaktStilWerte';
 
 export type WerkzeugProps = {
   marker: Marker[];
@@ -13,7 +15,8 @@ export type WerkzeugProps = {
   onMarkieren: (an: boolean) => void;
   onNotiz: (nr: number, text: string) => void;
   onWeg: (nr: number) => void;
-  onStil: (nr: number, feld: 'abstand' | 'ecken' | 'schrift', wert: number) => void;
+  onStil: (nr: number, werte: Stil) => void;
+  onStilZurueck: (nr: number, feld: StilFeld) => void;
   onText: (selector: string, alt: string, neu: string) => void;
   onZurueck: () => void;
   onBaustein: (b: Baustein) => void;
@@ -22,31 +25,18 @@ export type WerkzeugProps = {
   onGestaltWeg: (selector: string) => void;
 };
 
-type Reiter = 'marker' | 'fein' | 'bausteine' | 'aenderungen' | null;
+type Reiter = 'marker' | 'eigen' | 'bausteine' | 'aenderungen' | null;
 
 const knopf = 'height:28px;padding:0 10px;border:1px solid var(--bd);border-radius:8px;background:transparent;color:var(--tx);cursor:pointer;font-size:12px;';
 const chip = (an: boolean) => 'height:28px;padding:0 10px;border:1px solid ' + (an ? 'var(--acc)' : 'var(--bd)') + ';border-radius:8px;background:' + (an ? 'var(--acc)' : 'transparent') + ';color:' + (an ? 'var(--onacc)' : 'var(--tx)') + ';cursor:pointer;font-size:12px;';
 
 export function ArtefaktWerkzeug(p: WerkzeugProps) {
   const [offen, setOffen] = useState<Reiter>(null);
-  const [text, setText] = useState('');
   const [bSehen, setBSehen] = useState<string | null>(null);
   const umschalten = (k: Reiter) => setOffen((x) => (x === k ? null : k));
 
-  const schieber = (feld: 'abstand' | 'ecken' | 'schrift', name: string, von: number, bis: number) => {
-    if (!p.aktiv) return;
-    const wert = p.aktiv.stil[feld] != null ? (p.aktiv.stil[feld] as number) : (p.aktiv.masse[feld] as number);
-    return (
-      <label style={css('display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--mu)')}>
-        <span style={css('display:flex;justify-content:space-between')}><span>{name}</span><span style={css('color:var(--tx);font-family:\'JetBrains Mono\',monospace')}>{wert} px</span></span>
-        <input type="range" min={von} max={bis} step={1} value={wert} onChange={(e) => p.onStil(p.aktiv!.nr, feld, Number(e.target.value))}
-          style={css('width:100%;accent-color:var(--acc)')} />
-      </label>
-    );
-  };
-
-  const reiter = (k: Reiter, text2: string) => (
-    <button onClick={() => umschalten(k)} aria-pressed={offen === k} style={css(chip(offen === k))}>{text2}</button>
+  const reiter = (k: Reiter, text: string) => (
+    <button onClick={() => umschalten(k)} aria-pressed={offen === k} style={css(chip(offen === k))}>{text}</button>
   );
 
   return (
@@ -76,39 +66,10 @@ export function ArtefaktWerkzeug(p: WerkzeugProps) {
             </>
           )}
 
-          {offen === 'fein' && (
-            <>
-              <div style={css('font-weight:600')}>Feinjustierung</div>
-              {!p.aktiv && <div style={css('color:var(--mu)')}>Wähle zuerst ein Element: Markieren starten und in die Vorschau klicken.</div>}
-              {p.aktiv && (
-                <>
-                  <div style={css('padding:6px 8px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);font-family:\'JetBrains Mono\',monospace;font-size:11.5px;overflow-wrap:anywhere')}>{'<' + p.aktiv.tag + '> ' + kurz(p.aktiv.selector, 48)}</div>
-                  {schieber('abstand', 'Innenabstand', 0, 64)}
-                  {schieber('ecken', 'Ecken abrunden', 0, 40)}
-                  {schieber('schrift', 'Schriftgröße', 10, 40)}
-                  <label style={css('display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--mu)')}>
-                    <span>Text an dieser Stelle</span>
-                    <input value={text || p.aktiv.text} onChange={(e) => setText(e.target.value)} placeholder={p.aktiv.text}
-                      style={css('width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);font:inherit;font-size:12.5px')} />
-                  </label>
-                  <div style={css('display:flex;gap:6px;flex-wrap:wrap')}>
-                    <button onClick={() => p.onText(p.aktiv!.selector, p.aktiv!.text, text || p.aktiv!.text)} style={css(knopf)}>Text übernehmen</button>
-                    <button onClick={p.onZurueck} title="Alle Vorschau-Änderungen zurücknehmen" style={css(knopf)}>Zurücknehmen</button>
-                  </div>
-                </>
-              )}
-              {p.texte.length > 0 && (
-                <div style={css('display:flex;flex-direction:column;gap:4px')}>
-                  <div style={css('font-weight:600;font-size:12px')}>Geänderte Texte</div>
-                  {p.texte.map((t) => (
-                    <div key={t.selector} style={css('display:flex;gap:6px;align-items:center;color:var(--mu)')}>
-                      <span style={css('flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap')}>„{t.alt}“ → „{t.neu}“</span>
-                      <button onClick={() => p.onText(t.selector, t.neu, t.alt)} title="Textänderung zurücknehmen" aria-label="Textänderung zurücknehmen" style={css('width:22px;height:22px;border:0;border-radius:6px;background:transparent;color:var(--mu);cursor:pointer')}>×</button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </>
+          {offen === 'eigen' && (
+            <ArtefaktEigenschaften aktiv={p.aktiv} markierModus={p.markierModus} texte={p.texte}
+              onMarkieren={p.onMarkieren} onStil={p.onStil} onStilZurueck={p.onStilZurueck}
+              onText={p.onText} onZurueck={p.onZurueck} />
           )}
 
           {offen === 'aenderungen' && (
@@ -152,9 +113,9 @@ export function ArtefaktWerkzeug(p: WerkzeugProps) {
         </div>
       )}
 
-      <div style={css('display:flex;gap:6px;padding:6px;border:1px solid var(--bd);border-radius:12px;background:var(--pan);box-shadow:0 10px 30px rgba(0,0,0,.35)')}>
+      <div style={css('display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;padding:6px;border:1px solid var(--bd);border-radius:12px;background:var(--pan);box-shadow:0 10px 30px rgba(0,0,0,.35)')}>
         {reiter('marker', 'Markieren' + (p.marker.length ? ' · ' + p.marker.length : ''))}
-        {reiter('fein', 'Fein')}
+        {reiter('eigen', 'Eigenschaften')}
         {reiter('bausteine', 'Bausteine' + (p.bausteine.length ? ' · ' + p.bausteine.length : ''))}
         {reiter('aenderungen', 'Änderungen' + (p.gestalt.length ? ' · ' + p.gestalt.length : ''))}
       </div>
