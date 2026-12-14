@@ -154,6 +154,8 @@ export class Component extends Proto {
       if (st.docOpen && st.docSide === this.sideOf(t)) patch.docOpen = false;
       if (open && st.sbOpen && (this.maxAct(st) < 380 || this.sideOf(t) === 'left')) patch.sbOpen = false;
       if (open && st.rightTab !== t) patch.actFull = false;
+      // Die Artefakt-Leinwand braucht die ganze Breite: rechts bleibt nur ein schmaler Streifen für den Chat.
+      if (t === 'ak') patch.actFull = open;
       this.setState(patch);
     };
     const side = this.sideOf(s.rightTab); const full = !!(s.actOpen && (s.actFull || this.maxAct(s) < 300)); const leftRail = this.leftRailPresent(s);

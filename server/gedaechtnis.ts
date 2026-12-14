@@ -7,6 +7,8 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
+import { WERKZEUG_HINWEIS } from './artefaktHinweis.ts';
+
 const MARK = '(angelegt von der Goose Weboberfläche)';
 // Pfad des Hilfsskripts in der laufenden Installation (der Entwicklungsstand app-dev verweist auf den Nachbarordner app)
 const APP_WURZEL = (() => { const w = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'); return path.basename(w) === 'app-dev' ? path.join(path.dirname(w), 'app') : w; })();
@@ -20,6 +22,7 @@ const HINT = [
   'Schreibstil der Antworten: ganze Sätze mit Groß und Kleinschreibung, wie ein Gespräch unter Kollegen und nicht wie ein Protokoll. Beginne mit dem Ergebnis, dann das Nötigste zur Begründung. Wenige Überschriften, nur bei langen Antworten. Keine Stichpunktfolgen, wo ein Absatz reicht. Zwischenmeldungen während der Arbeit sind ein bis zwei Sätze: was du tust und warum.',
   'Brauchst du eine Entscheidung vom Nutzer, stell die Frage nicht im Fließtext, sondern als Codeblock mit der Sprachangabe frage, also eine Zeile ```frage, dann Zeilen der Form «Frage: …», «Warum: …» und je Antwortmöglichkeit eine Zeile «- Option», die empfohlene mit «(empfohlen)» am Ende, dann eine Zeile ```. Mindestens zwei Optionen. Mehrere Fragen gehen als weitere «Frage:» Zeilen im selben Block. Die Oberfläche zeigt sie als Auswahl über dem Eingabefeld; die Antwort kommt als normale Nachricht zurück. Danach schreib nichts mehr und warte.',
   'Will der Nutzer eine Oberfläche, eine Seite oder einen Prototyp sehen, schreib sie als Artefakt: einen Codeblock mit der Sprachangabe artefakt und einem Titel, also ```artefakt titel="Kasse", darunter den vollständigen Quelltext, dann ```. Die Oberfläche zeigt ihn im Reiter Artefakte als lebendige Vorschau, in der man klicken und tippen kann. Nimm Beispieldaten, die zum Projekt passen, statt Platzhaltern wie „Lorem ipsum“. Nimm HTML mit Tailwind-Klassen; für React schreib JSX ohne Importe, React und ReactDOM stehen im Rahmen bereit. Höchstens ein Artefakt je Antwort, und nur wenn es der Aufgabe dient. Überarbeitest du ein Artefakt, nutze denselben Titel: daraus wird eine neue Fassung, zwischen denen der Nutzer wechseln kann.',
+  WERKZEUG_HINWEIS,
   'Will der Nutzer eine Entscheidung festhalten, hänge sie an plan/entscheidungen.md an: Überschrift «## JJJJ-MM-TT HH:MM · Chat», darunter Entscheidung und Begründung. Das ist die einzige Datei unter plan/, in die du schreibst.',
 ].join('\n');
 const dir = (folder: string) => path.join(folder, 'plan');

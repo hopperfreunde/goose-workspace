@@ -1,0 +1,3 @@
+// Zwei Knopf-Formen, die Leinwand, Kopfleiste und Bibliothek teilen: ein schlichter Knopf und ein Merkzettel-Chip.
+export const knopf = 'height:28px;padding:0 10px;border:1px solid var(--bd);border-radius:8px;background:transparent;color:var(--tx);cursor:pointer;font-size:12px;';
+export const chip = (an: boolean) => 'height:26px;min-width:38px;padding:0 9px;border:1px solid ' + (an ? 'var(--acc)' : 'var(--bd)') + ';border-radius:999px;background:' + (an ? 'var(--acc)' : 'transparent') + ';color:' + (an ? 'var(--onacc)' : 'var(--mu)') + ';cursor:pointer;font-size:11.5px;font-family:\'JetBrains Mono\',monospace;';

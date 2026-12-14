@@ -25,7 +25,8 @@ function Regler({ titel, links, rechts, wert, aendern, hinweis }: { titel: strin
 export function ChatVerhalten({ notify }: { notify: (t: string) => void }) {
   const [w, setW] = useState<{ fach: number; laenge: number } | null>(null);
   const [berichtAn, setBerichtAn] = useState(true);
-  useEffect(() => { api('/api/settings').then((s: any) => { setW({ fach: Number(s.chatFach ?? 50), laenge: Number(s.chatLaenge ?? 50) }); setBerichtAn(s.berichtRegler !== false); }).catch((e) => notify(e.message)); }, []);
+  const [artefaktAn, setArtefaktAn] = useState(true);
+  useEffect(() => { api('/api/settings').then((s: any) => { setW({ fach: Number(s.chatFach ?? 50), laenge: Number(s.chatLaenge ?? 50) }); setBerichtAn(s.berichtRegler !== false); setArtefaktAn(s.artefaktHinweis !== false); }).catch((e) => notify(e.message)); }, []);
   if (!w) return <div style={css(mu)}>Wird geladen …</div>;
   const put = (neu: { fach: number; laenge: number }) => { setW(neu); api('/api/settings', { method: 'PUT', body: { chatFach: neu.fach, chatLaenge: neu.laenge } }).catch((e) => notify(e.message)); };
   const stufe = (n: number, a: string, b: string, c: string) => (n <= 35 ? a : n >= 65 ? c : b);
@@ -38,6 +39,19 @@ export function ChatVerhalten({ notify }: { notify: (t: string) => void }) {
         hinweis={stufe(w.laenge, 'Ergebnis zuerst, nur das Nötigste.', 'Ausgewogen: kurz, aber mit Begründung.', 'Mit Begründung, Zusammenhängen und Beispielen.')} />
       <div style={css(mu)}>Jede Stellung schickt eine kurze Stilvorgabe mit, in der Mitte eine milde: verständlich, aber ohne Grundlagen zu erklären, und knapp, aber mit Begründung.</div>
       <BerichtVorschau fach={w.fach} laenge={w.laenge} an={berichtAn} notify={notify} setzen={(b) => { setBerichtAn(b); api('/api/settings', { method: 'PUT', body: { berichtRegler: b } }).catch((e) => notify(e.message)); }} />
+      <section style={css(box)}>
+        <label style={css('display:flex;align-items:center;gap:8px;cursor:pointer')}>
+          <input type="checkbox" checked={artefaktAn} style={css('accent-color:var(--acc);width:16px;height:16px')}
+            onChange={(e) => { const an = e.target.checked; setArtefaktAn(an); api('/api/settings', { method: 'PUT', body: { artefaktHinweis: an } }).catch((err) => notify(err.message)); }} />
+          <span style={css('font-weight:600')}>Vorschauen im Chat anbieten</span>
+        </label>
+        <div style={css(mu)}>
+          {artefaktAn
+            ? 'Goose schreibt Oberflächen, Seiten und Prototypen als Artefakt, das im Reiter Artefakte lebendig wird. Der Hinweis steht bei jeder Nachricht und kostet ein paar Zeichen.'
+            : 'Aus: Der Hinweis entfällt bei jeder Nachricht und spart Zeichen. Goose baut dann nur auf ausdrückliche Bitte eine Vorschau, und die erscheint erst, wenn er den Block von selbst schreibt.'}
+        </div>
+        <div style={css(mu)}>Die Einstellung gilt ab der nächsten Nachricht und nur für freie Chats und Projektchats, nicht für die Läufe der Vorhabenliste.</div>
+      </section>
     </div>
   );
 }

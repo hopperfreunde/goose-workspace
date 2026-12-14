@@ -230,6 +230,54 @@ export class WorkspaceBrowser {
     if (r.exceptionDetails) throw new Error(String(r.exceptionDetails.text || 'Fehler im Ausdruck'));
     return r?.result?.value;
   }
+  // Eine Seite aus HTML aufbauen: Grundlage für die Ausgabe als PDF oder PNG. Es entsteht keine Datei und
+  // keine Adresse; das HTML liegt nur im Speicher des Wegwerf-Browsers. Netzdateien (React, Babel) laden nach.
+  async seiteSetzen(html: string) {
+    await this.start(); this.touch();
+    const t = await this.send('Page.getFrameTree');
+    const frameId = t?.frameTree?.frame?.id;
+    if (!frameId) throw new Error('Kein Rahmen für die Seite');
+    await this.send('Page.setDocumentContent', { frameId, html: String(html || '') });
+  }
+
+  // Warten, bis die Seite fertig ist: Dokument geladen und eine vorhandene React-Wurzel auch gefüllt.
+  // Wer nach dem Setzen sofort ein Bild macht, fotografiert sonst eine leere Fläche.
+  async warteFertig(ms = 8000): Promise<boolean> {
+    const ende = Date.now() + Math.max(500, ms);
+    while (Date.now() < ende) {
+      await new Promise((r) => setTimeout(r, 150));
+      const z = await this.js('(function(){var r=document.getElementById("root");return {s:document.readyState,r:r?r.childElementCount:-1};})()').catch(() => null);
+      if (z && z.s === 'complete' && (z.r === -1 || z.r > 0)) return true;
+    }
+    return false;
+  }
+
+  // PDF der Seite. Die Maße stehen in Zoll (Pixel geteilt durch 96). Ohne Ränder, damit eine Folie randlos sitzt.
+  async pdf(o: { breite: number; hoehe: number; cssSeite?: boolean }): Promise<Buffer> {
+    await this.start(); this.touch();
+    const r = await this.send('Page.printToPDF', {
+      printBackground: true, preferCSSPageSize: !!o.cssSeite,
+      paperWidth: Math.max(1, o.breite / 96), paperHeight: Math.max(1, o.hoehe / 96),
+      marginTop: 0, marginBottom: 0, marginLeft: 0, marginRight: 0,
+    });
+    return Buffer.from(String(r.data || ''), 'base64');
+  }
+
+  // PNG der ganzen Seite, auch über den sichtbaren Bereich hinaus. Die Höhe ist gedeckelt, damit ein
+  // endlos langes Dokument nicht den Speicher sprengt.
+  async ganzesBild(maxHoehe = 12000, skala = 1): Promise<{ bild: Buffer; breite: number; hoehe: number }> {
+    await this.start(); this.touch();
+    const m = await this.send('Page.getLayoutMetrics');
+    const c = m.cssContentSize || m.contentSize || { width: 800, height: 600 };
+    const breite = Math.max(1, Math.ceil(c.width));
+    const hoehe = Math.max(1, Math.min(Math.ceil(c.height), maxHoehe));
+    const r = await this.send('Page.captureScreenshot', {
+      format: 'png', captureBeyondViewport: true, fromSurface: true,
+      clip: { x: 0, y: 0, width: breite, height: hoehe, scale: skala === 2 ? 2 : 1 },
+    });
+    return { bild: Buffer.from(String(r.data || ''), 'base64'), breite, hoehe };
+  }
+
   private aufraeumen() {
     for (const [, p] of this.pend) p.err(new Error('Browser beendet')); this.pend.clear(); this.proc = null; this.sid = ''; this.target = ''; this.letzter = null; this.buf = Buffer.alloc(0);
     if (this.profil) { try { fs.rmSync(this.profil, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* */ } this.profil = ''; }

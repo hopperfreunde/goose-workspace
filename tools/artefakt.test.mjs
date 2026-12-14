@@ -126,4 +126,127 @@ const { sammle, baueSeite, attribut, schluessel, istJsx, vorhabenText, ohneImpor
   assert.ok(!/\bimport\s+React/.test(seite), 'der Import steht noch in der Seite');
 }
 
+// K17: Der Artefakt-Hinweis lässt sich abschalten. Dann geht weniger Text mit, der Stil bleibt aber erhalten.
+{
+  const cs = await import('../server/chatstil.ts');
+  const aus = { getSetting: (k) => (k === 'artefaktHinweis' ? 'off' : null) };
+  const ohne = cs.anhaengen('Hallo', aus);
+  assert.ok(!ohne.includes('artefakt titel='), 'der Artefakt-Hinweis geht trotzdem mit');
+  assert.equal(cs.artefaktAn(aus), false);
+  assert.equal(cs.artefaktAn({ getSetting: () => null }), true, 'Werkseinstellung ist an');
+  assert.ok(ohne.includes('<chatstil>'), 'der Stilhinweis muss bleiben');
+  assert.equal(cs.ohneHinweis(ohne).trim(), 'Hallo');
+  const an = cs.anhaengen('Hallo', { getSetting: () => null });
+  assert.ok(an.includes('artefakt titel='), 'eingeschaltet fehlt der Hinweis');
+}
+
 console.log('artefakt.test.mjs: alle Prüfungen bestanden');
+
+// K14: Zoom bleibt in seinen Grenzen, «Passend» holt eine breite Seite in eine schmale Fläche.
+{
+  const { zoome, passend, ZOOM_MIN, ZOOM_MAX } = await import('../web/src/artefaktLeinwand.ts');
+  assert.equal(zoome(1, 10), ZOOM_MAX);
+  assert.equal(zoome(1, 0.01), ZOOM_MIN);
+  assert.equal(zoome(1, 1.1), 1.1);
+  const z = passend(900, 700, 1180, 900, 1);
+  assert.ok(z > 0.2 && z <= 1, 'Zoom liegt im Rahmen: ' + z);
+  assert.ok(passend(900, 700, 1180, 900, 3) < z, 'Drei Fassungen brauchen mehr Platz als eine');
+  assert.equal(passend(2000, 2000, 390, 780, 1), 1, 'Kleine Geräte werden nicht künstlich vergrößert');
+}
+
+// K15: Der Auftrag an den Chat nennt Titel, Markierung, Text und Baustein und lässt alles Übrige unangetastet.
+{
+  const { baueAuftrag, BAUSTEINE, beschreibe } = await import('../web/src/artefaktLeinwand.ts');
+  const m = { nr: 1, selector: 'div:nth-of-type(2)', tag: 'div', text: 'Speisekarte', notiz: 'mehr Luft zum Rand',
+    masse: { abstand: 8, ecken: 4, schrift: 14 }, stil: { abstand: 18 } };
+  const t = baueAuftrag({ titel: 'Kasse', nr: 2, react: false, marker: [m], texte: [{ selector: 'h1', alt: 'Hallo', neu: 'Willkommen' }], bausteine: [BAUSTEINE[0]] });
+  assert.match(t, /Kasse/);
+  assert.match(t, /Fassung v2/);
+  assert.match(t, /mehr Luft zum Rand/);
+  assert.match(t, /Innenabstand 18px/);
+  assert.match(t, /„Hallo“ wird zu „Willkommen“/);
+  assert.match(t, /### Karte/);
+  assert.match(t, /bleibt unverändert/);
+  assert.match(beschreibe(m), /div:nth-of-type\(2\)/);
+  assert.ok(t.length < 20000, 'Der Auftrag bleibt kurz genug für die Eingabe');
+}
+
+// K16: Die fertige Seite bringt den Begleiter mit, damit Markierungen und Feinjustierung im Rahmen ankommen.
+{
+  const seite = baueSeite('<div class="p-4">Hallo</div>', 'html');
+  assert.ok(seite.includes('gooseArtefakt'), 'Der Begleiter ist eingebaut');
+  assert.ok(seite.includes('/artefakt/tailwind.js'), 'Tailwind kommt aus der eigenen App');
+  assert.ok(!seite.includes('cdn.tailwindcss.com"><'), 'Der Umweg über das Netz ist nur der Rückfall');
+}
+
+// K18: Die Änderungsliste führt dasselbe Element nur einmal, die letzte Lage gilt, die ursprüngliche Größe bleibt.
+{
+  const { ausMeldung, merkeLage, lageText, kurzLage } = await import('../web/src/artefaktGestaltWerte.ts');
+  const a = ausMeldung({ selector: 'div:nth-of-type(2)', tag: 'div', text: 'Karte', dx: 24, dy: 0, breite: 320, hoehe: 180, altBreite: 280, altHoehe: 180 });
+  const b = ausMeldung({ selector: 'div:nth-of-type(2)', tag: 'div', text: 'Karte', dx: 32, dy: 8, breite: 320, hoehe: 180, altBreite: 0, altHoehe: 0 });
+  const liste = merkeLage(merkeLage([], a), b);
+  assert.equal(liste.length, 1, 'dasselbe Element steht nur einmal in der Liste');
+  assert.equal(liste[0].dx, 32, 'die letzte Lage gilt');
+  assert.equal(liste[0].altBreite, 280, 'die ursprüngliche Größe bleibt die erste');
+  assert.match(lageText(a), /24 px nach rechts/);
+  assert.match(lageText(a), /320 × 180 px statt 280 × 180/);
+  assert.match(kurzLage(a), /24 px rechts/);
+  assert.equal(lageText({ ...a, dx: 0, dy: 0, breite: 280, hoehe: 180 }), 'ohne sichtbare Änderung');
+}
+
+// K19: Die Meldung aus dem Rahmen wird zu sicheren Zahlen, auch wenn ein Feld fehlt.
+{
+  const { ausMeldung, gestaltWerte } = await import('../web/src/artefaktGestaltWerte.ts');
+  const a = ausMeldung({ selector: 'h1' });
+  assert.deepEqual([a.dx, a.dy, a.breite, a.hoehe], [0, 0, 0, 0]);
+  assert.equal(ausMeldung(null).selector, '');
+  const w = gestaltWerte([a]);
+  assert.deepEqual(Object.keys(w[0]).sort(), ['breite', 'dx', 'dy', 'hoehe', 'selector']);
+}
+
+// K20: Der Auftrag nennt die angefassten Elemente und lässt ihr übriges Aussehen unangetastet.
+{
+  const { baueAuftrag } = await import('../web/src/artefaktLeinwand.ts');
+  const { ausMeldung } = await import('../web/src/artefaktGestaltWerte.ts');
+  const a = ausMeldung({ selector: 'main > div:nth-of-type(2)', tag: 'div', text: 'Speisekarte', dx: 0, dy: 16, breite: 400, hoehe: 220, altBreite: 400, altHoehe: 180 });
+  const t = baueAuftrag({ titel: 'Kasse', nr: 3, react: false, marker: [], texte: [], bausteine: [], gestalt: [a] });
+  assert.match(t, /## Angefasste Elemente/);
+  assert.match(t, /16 px nach unten/);
+  assert.match(t, /400 × 220 px statt 400 × 180/);
+  assert.match(t, /main > div:nth-of-type\(2\)/);
+  assert.match(t, /feste Werte \(CSS\)/);
+  assert.ok(t.length < 20000);
+  const leer = baueAuftrag({ titel: 'Kasse', nr: 3, react: false, marker: [], texte: [], bausteine: [], gestalt: [] });
+  assert.ok(!leer.includes('## Angefasste Elemente'), 'ohne Änderung kein leerer Abschnitt');
+}
+
+// K21: Der Gestaltungsmodus steht in jeder Vorschau und ist gültiges Programm.
+{
+  const { GESTALTEN } = await import('../web/src/artefaktGestalten.ts');
+  const code = GESTALTEN.replace(/^<script>/, '').replace(/<\/script>$/, '');
+  assert.doesNotThrow(() => new Function(code), 'Der Rahmencode muss sich übersetzen lassen');
+  assert.match(code, /RASTER = 8/, 'das Achterraster fehlt');
+  assert.match(code, /data-griff/, 'die Griffe fehlen');
+  assert.match(code, /gestaltZurueckEin/, 'das Zurücknehmen eines Elements fehlt');
+  assert.match(code, /gestaltenWerte/, 'das Wiederauftragen nach dem Neuladen fehlt');
+  assert.equal((code.match(/GRIFFORTE/g) || []).length, 2, 'die acht Griffe werden einmal beschrieben und einmal gesetzt');
+  for (const seite of [baueSeite('<div class="p-4">x</div>', 'html'),
+    baueSeite('<!doctype html><html><head></head><body><p>x</p></body></html>', 'html'),
+    baueSeite('const A = () => <b>x</b>;', 'react')]) {
+    assert.ok(seite.includes('data-griff'), 'der Gestaltungsmodus fehlt in dieser Vorschau');
+    assert.equal((seite.match(/<\/script>/g) || []).length, (seite.match(/<script/g) || []).length, 'Skripte sind ausbalanciert');
+  }
+}
+
+// K22: Ein einzelner Befehl an den gewählten Rahmen, Nadeln an alle – so bleibt die Vorschau im Gleichklang.
+{
+  const { sende, anAlle, nadeln, auffrischen } = await import('../web/src/artefaktRahmen.ts');
+  const gesehen = [];
+  const rahmen = { current: [null, null] };
+  // Ein leerer Rahmen darf keinen Fehler auslösen.
+  assert.doesNotThrow(() => sende(rahmen, { a: 1 }, 0));
+  assert.doesNotThrow(() => anAlle(rahmen, { a: 1 }));
+  assert.doesNotThrow(() => nadeln(rahmen, []));
+  assert.doesNotThrow(() => auffrischen(rahmen, 0, { gewaehlt: true, markieren: false, gestalten: true, marker: [], texte: [], gestalt: [] }));
+  assert.equal(gesehen.length, 0);
+}

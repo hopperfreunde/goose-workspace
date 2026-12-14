@@ -1,0 +1,23 @@
+/* Zwei Schriften liegen neben der Vorschau, damit auch ohne Netz alles so aussieht wie gedacht.
+   Inter für Fließtext und Bedienung, Source Serif 4 für Überschriften und Zitate. */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/artefakt/inter-latin-400-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/artefakt/inter-latin-600-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Source Serif 4';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/artefakt/source-serif-4-latin-400-normal.woff2') format('woff2');
+}
