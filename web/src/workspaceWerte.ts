@@ -21,7 +21,7 @@ import { PlanSummary } from './PlanSummary';
 import { Stand, DashReiter } from './Stand';
 import { pushUndo } from './undo';
 import { lesen as uiLesen, merken as uiMerken } from './uiState';
-import { ST, PRI, LBL, dot, dotT, standText, fmt, mmss, EMPTY_LIVE, RAIL, railReihenfolge, railSeiten, workVerb, workPulse, MODE, lsDenken, lsDenkenSet, denken, lsRev, lsRevSet, slug, verlaufAnchors } from './workspaceKlein';
+import { ST, PRI, LBL, dot, dotT, standText, fmt, mmss, EMPTY_LIVE, RAIL, railReihenfolge, railSeiten, workVerb, workPulse, MODE, lsDenken, lsDenkenSet, denken, lsSpur, lsSpurSet, istSpurLog, lsRev, lsRevSet, slug, verlaufAnchors } from './workspaceKlein';
 import { ableiten } from './workspaceAbleiten';
 import { LetzteEingabe } from './LetzteEingabe';
 
@@ -74,7 +74,11 @@ export function werteVon(v: any) {
       einspielen: cur ? { projektId: cur.project_id || '', notify: (m: string) => v.notify(m) } : null,
       // Artefakt: der Chat liefert eine Vorschau, die Karte darunter öffnet sie im Reiter Artefakte
       artefakt: { open: (key: string) => v.setState({ actOpen: true, rightTab: 'ak', akKey: key }) },
-      showThinking: denken(s.thinkingOn), altAnsicht: !!(cur && (cur.verlauf || cur.lauf)), verlaufAnsicht: !!(cur && cur.verlauf),
+      showThinking: denken(s.thinkingOn),
+      // Im Koordinator-Chat stehen zwei Sorten Nachrichten: das Gespräch mit dem Nutzer und der Betrieb.
+      // Der Umschalter im Kopf wählt, was der Verlauf zeigt; in allen anderen Chats bleibt alles gemischt.
+      spur: koordKopf.an && !(cur && cur.verlauf) ? (istSpurLog(s.spurLog) ? 'log' : 'chat') : undefined,
+      altAnsicht: !!(cur && (cur.verlauf || cur.lauf)), verlaufAnsicht: !!(cur && cur.verlauf),
       // Ohne Goose Sitzung gibt es keinen Verlauf zu laden: dann steht dort der leere Zustand statt eines Ladehinweises
       // Abgeschickte Nachrichten, die Goose noch nicht aufgegriffen hat: Sie erscheinen unter dem Verlauf als «wartet auf Verarbeitung»
       // Wartende Nachrichten: Die Warteschlange ist hier die Wahrheit. Was dort liegt, ist noch nicht beim Agenten und
@@ -303,6 +307,7 @@ export function werteVon(v: any) {
     actClear: () => v.setState({ actClear: { ...(s.actClear || {}), [klarKey]: (agentSel ? (d.subEv || []).length : d.events.length) }, actSel: null }),
     actUnclear: () => v.setState({ actClear: { ...(s.actClear || {}), [klarKey]: 0 } }), actCleared: klarAb > 0,
     acts, actFilters, actAgents, hasActAgents: actAgents.length > 0, thinkingOn: denken(s.thinkingOn), toggleThinking: () => { const an = denken(s.thinkingOn); lsDenkenSet(!an); v.setState({ thinkingOn: !an }); },
+    spurLog: istSpurLog(s.spurLog), setSpur: (log: boolean) => { lsSpurSet(log); v.setState({ spurLog: log }); },
     curPath: cur ? cur.folder : '',
     // Neuer Chat im Projekt
     ncTitle: 'Neuer Chat in ' + (ncP ? ncP.name : 'Projekt'), ncProj: ncId, ncLocked,

@@ -5,6 +5,7 @@ import { EinspielKarte, parseEinspiel } from './EinspielKarte';
 import { ArtefaktKarte } from './ArtefaktKarte';
 import { sammle } from './artefaktModell';
 import { css } from './css';
+import { istBetrieb, ohneBetrieb, spurKarte } from './verlaufSpur';
 import { renderMarkdown, kleineLogs, type Item, type Tool } from './transcriptModel';
 import { Markdown } from './Markdown';
 import { setzeProjekt } from './verweise';
@@ -29,6 +30,9 @@ export type TranscriptProps = {
   // auf kleinen Bildschirmen scrollt sie dann mit dem Chat, auf großen bleibt sie über der Eingabe sichtbar.
   unten?: () => React.ReactNode;
   showThinking: boolean;
+  // Im Koordinator-Chat: 'chat' zeigt das Gespräch mit dem Nutzer, 'log' den Betrieb (fertige Chats,
+  // Anstupser). Ohne Angabe bleibt der Verlauf gemischt wie in jedem anderen Chat.
+  spur?: 'chat' | 'log';
   hasChat: boolean;
   loading: boolean;
   // Sitzung wird gerade angelegt: das ist kein Ladefehler, sondern ein kurzer Zustand vor der ersten Nachricht
@@ -257,7 +261,11 @@ export function Transcript(p: TranscriptProps) {
   p.items.forEach((it) => { if (it.kind === 'user') userIdx.set(it.id, userIdx.size); });
   const logs = p.altAnsicht ? new Set<string>() : kleineLogs(p.items);
   // Im Arbeitsverlauf stehen eigene Nachrichten nie im Verlauf: sie gehören in die Leiste über dem Eingabefeld (LetzteEingabe).
-  const ohneEigene = p.verlaufAnsicht ? p.items.filter((i) => i.kind !== 'user') : p.items;
+  const ohneEigene0 = p.verlaufAnsicht ? p.items.filter((i) => i.kind !== 'user') : p.items;
+  // Zwei Spuren: die Zuordnung hängt an der auslösenden Nachricht. Eine Betriebsmeldung nimmt ihre Antwort
+  // mit in die Protokollspur, damit Frage und Reaktion zusammen bleiben.
+  const spurVon = p.spur ? spurKarte(p.items) : null;
+  const ohneEigene = spurVon ? ohneEigene0.filter((i) => (spurVon.get(i.id) || 'chat') === p.spur) : ohneEigene0;
   const shown = (p.showThinking ? ohneEigene : ohneEigene.filter((i) => i.kind !== 'think' && !logs.has(i.id))).filter((i: any) => !(i.kind === 'agent' && /^Ran into this error/.test(String(i.text || '').trim())));
   for (const it of shown) {
     if (it.kind === 'user') blocks.push({ kind: 'user', item: it });
@@ -435,7 +443,7 @@ export function Transcript(p: TranscriptProps) {
         {p.hasChat && empty && (
           <div style={css('padding:40px 0;text-align:center')}>
             <div style={css('font-weight:600;font-size:18px;margin-bottom:8px')}>{p.isLoose ? 'Loser Chat' : 'Chat im Projekt'}</div>
-            <p style={css('margin:0 0 14px;color:var(--mu)')}>{p.creating ? 'Die Sitzung wird gerade angelegt. Danach schreibst du hier die erste Nachricht.' : 'Noch keine Nachrichten.'} {p.isLoose ? 'Ohne Projektbindung. Goose arbeitet im Arbeitsverzeichnis dieses Chats, es gibt kein Rezept und keinen Auftrag.' : 'Goose arbeitet im Projektordner.'}</p>
+            <p style={css('margin:0 0 14px;color:var(--mu)')}>{p.spur === 'log' ? 'Noch nichts im Betrieb: Sobald ein Chat fertig wird, steht die Meldung hier.' : p.creating ? 'Die Sitzung wird gerade angelegt. Danach schreibst du hier die erste Nachricht.' : 'Noch keine Nachrichten.'} {p.isLoose ? 'Ohne Projektbindung. Goose arbeitet im Arbeitsverzeichnis dieses Chats, es gibt kein Rezept und keinen Auftrag.' : 'Goose arbeitet im Projektordner.'}</p>
             <div style={css(mono + 'display:inline-block;max-width:100%;box-sizing:border-box;padding:6px 12px;border:1px solid var(--bd);border-radius:8px;background:var(--pan);font-size:12.5px;color:var(--mu);overflow-wrap:anywhere')}>{p.folder}</div>
             <p style={css('margin:14px 0 0;font-size:13px;color:var(--mu)')}>Goose vergibt den Titel nach der ersten Nachricht, Umbenennen geht jederzeit.</p>
           </div>
@@ -467,7 +475,9 @@ export function Transcript(p: TranscriptProps) {
                         {(b.item as any).images.map((im: { src: string }, k: number) => <img key={k} src={im.src} alt={'Bild ' + (k + 1)} onClick={() => setZoom(im.src)} style={css('width:120px;height:96px;object-fit:cover;border-radius:10px;border:1px solid var(--bd);cursor:zoom-in')} />)}
                       </div>
                     )}
-                    {b.item.text.trim() && <div style={css('white-space:pre-wrap')}>{b.item.text}</div>}
+                    {b.item.text.trim() && (istBetrieb(b.item.text)
+                      ? <><div style={css('font-size:11px;color:var(--mu);margin-bottom:-4px')}>{'Meldung aus dem Betrieb'}</div><div style={css('white-space:pre-wrap')}>{ohneBetrieb(b.item.text)}</div></>
+                      : <div style={css('white-space:pre-wrap')}>{b.item.text}</div>)}
                   </div>
                   {ersetzt.get(b.item.id) ? <span style={css('font-size:11.5px;color:var(--mu)')}>{ersetzt.get(b.item.id)} frühere {ersetzt.get(b.item.id) === 1 ? 'Nachricht' : 'Nachrichten'} ersetzt</span> : null}
                   <div className="tb" style={css('display:flex;gap:2px;transition:opacity .12s')}>
