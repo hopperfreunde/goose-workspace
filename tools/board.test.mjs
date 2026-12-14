@@ -11,7 +11,7 @@ const {
   stiftAus, stiftPunkt, punkteVon, pfad,
 } = await import('../web/src/artefaktBoardDaten.ts');
 const { schreiben, lesen } = await import('../web/src/artefaktBoardForm.ts');
-const { alsAuftrag, AUFRAEUMEN } = await import('../web/src/artefaktBoardAuftrag.ts');
+const { alsAuftrag, alsAusschnitt, alsFolien, AUFRAEUMEN } = await import('../web/src/artefaktBoardAuftrag.ts');
 
 // B1: Ein leeres Board ist bereit, und jedes Werkzeug legt ein Element an.
 {
@@ -113,6 +113,28 @@ const { alsAuftrag, AUFRAEUMEN } = await import('../web/src/artefaktBoardAuftrag
   assert.match(alsAuftrag(b, AUFRAEUMEN), /Die Freihandstriche sind eine grobe Skizze/);
 }
 
+// B5c: Der Ausschnitt nimmt nur mit, was in seinem Rahmen liegt; Folien werden aus Bereichen.
+{
+  let b = leeresBoard('Anmeldung');
+  b = hinzu(b, { id: 'e1', art: 'rahmen', x: 40, y: 40, w: 320, h: 240, text: 'Karte' });
+  b = hinzu(b, { id: 'e2', art: 'text', x: 64, y: 72, w: 240, h: 32, text: 'Willkommen zurück' });
+  b = hinzu(b, { id: 'e3', art: 'text', x: 900, y: 900, w: 240, h: 32, text: 'Weit weg' });
+  const a = alsAusschnitt(b, { x: 32, y: 32, w: 340, h: 260 }, 'Mach daraus ein Formular.');
+  assert.match(a, /Ausschnitt bei x 32, y 32, 340 × 260 px/);
+  assert.match(a, /Willkommen zurück/, 'was im Rahmen liegt, fehlt');
+  assert.doesNotMatch(a, /Weit weg/, 'was außerhalb liegt, gehört nicht dazu');
+  assert.match(a, /## Frage dazu\n\nMach daraus ein Formular\./);
+  assert.match(a, /Beziehe dich nur auf diesen Ausschnitt/);
+  assert.match(alsAusschnitt(b, { x: 0, y: 0, w: 10, h: 10 }), /steht noch nichts/, 'ein leerer Ausschnitt wird benannt');
+
+  const f = alsFolien(b);
+  assert.match(f, /art="slides"/);
+  assert.match(f, /Bereich „Karte“ ergibt eine Folie:/);
+  assert.match(f, /Bereich „Karte“ ergibt eine Folie:[\s\S]*Willkommen zurück/, 'der Inhalt des Bereichs fehlt');
+  assert.match(f, /Außerhalb der Bereiche[\s\S]*Weit weg/, 'was daneben liegt, wird eigens genannt');
+  assert.match(alsFolien(leeresBoard('Leer')), /keine abgegrenzten Bereiche/);
+}
+
 // B6: Anzeige ohne Browser: Werkzeuge, Ebenen und Elemente stehen im Markup.
 {
   const { build } = await import('esbuild');
@@ -152,12 +174,12 @@ process.env.GOOSE_UI_BROWSER_NOSANDBOX = '1';
     "import { createRoot } from 'react-dom/client';",
     "import { ArtefaktBoard } from '" + pfad(new URL('../web/src/ArtefaktBoard.tsx', import.meta.url)) + "';",
     "import { leeresBoard, hinzu, neuesElement } from '" + pfad(new URL('../web/src/artefaktBoardDaten.ts', import.meta.url)) + "';",
-    "import { alsAuftrag } from '" + pfad(new URL('../web/src/artefaktBoardAuftrag.ts', import.meta.url)) + "';",
+    "import { alsAusschnitt, alsFolien } from '" + pfad(new URL('../web/src/artefaktBoardAuftrag.ts', import.meta.url)) + "';",
     'function Test() {',
     "  const [b, setB] = useState(() => hinzu(leeresBoard('Lauf'), neuesElement('zettel', 100, 100, [])));",
     '  (window).__stand = b;',
     '  return <ArtefaktBoard board={b} onChange={(n) => { setB(n); (window).__stand = n; }}',
-    '    onAuftrag={(t) => { (window).__auftrag = alsAuftrag(b, t); }} />;',
+    '    onAuftrag={(t) => { (window).__auftrag = t; }} />;',
     '}',
     "createRoot(document.getElementById('root')).render(<Test />);",
   ].join('\n'));
@@ -223,7 +245,7 @@ process.env.GOOSE_UI_BROWSER_NOSANDBOX = '1';
   await t('Ein Werkzeug zeichnet ein neues Rechteck auf die Fläche', async () => {
     await b.js(`(function(){ var b = Array.from(document.querySelectorAll('button')).find(function (x) { return x.textContent.trim() === 'Rechteck'; }); b.click(); return true; })()`);
     await warte(60);
-    const r = await b.js(`(function(){ var f = document.querySelector('[data-brett]').parentElement.parentElement; var b = f.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height }; })()`);
+    const r = await b.js(`(function(){ var f = document.querySelector('[data-brett]'); var b = f.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height }; })()`);
     const x0 = r.x + 40, y0 = r.y + 40;
     await zeiger('pointerdown', `document.elementFromPoint(${x0}, ${y0})`, x0, y0);
     await zeiger('pointermove', 'window', x0 + 120, y0 + 90);
@@ -248,8 +270,9 @@ process.env.GOOSE_UI_BROWSER_NOSANDBOX = '1';
     await b.js(`(function(){ var b = Array.from(document.querySelectorAll('button')).find(function (x) { return x.textContent.trim() === 'Stift'; });
       if (!b) throw new Error('Stift-Knopf fehlt'); b.click(); return true; })()`);
     await warte(60);
-    const r = await b.js(`(function(){ var f = document.querySelector('[data-brett]').parentElement.parentElement; var b = f.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height }; })()`);
-    const x0 = r.x + 40, y0 = r.y + 40;
+    const r = await b.js(`(function(){ var f = document.querySelector('[data-brett]'); var b = f.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height }; })()`);
+    // In der Mitte zeichnen: Dort liegt kein Element aus den vorigen Prüfungen im Weg.
+    const x0 = r.x + r.w * 0.5, y0 = r.y + r.h * 0.55;
     await zeiger('pointerdown', `document.elementFromPoint(${x0}, ${y0})`, x0, y0);
     for (const [dx, dy] of [[40, 10], [80, 40], [120, 30]]) {
       await zeiger('pointermove', 'window', x0 + dx, y0 + dy);
@@ -271,9 +294,42 @@ process.env.GOOSE_UI_BROWSER_NOSANDBOX = '1';
       if (!b) throw new Error('Knopf «Skizze aufräumen» fehlt'); b.click(); return true; })()`);
     await warte();
     const t = await b.js('window.__auftrag || ""');
-    assert.match(t, /Whiteboard «Lauf»/);
-    assert.match(t, /Stiftstrich mit \d+ Punkten/);
-    assert.match(t, /Die Freihandstriche sind eine grobe Skizze/);
+    assert.match(t, /^Die Freihandstriche sind eine grobe Skizze/);
+  });
+
+  await t('Ein Ausschnitt sammelt eine Frage und schickt sie in den Chat', async () => {
+    await b.js(`(function(){ var b = Array.from(document.querySelectorAll('button')).find(function (x) { return x.textContent.trim() === 'Ausschnitt'; });
+      if (!b) throw new Error('Ausschnitt-Knopf fehlt'); b.click(); return true; })()`);
+    await warte(60);
+    const r = await b.js(`(function(){ var f = document.querySelector('[data-brett]'); var b = f.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height }; })()`);
+    const x0 = r.x + 30, y0 = r.y + 30;
+    await zeiger('pointerdown', `document.elementFromPoint(${x0}, ${y0})`, x0, y0);
+    await zeiger('pointermove', 'window', x0 + 200, y0 + 140);
+    await zeiger('pointerup', 'window', x0 + 200, y0 + 140);
+    await warte();
+    assert.equal(await b.js('!!document.querySelector("[data-ausschnitt]")'), true, 'der Rahmen fehlt');
+    assert.equal(await b.js('!!document.querySelector("[data-frage=\\"ausschnitt\\"]")'), true, 'die Frage fehlt');
+    const zahl = (await stand()).elemente.length;
+    await b.js(`(function(){ var i = document.querySelector('[data-frage="ausschnitt"] input'); i.focus();
+      var s = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+      s.call(i, 'Mach hieraus eine Anmeldung.');
+      i.dispatchEvent(new Event('input', { bubbles: true }));
+      var k = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }); i.dispatchEvent(k); return true; })()`);
+    await warte();
+    assert.equal((await stand()).elemente.length, zahl, 'der Ausschnitt darf kein Element anlegen');
+    const t = await b.js('window.__auftrag || ""');
+    assert.match(t, /Ausschnitt bei x \d+, y \d+/);
+    assert.match(t, /Mach hieraus eine Anmeldung\./);
+    assert.equal(await b.js('!!document.querySelector("[data-ausschnitt]")'), false, 'der Rahmen bleibt stehen');
+  });
+
+  await t('«Als Folien» beschreibt den Weg zur Präsentation', async () => {
+    await b.js(`(function(){ var b = Array.from(document.querySelectorAll('button')).find(function (x) { return x.textContent.trim() === 'Als Folien'; });
+      if (!b) throw new Error('Knopf «Als Folien» fehlt'); b.click(); return true; })()`);
+    await warte();
+    const t = await b.js('window.__auftrag || ""');
+    assert.match(t, /eine Präsentation/);
+    assert.match(t, /art="slides"/);
   });
 
   await b.stop();

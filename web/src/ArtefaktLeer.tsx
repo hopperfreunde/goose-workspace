@@ -15,6 +15,11 @@ const VORSCHLAEGE: { knopf: string; text: string }[] = [
       + 'Schreib es als Artefakt (```artefakt titel="Anmeldung") damit ich es hier ausprobieren kann.',
   },
   {
+    knopf: 'Präsentation',
+    text: 'Baue mir eine Präsentation mit fünf Folien zum Thema „Wie wir in Zukunft arbeiten“: ein Deckblatt, drei Folien mit Stichpunkten und eine Schlussfolie. '
+      + 'Schreib sie als Artefakt (```artefakt titel="Zukunft der Arbeit" art="slides") mit einem JSON aus { "titel": "…", "folien": [ { "titel": "…", "untertitel": "…", "punkte": ["…"], "vorlage": "inhalt" } ] }; erlaubte Vorlagen sind titel, inhalt, zwei, zitat, bild und trenn.',
+  },
+  {
     knopf: 'Dashboard',
     text: 'Baue mir ein Dashboard mit drei Kennzahlen, einem Balkendiagramm und einem Umschalter zwischen Tag und Woche, mit erfundenen Beispieldaten. '
       + 'Schreib es als Artefakt (```artefakt titel="Dashboard") damit ich es hier anklicken kann.',

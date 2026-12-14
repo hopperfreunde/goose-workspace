@@ -5,7 +5,7 @@ import { css } from './css';
 import { ARTEN, beschreibe, type BoardArt, type BoardElement, type BoardStand } from './artefaktBoardDaten';
 import { AUFRAEUMEN } from './artefaktBoardAuftrag';
 
-export type BoardWerkzeug = 'zeiger' | 'hand' | BoardArt;
+export type BoardWerkzeug = 'zeiger' | 'hand' | 'ausschnitt' | BoardArt;
 export type { BoardStand };
 
 const knopf = 'height:28px;padding:0 10px;border:1px solid var(--bd);border-radius:8px;background:transparent;color:var(--tx);cursor:pointer;font-size:12px;';
@@ -25,6 +25,7 @@ export type KopfProps = {
   onFassung: () => void;
   // Der Zusatz ist für «Skizze aufräumen» gedacht; «In den Chat» ruft ohne Zusatz.
   onAuftrag: (zusatz?: string) => void;
+  onFolien?: () => void;
   // Anzahl der Freihandstriche: nur dann erscheint der Knopf zum Aufräumen.
   striche?: number;
   onSchliessen?: () => void;
@@ -43,6 +44,7 @@ export function ArtefaktBoardKopf(p: KopfProps) {
       </div>
       <button onClick={() => p.onWerkzeug('zeiger')} aria-pressed={p.werkzeug === 'zeiger'} title="Zeiger (V): auswählen und verschieben" style={css(chip(p.werkzeug === 'zeiger'))}>Zeiger</button>
       <button onClick={() => p.onWerkzeug('hand')} aria-pressed={p.werkzeug === 'hand'} title="Hand (H): Fläche schieben" style={css(chip(p.werkzeug === 'hand'))}>Hand</button>
+      <button onClick={() => p.onWerkzeug('ausschnitt')} aria-pressed={p.werkzeug === 'ausschnitt'} title="Ausschnitt (A): einen Bereich aufziehen und dazu fragen" style={css(chip(p.werkzeug === 'ausschnitt'))}>Ausschnitt</button>
       <span style={css('width:1px;height:18px;background:var(--bd);margin:0 2px')} />
       {ARTEN.map((a) => (
         <button key={a.key} onClick={() => p.onWerkzeug(a.key)} aria-pressed={p.werkzeug === a.key}
@@ -58,6 +60,7 @@ export function ArtefaktBoardKopf(p: KopfProps) {
       <button onClick={p.onSichern} title="Jetzt speichern" style={css(knopf)}>Sichern</button>
       <button onClick={p.onFassung} title="Eine neue Fassung anlegen, die alte bleibt erhalten" style={css(knopf)}>Fassung</button>
       <button onClick={() => p.onAuftrag()} title="Das Board als Auftrag in die Eingabe des Chats legen" style={css(knopf)}>In den Chat</button>
+      <button onClick={() => p.onFolien?.()} title="Aus dem Board eine Präsentation machen lassen" style={css(knopf)}>Als Folien</button>
       {(p.striche || 0) > 0 && (
         <button onClick={() => p.onAuftrag(AUFRAEUMEN)} title="Die Striche als Skizze in den Chat geben und daraus einen sauberen Entwurf machen"
           style={css(knopf + 'border-color:var(--acc);')}>Skizze aufräumen</button>

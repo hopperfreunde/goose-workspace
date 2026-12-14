@@ -44,6 +44,7 @@ export function useBoardTasten(o: TastenProps) {
       if (treffer) { o.onWerkzeug(treffer.key); return; }
       if (k === 'v') { o.onWerkzeug('zeiger'); return; }
       if (k === 'h') { o.onWerkzeug('hand'); return; }
+      if (k === 'a') { o.onWerkzeug('ausschnitt'); return; }
       if (!e.key.startsWith('Arrow') || !gewaehlt) return;
       const s = e.shiftKey ? 10 : 1;
       const wege: Record<string, [number, number]> = { ArrowLeft: [-s, 0], ArrowRight: [s, 0], ArrowUp: [0, -s], ArrowDown: [0, s] };

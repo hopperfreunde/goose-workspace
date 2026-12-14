@@ -3,10 +3,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { css } from './css';
 import {
-  hinzu, ersetze, entferne, hoch, runter, groesse, schiebe, neuesElement, normalisiere, rasten,
+  hinzu, ersetze, entferne, hoch, runter, groesse, neuesElement, normalisiere, rasten,
   stiftAus, stiftPunkt, KLEIN, RASTER, type Board, type BoardElement, type Griff,
 } from './artefaktBoardDaten';
+import { zieheAusschnitt, zieheElement, zieheGriff } from './artefaktBoardZiehen';
+import { useBoardVerlauf } from './artefaktBoardVerlauf';
 import { begrenze, useBoardTasten } from './artefaktBoardTasten';
+import { passendZoom, radZoom } from './artefaktBoardAnsicht';
+import { AusschnittFrage, AusschnittRahmen } from './ArtefaktBoardAusschnitt';
+import { alsAusschnitt, alsFolien, type Ausschnitt } from './artefaktBoardAuftrag';
 import { BoardElementAnsicht } from './artefaktBoardMal';
 import { ArtefaktBoardKopf, BoardEbenen, BOARD_HILFE, type BoardStand, type BoardWerkzeug } from './ArtefaktBoardKopf';
 
@@ -31,31 +36,14 @@ export function ArtefaktBoard(p: BoardProps) {
   const [leer, setLeer] = useState(false);
   const [zieht, setZieht] = useState(false);
   const [ebenenOffen, setEbenenOffen] = useState(false);
-  const [undoTiefe, setUndoTiefe] = useState(0);
+  const [ausschnitt, setAusschnitt] = useState<Ausschnitt | null>(null);
   const flaeche = useRef<HTMLDivElement>(null);
-  const verlauf = useRef<Board[]>([]);
   const board = p.board;
-
-  // Jede Änderung kommt in den Verlauf. Beim Ziehen wird nur einmal am Anfang gemerkt, sonst
-  // bräuchte es für eine Bewegung hunderte Schritte zum Zurücknehmen.
-  const merke = () => {
-    verlauf.current = [...verlauf.current, board].slice(-60);
-    setUndoTiefe(verlauf.current.length);
-  };
-  const aendern = (neu: Board, merken = true) => {
-    if (merken) merke();
-    p.onChange(neu);
-  };
-  const zurueck = () => {
-    const alt = verlauf.current.pop();
-    setUndoTiefe(verlauf.current.length);
-    if (alt) p.onChange(alt);
-  };
+  const { merke, aendern, zurueck, tiefe: undoTiefe } = useBoardVerlauf(board, p.onChange);
 
   const passend = () => {
-    const r = flaeche.current?.getBoundingClientRect(); if (!r) return;
-    const z = Math.min((r.width - 48) / board.breite, (r.height - 48) / board.hoehe, 1);
-    setZoom(begrenze(z)); setVersatz({ x: 0, y: 0 });
+    const n = passendZoom(flaeche.current, board.breite, board.hoehe);
+    if (n) { setZoom(n.zoom); setVersatz(n.versatz); }
   };
   // Beim ersten Zeigen und bei einem anderen Board: alles ins Bild holen.
   const breiteRef = useRef(board.breite), hoeheRef = useRef(board.hoehe);
@@ -96,6 +84,12 @@ export function ArtefaktBoard(p: BoardProps) {
 
     e.preventDefault();
     const start = nachBoard(e.clientX, e.clientY);
+
+    // Ausschnitt: ein Rahmen wird aufgezogen, danach steht darunter die Frage dazu. Kein Element.
+    if (werkzeug === 'ausschnitt') {
+      zieheAusschnitt({ start, nach: nachBoard, setzen: setAusschnitt, fertig: () => setWerkzeug('zeiger') });
+      return;
+    }
 
     // Freihand: Ein Strich entsteht aus der Bewegung und wächst mit, statt bei jeder Bewegung neu zu beginnen.
     if (werkzeug === 'stift') {
@@ -147,36 +141,20 @@ export function ArtefaktBoard(p: BoardProps) {
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
   };
 
+  const zug = (e: React.PointerEvent) => ({ x0: e.clientX, y0: e.clientY, zoom, basis: board, merke, aendern: p.onChange });
+
   const elRunter = (e: React.PointerEvent, el: BoardElement) => {
     if (werkzeug === 'hand' || leer) return;
     // Mit einem Formwerkzeug wird auch über einem Element gezeichnet; der Klick läuft dann zur Fläche.
     if (werkzeug !== 'zeiger') return;
     e.stopPropagation();
     setGewaehlt(el.id);
-    const x0 = e.clientX, y0 = e.clientY;
-    const basis = board;
-    let gemerkt = false;
-    const move = (ev: PointerEvent) => {
-      if (!gemerkt) { gemerkt = true; merke(); }
-      const dx = (ev.clientX - x0) / zoom, dy = (ev.clientY - y0) / zoom;
-      p.onChange(ersetze(basis, schiebe(el, dx, dy, ev.shiftKey ? 0 : RASTER)));
-    };
-    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
-    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+    zieheElement(el, zug(e));
   };
 
   const griffRunter = (e: React.PointerEvent, el: BoardElement, griff: Griff) => {
     e.preventDefault();
-    const x0 = e.clientX, y0 = e.clientY;
-    const basis = board;
-    let gemerkt = false;
-    const move = (ev: PointerEvent) => {
-      if (!gemerkt) { gemerkt = true; merke(); }
-      const dx = (ev.clientX - x0) / zoom, dy = (ev.clientY - y0) / zoom;
-      p.onChange(ersetze(basis, groesse(el, griff, dx, dy, ev.shiftKey ? 0 : RASTER)));
-    };
-    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
-    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+    zieheGriff(el, griff, zug(e));
   };
 
   const doppel = (el: BoardElement) => {
@@ -194,12 +172,8 @@ export function ArtefaktBoard(p: BoardProps) {
   // Zoomen um den Zeiger: derselbe Punkt bleibt unter der Maus stehen.
   const rad = (e: React.WheelEvent) => {
     e.preventDefault();
-    const r = flaeche.current?.getBoundingClientRect(); if (!r) return;
-    const neu = begrenze(zoom * (e.deltaY < 0 ? 1.12 : 1 / 1.12));
-    const k = neu / zoom;
-    const px = e.clientX - (r.left + r.width / 2), py = e.clientY - (r.top + r.height / 2);
-    setVersatz({ x: Math.round(px - (px - versatz.x) * k), y: Math.round(py - (py - versatz.y) * k) });
-    setZoom(neu);
+    const n = radZoom(e, { flaeche: flaeche.current, zoom, versatz });
+    if (n) { setZoom(n.zoom); setVersatz(n.versatz); }
   };
   const zoomen = (f: number) => (f === 0 ? passend() : setZoom(begrenze(zoom * f)));
 
@@ -216,7 +190,8 @@ export function ArtefaktBoard(p: BoardProps) {
       <ArtefaktBoardKopf titel={p.titel || board.titel} werkzeug={werkzeug} zoom={zoom} stand={p.stand || 'ruhe'} undoTiefe={undoTiefe}
         onWerkzeug={setWerkzeug} onZoom={zoomen} onPassend={passend} onUndo={zurueck}
         onSichern={() => p.onSichern?.()} onFassung={() => p.onFassung?.()} onAuftrag={(z) => p.onAuftrag?.(z || '')}
-        striche={board.elemente.filter((e) => e.art === 'stift').length} onSchliessen={p.onSchliessen} />
+        striche={board.elemente.filter((e) => e.art === 'stift').length}
+        onFolien={() => p.onAuftrag?.(alsFolien(board))} onSchliessen={p.onSchliessen} />
 
       <div style={css('display:flex;flex:1 1 0;min-height:0')}>
         <div style={css('flex:1 1 0;min-width:0;display:flex;flex-direction:column;min-height:0;position:relative')}>
@@ -225,12 +200,15 @@ export function ArtefaktBoard(p: BoardProps) {
             <div style={css('position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) translate(' + versatz.x + 'px,' + versatz.y + 'px) scale(' + zoom + ');transform-origin:center center;will-change:transform')}>
               <div data-brett style={css('position:relative;width:' + board.breite + 'px;height:' + board.hoehe + 'px;background:' + (board.grund || '#fff') + ';border:1px solid var(--bd);border-radius:6px;box-shadow:0 18px 40px rgba(0,0,0,.25);overflow:hidden')}>
                 <div aria-hidden="true" style={css('position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle at 1px 1px, rgba(15,23,42,.10) 1px, transparent 0) 0 0/32px 32px')} />
+                <AusschnittRahmen a={ausschnitt} />
                 {board.elemente.map((el) => (
                   <BoardElementAnsicht key={el.id} el={el} gewaehlt={gewaehlt === el.id && !bearbeitet} bearbeitet={bearbeitet === el.id}
                     onRunter={elRunter} onDoppel={doppel} onText={text} onGriff={griffRunter} onEnde={textFertig} />
                 ))}
               </div>
             </div>
+            <AusschnittFrage a={ausschnitt} onWeg={() => setAusschnitt(null)}
+              onFrage={(t) => { if (t.trim() && ausschnitt) p.onAuftrag?.(alsAusschnitt(board, ausschnitt, t)); setAusschnitt(null); }} />
             {p.schmal && (
               <button onClick={() => setEbenenOffen((x) => !x)} aria-pressed={ebenenOffen} title="Ebenenliste zeigen"
                 style={css('position:absolute;right:10px;top:10px;z-index:4;height:28px;padding:0 10px;border:1px solid var(--bd);border-radius:8px;background:var(--pan);color:var(--tx);cursor:pointer;font-size:12px')}>Ebenen</button>

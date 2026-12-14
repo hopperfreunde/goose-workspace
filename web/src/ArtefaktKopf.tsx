@@ -38,7 +38,7 @@ export function ArtefaktKopf(p: KopfProps) {
       <div style={css('flex:1 1 140px;min-width:0')}>
         <div style={css('font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap')}>{p.titel}</div>
         <div style={css('font-size:11px;color:var(--mu);overflow:hidden;text-overflow:ellipsis;white-space:nowrap')}>
-          {(p.art === 'react' ? 'React' : 'HTML') + ' · ' + p.anzahl + (p.anzahl === 1 ? ' Fassung' : ' Fassungen')
+          {(p.art === 'react' ? 'React' : p.art === 'slides' || p.art === 'folien' ? 'Folien' : p.art === 'board' ? 'Whiteboard' : 'HTML') + ' · ' + p.anzahl + (p.anzahl === 1 ? ' Fassung' : ' Fassungen')
             + (p.fremdAus ? ' · aus der Bibliothek: ' + p.fremdAus : '')}
         </div>
       </div>

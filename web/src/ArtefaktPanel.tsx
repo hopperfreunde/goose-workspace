@@ -20,6 +20,9 @@ import * as bib from './artefaktBibliothek';
 import { sende, anAlle, nadeln, auffrischen, type Auffrisch } from './artefaktRahmen.ts';
 import { merkeLage, type GestaltAenderung } from './artefaktGestaltWerte.ts';
 import { verbindeRahmen } from './artefaktNachrichten.ts';
+import { ArtefaktFolien } from './ArtefaktFolien';
+import { istFolienArt, leseFolien } from './artefaktFolienDaten';
+import { folienHtml } from './artefaktFolienHtml';
 import { ArtefaktBoard } from './ArtefaktBoard';
 import { type Board, type BoardStand } from './artefaktBoardDaten';
 import { alsAuftrag } from './artefaktBoardAuftrag';
@@ -103,8 +106,11 @@ export function ArtefaktPanel({ chatId, projektId, events, want, notify, setDraf
   const nr = a ? (fassungen[merke] || a.fassungen.length) : 0;
   const f = a ? (a.fassungen.find((x) => x.nr === nr) || a.fassungen[a.fassungen.length - 1]) : null;
   const projektFuerVorhaben = fremd ? null : projektId;
+  const folien = a ? istFolienArt(a.art) : false;
   const seiten = useMemo<Record<number, string>>(() => {
     const m: Record<number, string> = {};
+    // Folien laufen nicht im Rahmen: Sie werden als Blätter gezeichnet, der Quelltext ist JSON.
+    if (a && istFolienArt(a.art)) return m;
     (a ? a.fassungen : []).forEach((x) => { m[x.nr] = baueSeite(x.code, a!.art); });
     return m;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -233,7 +239,8 @@ export function ArtefaktPanel({ chatId, projektId, events, want, notify, setDraf
 
   const kopieren = async () => { if (!f) return; try { await navigator.clipboard.writeText(f.code); notify('Quelltext kopiert'); } catch { notify('Kopieren nicht möglich'); } };
   const neuerTab = () => {
-    const seite = f ? baueSeite(f.code, a!.art) : '';
+    if (!f || !a) return;
+    const seite = folien ? folienHtml(leseFolien(f.code), a.titel) : baueSeite(f.code, a.art);
     if (!seite) return;
     try { const u = URL.createObjectURL(new Blob([seite], { type: 'text/html' })); window.open(u, '_blank', 'noopener'); setTimeout(() => URL.revokeObjectURL(u), 60000); }
     catch { notify('Öffnen im neuen Tab nicht möglich'); }
@@ -294,15 +301,20 @@ export function ArtefaktPanel({ chatId, projektId, events, want, notify, setDraf
       <ArtefaktFehler fehler={fehler} titel={a.titel} fassung={f.nr} onAusblenden={() => setFehler(null)}
         onAnChat={setDraft ? (t) => { setDraft(t); notify('Der Fehlerbericht liegt in der Eingabe'); } : undefined} />
 
+      {folien ? (
+        <ArtefaktFolien titel={a.titel} code={f.code} nr={f.nr} schmal={schmal}
+          onAuftrag={(t) => { if (!setDraft) { notify('Bitte im Chat darum bitten, dann erscheint die Vorschau hier.'); return; } setDraft(t); notify('Der Auftrag liegt in der Eingabe, du kannst ihn losschicken'); }} />
+      ) : (
       <ArtefaktBuehne artefakt={a} seiten={seiten} nr={nr} nebeneinander={nebeneinander} geraet={geraet} zoom={zoom} versatz={versatz}
         markierModus={markierModus} marker={marker} wahlIndex={wahlIndex} rahmen={rahmen} nonce={nonce}
         onZoom={setZoom} onVersatz={setVersatz} onWahlIndex={(i) => { setWahlIndex(i); }} onGeraet={setGeraet}
         onNebeneinander={setNebeneinander} onBereit={bereit}
         gestalten={gestalten} onGestalten={gestaltenAn} onMarkieren={markieren} />
+      )}
 
-      <ArtefaktWerkzeug marker={marker} aktiv={aktiv} markierModus={markierModus} texte={texte} bausteine={bausteine} gestalt={gestalt}
+      {!folien && <ArtefaktWerkzeug marker={marker} aktiv={aktiv} markierModus={markierModus} texte={texte} bausteine={bausteine} gestalt={gestalt}
         onMarkieren={markieren} onNotiz={notiz} onWeg={weg} onStil={stil} onStilZurueck={stilZurueck} onText={textAendern} onZurueck={zurueck} onBaustein={baustein}
-        onGestaltWeg={gestaltWeg} />
+        onGestaltWeg={gestaltWeg} />}
 
       {schubfach}
 
