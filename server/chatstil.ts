@@ -4,6 +4,17 @@
 
 import { WERKZEUG_HINWEIS } from './artefaktHinweis.ts';
 
+// Meldungen, die der Server selbst in einen Chat gibt (fertiger Unterchat, nachgeholter Anstupser),
+// tragen diese Marke. Die Oberfläche erkennt sie daran und trennt sie im Koordinator-Chat in die
+// Protokollspur; das Modell sieht am Text, dass es mit der Maschine spricht statt mit dem Nutzer.
+// Derselbe Wortlaut steht in web/src/verlaufSpur.ts, tools/spur.test.mjs prüft die Übereinstimmung.
+export const BETRIEB = 'Meldung aus dem Betrieb:';
+
+export function alsBetrieb(text: string): string {
+  const t = String(text || '').trim();
+  return t.startsWith(BETRIEB) ? t : BETRIEB + ' ' + t;
+}
+
 export const MARKE_AUF = '<chatstil>';
 export const MARKE_ZU = '</chatstil>';
 const WEG = /\s*<chatstil>[\s\S]*?(<\/chatstil>|$)/g;

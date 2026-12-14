@@ -1196,8 +1196,8 @@ async function koordinatorWecken(chatId: string): Promise<void> {
       const teile = offen.map((id) => { const x = db.chat(id); return x ? 'Chat „' + x.title + '“' : ''; }).filter(Boolean);
       if (!teile.length) return;
       await ensureLoaded(db.chat(chatId)!).catch(() => undefined);
-      runPrompt(db.chat(chatId)!, 'Diese Chats sind inzwischen fertig geworden: ' + teile.join(', ')
-        + '. Bitte sieh dir an, was daraus geworden ist, und führe deinen nächsten Schritt aus.');
+      runPrompt(db.chat(chatId)!, chatstil.alsBetrieb('Diese Chats sind inzwischen fertig geworden: ' + teile.join(', ')
+        + '. Bitte sieh dir an, was daraus geworden ist, und führe deinen nächsten Schritt aus.'));
       return;
     }
     if (!stand.geleitet.includes(chatId)) return;
@@ -1207,7 +1207,7 @@ async function koordinatorWecken(chatId: string): Promise<void> {
       return;
     }
     await ensureLoaded(kc).catch(() => undefined);
-    runPrompt(kc, stupsText(ch.title || 'Chat', letzterText(chatId), koordinator.darfNachbessern(koordinator.modus(db, ch.project_id))));
+    runPrompt(kc, chatstil.alsBetrieb(stupsText(ch.title || 'Chat', letzterText(chatId), koordinator.darfNachbessern(koordinator.modus(db, ch.project_id)))));
   } catch (e: any) { console.log('Koordinator anstupsen gescheitert: ' + (e?.message || e)); }
 }
 

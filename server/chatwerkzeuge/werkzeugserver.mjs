@@ -61,7 +61,7 @@ serveStdio(() => {
     description: 'Schickt einen Text in einen erreichbaren Chat. Die Kennung kommt aus «Chats auflisten». Mit «absicht: nachbessern» wird daraus ein Nachbesserungsauftrag: sag dann genau, was fehlt. Das darfst du nur, wenn die Autonomie «Voll autonom» ist, sonst lehnt der Server ab.',
     inputSchema: z.object({
       kennung: z.string().describe('Kennung des Zielchats aus «Chats auflisten»'),
-      text: z.string().describe('Der Text der Nachricht; beim Nachbessern konkret, was noch fehlt. Kurz halten, keine Wiederholung des ganzen Auftrags: was fehlt, in zwei bis fuenf Saetzen, der Rest steht in der Auftragsdatei'),
+      text: z.string().describe('Der Text der Nachricht; beim Nachbessern konkret, was noch fehlt. Kurz halten, keine Wiederholung des ganzen Auftrags: was fehlt, in zwei bis fuenf Saetzen, der Rest steht in der Paketdatei. Die Datei gilt: steht dort etwas anderes, aenderst du die Datei statt der Nachricht zu widersprechen'),
       absicht: z.enum(['hinweis', 'nachbessern']).describe('hinweis für eine normale Nachricht, nachbessern für einen Nachbesserungsauftrag').optional(),
     }),
   }, async ({ kennung, text: nachricht, absicht }) => {
@@ -134,7 +134,7 @@ serveStdio(() => {
     description: 'Startet einen neuen Chat im Projekt mit eigenem Arbeitszweig und gibt ihm den Auftrag. Je nach Autonomie-Stufe des Projekts: «Nur auf Zuruf» lässt keinen Start zu, «Startet selbst» und «Voll autonom» starten ohne Rückfrage. Der Server lehnt ab, wenn es nicht erlaubt ist.',
     inputSchema: z.object({
       titel: z.string().describe('Kurzer Titel des Chats, etwa «Welle 9: Werkzeuge»'),
-      auftrag: z.string().describe('Der Auftrag, den der neue Chat bekommt: kurz und funktionell. Bei mehr als einer Handvoll Saetzen legst du ihn vorher als Wegwerfplan unter auftraege/ im Projekt ab und schreibst hier nur den Verweis und die drei Saetze, was zu tun ist'),
+      auftrag: z.string().describe('Der Auftrag, den der neue Chat bekommt: kurz und funktionell. Bei mehr als einer Handvoll Saetzen gehoert er in eine Paketdatei unter auftraege/ im Projekt; hier stehen nur der Verweis und die drei Saetze, was zu tun ist. Je Paket eine Datei, eine vorhandene wird geaendert statt neu angelegt. Die Datei gilt, der Text nennt nur den naechsten Schritt'),
       eintrag: z.string().describe('Kennung des Registereintrags aus «Stand lesen», falls es einen gibt').optional(),
       dateien: z.array(z.string()).describe('Plandokumente aus «Plan lesen», die der Chat mitbekommt, etwa ["plan/konzepte/architektur.md"]').optional(),
     }),

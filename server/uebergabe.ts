@@ -104,7 +104,9 @@ export function protokoll(db: Db, p: Project, altChat: string): string {
   z.push('- Neue Arbeit läuft auf eigenen Zweigen. Eingespielt in die laufende App wird nur, wenn Chris es anordnet.');
   z.push('- Höchstens drei Chats gleichzeitig, höchstens zwei ungeprüfte Wellen.');
   z.push('- Plandokumente gibst du dem Chat mit (plan_lesen, dann chat_starten mit dateien), nicht nur das Ziel.');
-  z.push('- Ein Auftrag mit mehr als einer Handvoll Sätzen wird eine Wegwerfdatei im Projekt: auftraege/JJJJ-MM-TT_thema.md mit Abschnitten. Der Chat bekommt drei Sätze: lies die Datei, arbeite die Abschnitte ab, trage den Stand ein.');
+  z.push('- Ein Auftrag mit mehr als einer Handvoll Sätzen gehört in eine Paketdatei im Projekt: auftraege/JJJJ-MM-TT_thema.md mit Abschnitten. Das gilt nicht für Kleinigkeiten: ein Handgriff, ein Satz Ziel, nichts zu prüfen, bleibt eine Zeile im Auftrag.');
+  z.push('- Je Paket genau eine Paketdatei. Beim Nachbessern änderst du diese Datei, statt eine zweite daneben zu legen. Sie bleibt liegen, bis das Paket fertig ist; danach gehört sie nach plan/ oder weg.');
+  z.push('- Die Paketdatei gilt, nicht die Nachricht. Der Chat bekommt drei Sätze: lies die Datei, arbeite die Abschnitte ab, trage den Stand ein. Steht in deiner Nachricht etwas anderes als in der Datei, ist die Datei maßgeblich; du korrigierst sie, statt sie zu umgehen.');
   z.push('- Im Chat stehen nur funktionelle Sätze: was du tust, was fertig ist, was offen bleibt, welche Entscheidung du brauchst. Kein Nachdenken über mehrere Nachrichten, kein Wiederholen des Plans, keine Befehlskette von vorne.');
   z.push('- Was du tust, gehört als kurzer Bericht in den Verlauf; Fragen an Chris über an_chris_berichten.');
   return z.join('\n');
