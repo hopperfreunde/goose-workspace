@@ -26,7 +26,7 @@ import { ableiten } from './workspaceAbleiten';
 import { LetzteEingabe } from './LetzteEingabe';
 
 export function werteVon(v: any) {
-  const { koordRahmen, menuAt, menuZu, d, s, set, dlg, mvVals, cur, curLive, chats, projects, q, leave, finish, projItems, left, arRows, delRows, seg, looseOver, pinned, loose, dash, sliceAktiv, sliceProj, pr, curV, st, modelOpt, modelHint, alle, models, mode, lastUser, agentSel, actNeu, f, klarKey, klarAb, actRev, timeline, acts, actAgents, actFilters, ncId, ncP, useRecipe, ncLocked, blocked, startNc, g, gooseOk } = ableiten(v);
+  const { koordKopf, koordRahmen, menuAt, menuZu, d, s, set, dlg, mvVals, cur, curLive, chats, projects, q, leave, finish, projItems, left, arRows, delRows, seg, looseOver, pinned, loose, dash, sliceAktiv, sliceProj, pr, curV, st, modelOpt, modelHint, alle, models, mode, lastUser, agentSel, actNeu, f, klarKey, klarAb, actRev, timeline, acts, actAgents, actFilters, ncId, ncP, useRecipe, ncLocked, blocked, startNc, g, gooseOk } = ableiten(v);
   const werte: any = {
     // Kopfleiste
     gooseText: !d.connected ? 'Backend nicht erreichbar' : gooseOk ? 'goose acp verbunden' : g && g.status === 'starting' ? 'Goose startet' : 'Goose nicht verbunden, Neustart läuft',
@@ -38,7 +38,7 @@ export function werteVon(v: any) {
     goEinrichtung: (stab: string) => v.setState({ tab: 'settings', settingsStub: stab, settingsZ: Date.now() }),
     goUpdates: () => v.setState({ tab: 'settings', settingsStub: 'updates', settingsZ: Date.now() }),
     // Seitenleiste
-    koordRahmen, pinned, projects: projItems, loose, menuAt, menuZu,
+    koordKopf, koordRahmen, pinned, projects: projItems, loose, menuAt, menuZu,
     showPinSec: !q || pinned.length > 0, showLooseSec: !q || loose.length > 0,
     noHits: !!q && (dash ? false : projItems.length + pinned.length + loose.length === 0),
     showDash: () => { const a = cur && (d.auftraege || []).find((x) => x.chatId === cur.id); v.setState({ tab: 'dash', dashChat: cur && (a || cur.recipe || !cur.project_id) ? cur.id : null, dashProj: cur ? (cur.project_id || 'loose') : s.dashProj }); v.loadAuftraege(); },
