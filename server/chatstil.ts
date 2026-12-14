@@ -2,6 +2,8 @@
 // Er steht zwischen Markierungen, damit die Oberflaeche ihn aus dem Verlauf wieder ausblenden kann (auch nach dem Neuladen aus Goose).
 
 
+import { WERKZEUG_HINWEIS } from './artefaktHinweis.ts';
+
 export const MARKE_AUF = '<chatstil>';
 export const MARKE_ZU = '</chatstil>';
 const WEG = /\s*<chatstil>[\s\S]*?(<\/chatstil>|$)/g;
@@ -36,7 +38,7 @@ export function hinweis(fach: number, laenge: number): string {
 
 // Die Artefakt-Regel hängt an jeder Nachricht, weil sie auch in losen Chats ohne Projektordner und ohne .goosehints gilt.
 // Sie steht in denselben Markierungen und wird darum im Verlauf nicht angezeigt.
-const ARTEFAKT = 'Will der Nutzer eine Oberfläche, eine Seite oder einen Prototyp sehen, schreib sie als Artefakt: einen Codeblock mit der Sprachangabe artefakt und einem Titel, also ```artefakt titel="Kasse", darunter der vollständige Quelltext (HTML mit Tailwind, bei React JSX ohne Importe), dann ```. Die Oberfläche zeigt ihn im Reiter Artefakte als lebendige Vorschau. Nimm Beispieldaten statt Platzhaltern, höchstens ein Artefakt je Antwort, und bei einer Überarbeitung denselben Titel.';
+const ARTEFAKT = 'Will der Nutzer eine Oberfläche, eine Seite oder einen Prototyp sehen, schreib sie als Artefakt: einen Codeblock mit der Sprachangabe artefakt und einem Titel, also ```artefakt titel="Kasse", darunter der vollständige Quelltext (HTML mit Tailwind, bei React JSX ohne Importe), dann ```. Die Oberfläche zeigt ihn im Reiter Artefakte als lebendige Vorschau. Nimm Beispieldaten statt Platzhaltern, höchstens ein Artefakt je Antwort, und bei einer Überarbeitung denselben Titel. ' + WERKZEUG_HINWEIS;
 
 // Der Umgang mit dem Nutzer haengt ebenfalls an jeder Nachricht: Zwischenmeldungen gehoeren in den Chat, nicht nur in den Denkprozess.
 // Rezeptruns (Planer, Umsetzer, Pruefer) bekommen ihn nicht, weil anhaengen() dort gar nicht aufgerufen wird.

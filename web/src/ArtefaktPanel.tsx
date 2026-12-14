@@ -4,31 +4,29 @@
 // selbst wird hier nie still verändert.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { css } from './css';
-import { api } from './api';
 import { buildTranscript } from './transcriptModel';
-import { sammle, baueSeite, vorhabenText, type Artefakt } from './artefaktModell';
-import { baueAuftrag, type Baustein, type Marker, type Stil, type TextAenderung } from './artefaktLeinwand';
+import { sammle, baueSeite, type Artefakt } from './artefaktModell';
+import { type Baustein, type Marker, type TextAenderung } from './artefaktLeinwand';
 import { ArtefaktBuehne } from './ArtefaktBuehne';
 import { ArtefaktWerkzeug } from './ArtefaktWerkzeug';
 import { ArtefaktLeer } from './ArtefaktLeer';
 import { ArtefaktKopf } from './ArtefaktKopf';
 import { ArtefaktFehler, type Fehler } from './ArtefaktFehler';
-import { knopf as btn } from './artefaktStil';
 import { ArtefaktBibliothek } from './ArtefaktBibliothek';
 import { ArtefaktSchublade } from './ArtefaktSchublade';
 import * as bib from './artefaktBibliothek';
-import { sende, anAlle, nadeln, auffrischen, type Auffrisch } from './artefaktRahmen.ts';
+import { sende, anAlle, nadeln, auffrischen } from './artefaktRahmen.ts';
 import { merkeLage, type GestaltAenderung } from './artefaktGestaltWerte.ts';
 import { verbindeRahmen } from './artefaktNachrichten.ts';
 import { ArtefaktFolien } from './ArtefaktFolien';
 import { ArtefaktAusgabe } from './ArtefaktAusgabe';
-import { istFolienArt, leseFolien } from './artefaktFolienDaten';
-import { folienHtml } from './artefaktFolienHtml';
+import { istFolienArt } from './artefaktFolienDaten';
 import { ArtefaktBoard } from './ArtefaktBoard';
-import { type Board, type BoardStand } from './artefaktBoardDaten';
-import { alsAuftrag } from './artefaktBoardAuftrag';
-import { boardNeu, boardSpeichern, boardFassung, boardAusArtefakt, type BoardDaten } from './artefaktBoardSpeichern';
-import { LEERE_MASSE, istAusgang, type StilFeld } from './artefaktStilWerte';
+import { boardAusArtefakt } from './artefaktBoardSpeichern';
+import { useAnsichtVerlauf } from './artefaktAnsichtVerlauf';
+import { useBoard } from './artefaktBoardHaken';
+import { leinwandAktionen } from './artefaktPanelAktionen';
+import { useSammlung } from './artefaktSammlung';
 
 const SCHMAL = 1180;
 
@@ -73,13 +71,19 @@ export function ArtefaktPanel({ chatId, projektId, events, want, notify, setDraf
   const [bibZaehler, setBibZaehler] = useState(0);
   const [fremd, setFremd] = useState<{ a: Artefakt; aus: string } | null>(null);
   // Ein Whiteboard ist keine Seite im Rahmen, sondern eine eigene Fläche. Es liegt trotzdem in der
-  // Artefakt-Sammlung, damit es Fassungen hat und in der Bibliothek auftaucht.
-  const [board, setBoard] = useState<BoardDaten | null>(null);
-  const [boardStand, setBoardStand] = useState<BoardStand>('ruhe');
-  const speicherUhr = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Artefakt-Sammlung, damit es Fassungen hat und in der Bibliothek auftaucht. Anlegen, Ändern und
+  // Sichern stecken in einem eigenen Haken.
+  const { board, setBoard, stand: boardStand, setStand: setBoardStand, sichern: sichereBoard,
+    aendern: boardAendern, neues: neuesBoard, fassung: neueBoardFassung, auftrag: boardAuftrag } = useBoard({
+      chatId, projektId, notify, setDraft,
+      aufNeu: () => setBibZaehler((x) => x + 1),
+      aufSchliessen: () => setBibOffen(false),
+    });
   const schon = useRef(new Set<string>());
   const rahmen = useRef<(HTMLIFrameElement | null)[]>([]);
   const idx = useRef(0); idx.current = wahlIndex;
+  // Zoom und Schieben lassen sich schrittweise zurücknehmen (Komma und Punkt in der Bühne).
+  const ansicht = useAnsichtVerlauf(zoom, versatz, (n) => { setZoom(n.zoom); setVersatz({ x: n.versatz.x, y: n.versatz.y }); });
 
   // Ein Wunsch von außen (Klick auf die Karte im Chat) hat Vorrang; sonst gilt die eigene Wahl, zuletzt das erste Artefakt.
   useEffect(() => { if (want && artefakte.some((x) => x.key === want)) setWahl(want); }, [want, artefakte]);
@@ -147,117 +151,26 @@ export function ArtefaktPanel({ chatId, projektId, events, want, notify, setDraf
     auffrischen(rahmen, i, { gewaehlt: i === idx.current, markieren: markierModus, gestalten: gestalten, marker, texte, gestalt });
   };
 
-  const markerSetzen = (liste: Marker[]) => { setMarker(liste); nadelnR(liste); };
-  const notiz = (n: number, text: string) => markerSetzen(marker.map((m) => (m.nr === n ? { ...m, notiz: text } : m)));
-  const weg = (n: number) => markerSetzen(marker.filter((m) => m.nr !== n).map((m, i) => ({ ...m, nr: i + 1 })));
-  // Eine Eigenschaft setzen: in der Vorschau sofort sichtbar, in der Liste nur, solange sie vom Ausgang abweicht.
-  const stil = (n: number, werte: Stil) => {
-    const m = marker.find((x) => x.nr === n); if (!m) return;
-    const stil2: Stil = { ...m.stil, ...werte };
-    (Object.keys(werte) as StilFeld[]).forEach((k) => { if (istAusgang(k, werte[k], m.masse)) delete stil2[k]; });
-    markerSetzen(marker.map((x) => (x.nr === n ? { ...x, stil: stil2 } : x)));
-    sendeAn({ gooseArtefakt: 'befehl', art: 'stil', selector: m.selector, werte });
-  };
-  // Eine einzelne Eigenschaft zurücknehmen: Der Rahmen bekommt den Ausgangswert, die Liste einen Eintrag weniger.
-  const stilZurueck = (n: number, feld: StilFeld) => {
-    const m = marker.find((x) => x.nr === n); if (!m) return;
-    const stil2: Stil = { ...m.stil }; delete stil2[feld];
-    markerSetzen(marker.map((x) => (x.nr === n ? { ...x, stil: stil2 } : x)));
-    sendeAn({ gooseArtefakt: 'befehl', art: 'stil', selector: m.selector, werte: { [feld]: (m.masse as any)[feld] } });
-  };
-  const textAendern = (selector: string, alt: string, neu: string) => {
-    const ohne = texte.filter((t) => t.selector !== selector);
-    setTexte(neu === alt ? ohne : [...ohne, { selector, alt, neu }]);
-    sendeAn({ gooseArtefakt: 'befehl', art: 'text', selector, text: neu });
-  };
-  const zurueck = () => {
-    anAlleR({ gooseArtefakt: 'befehl', art: 'zurueck' });
-    anAlleR({ gooseArtefakt: 'befehl', art: 'gestaltenZurueck' });
-    setMarker(marker.map((m) => ({ ...m, stil: {} }))); setTexte([]); setMarkierModus(false); setGestalt([]);
-  };
-  // Eine einzelne Lage zurücknehmen: Die Vorschau springt an ihren Platz, die Liste verliert den Eintrag.
-  const gestaltWeg = (selector: string) => {
-    setGestalt((l) => l.filter((x) => x.selector !== selector));
-    sendeAn({ gooseArtefakt: 'befehl', art: 'gestaltZurueckEin', selector });
-  };
-  const markieren = (an: boolean) => { setMarkierModus(an); if (an) setGestalten(false); sendeAn({ gooseArtefakt: 'befehl', art: 'markieren', an }); };
-  // Gestalten: Die Fläche im Rahmen nimmt die Maus an und meldet Verschiebungen und Größen zurück.
-  const gestaltenAn = (an: boolean) => { setGestalten(an); if (an) setMarkierModus(false); anAlleR({ gooseArtefakt: 'befehl', art: 'gestalten', an }); };
+  // Die Sammlung (Notizen, Eigenschaften, Texte, Lagen) steckt in einem eigenen Haken.
+  const { notiz, weg, stil, stilZurueck, textAendern, zurueck, gestaltWeg, markieren, gestaltenAn } = useSammlung({
+    marker, texte, setMarker, setTexte, setMarkierModus, setGestalten, setGestalt,
+    nadeln: nadelnR, sende: (m) => sendeAn(m), anAlle: anAlleR,
+  });
   const baustein = (b: Baustein) => setBausteine((l) => (l.some((x) => x.key === b.key) ? l.filter((x) => x.key !== b.key) : [...l, b]));
   // Die zuletzt markierte Stelle steht in der Feinjustierung oben; sie ist die, an der gerade gearbeitet wird.
   useEffect(() => { if (marker.length) setAktivNr(marker[marker.length - 1].nr); }, [marker.length]);
   const aktiv = marker.find((m) => m.nr === aktivNr) || marker[0] || null;
 
-  const sichereBoard = async (d: BoardDaten) => {
-    setBoardStand('speichert');
-    try {
-      await boardSpeichern({ id: d.id, board: d.board });
-      setBoardStand('gesichert');
-      setBibZaehler((x) => x + 1);
-    } catch { setBoardStand('fehler'); }
-  };
-  // Jede Änderung erscheint sofort; geschrieben wird kurz nach der letzten Bewegung, nicht bei jedem Pixel.
-  const boardAendern = (b: Board) => {
-    setBoard((alt) => {
-      if (!alt) return alt;
-      const neu = { ...alt, board: b };
-      if (speicherUhr.current) clearTimeout(speicherUhr.current);
-      speicherUhr.current = setTimeout(() => { void sichereBoard(neu); }, 900);
-      return neu;
-    });
-    setBoardStand('speichert');
-  };
-  useEffect(() => () => { if (speicherUhr.current) clearTimeout(speicherUhr.current); }, []);
-  const neuesBoard = async () => {
-    try {
-      const b = await boardNeu({ chatId, projektId, titel: 'Whiteboard' });
-      setBoard(b); setBoardStand('ruhe'); setBibOffen(false); setBibZaehler((x) => x + 1);
-    } catch (e: any) { notify(e.message); }
-  };
   const boardZu = () => {
     setBoard(null);
     setFremd((x) => (x && x.a.art === 'board' ? null : x));
   };
-  const boardAuftrag = (zusatz: string) => {
-    if (!board) return;
-    if (!setDraft) { notify('Bitte im Chat darum bitten, dann erscheint die Vorschau hier.'); return; }
-    setDraft(alsAuftrag(board.board, zusatz)); notify('Der Auftrag liegt in der Eingabe, du kannst ihn losschicken');
-  };
-  const neueBoardFassung = async () => {
-    if (!board) return;
-    try {
-      const n = await boardFassung(board);
-      setBoard(n); setBoardStand('gesichert'); notify('Neue Fassung v' + n.faellung + ' angelegt');
-    } catch (e: any) { setBoardStand('fehler'); notify(e.message); }
-  };
 
-  const auftrag = (): string => (a && f ? baueAuftrag({ titel: a.titel, nr: f.nr, react: a.art === 'react', marker, texte, bausteine, gestalt }) : '');
-  const inDenChat = () => {
-    const t = auftrag();
-    if (!t) return;
-    if (!setDraft) { notify('Bitte im Chat darum bitten, dann erscheint die Vorschau hier.'); return; }
-    setDraft(t); notify('Der Auftrag liegt in der Eingabe, du kannst ihn losschicken');
-  };
+  // Auftrag, Kopieren, neuer Tab und Vorhaben liegen in artefaktPanelAktionen.ts.
+  const { inDenChat, vorschlag, kopieren, neuerTab, alsVorhaben } = leinwandAktionen({
+    a, f, folien, chatId, projektId: projektFuerVorhaben, notify, setDraft, setUebernehmen, marker, texte, bausteine, gestalt,
+  });
   const gesammelt = marker.filter((m) => m.notiz.trim() || Object.keys(m.stil).length).length + texte.length + bausteine.length;
-
-  const kopieren = async () => { if (!f) return; try { await navigator.clipboard.writeText(f.code); notify('Quelltext kopiert'); } catch { notify('Kopieren nicht möglich'); } };
-  const neuerTab = () => {
-    if (!f || !a) return;
-    const seite = folien ? folienHtml(leseFolien(f.code), a.titel) : baueSeite(f.code, a.art);
-    if (!seite) return;
-    try { const u = URL.createObjectURL(new Blob([seite], { type: 'text/html' })); window.open(u, '_blank', 'noopener'); setTimeout(() => URL.revokeObjectURL(u), 60000); }
-    catch { notify('Öffnen im neuen Tab nicht möglich'); }
-  };
-  const alsVorhaben = async () => {
-    if (!a || !f) return;
-    if (!projektFuerVorhaben) { notify('Ein Vorhaben braucht einen Chat in einem Projekt. Vorschauen aus der Bibliothek lassen sich erst dort übernehmen.'); return; }
-    setUebernehmen('laeuft');
-    try {
-      const r = await api<{ created: string }>('/api/projects/' + projektFuerVorhaben + '/plan/items', { body: { art: 'feature', titel: 'Artefakt «' + a.titel + '» übernehmen', beschreibung: vorhabenText(a, f), chat: chatId } });
-      setUebernehmen('fertig'); notify('Als Vorhaben Nr. ' + String(r.created || '').replace(/^v-/, '') + ' in die Liste aufgenommen');
-      window.dispatchEvent(new CustomEvent('webui-plan', { detail: projektId }));
-    } catch (e: any) { setUebernehmen('ruhe'); notify(e.message); }
-  };
 
   // Eine Vorschau aus der Bibliothek auf die Bühne holen; der Chat bleibt, wo er ist.
   const bibOeffnen = (x: Artefakt, g: bib.Gruppe) => {
@@ -270,7 +183,6 @@ export function ArtefaktPanel({ chatId, projektId, events, want, notify, setDraf
     setFassungen((m) => ({ ...m, ['bib:' + x.key]: x.fassungen.length }));
     setBibOffen(false);
   };
-  const vorschlag = (t: string) => { if (!setDraft) { notify('Bitte im Chat darum bitten, dann erscheint die Vorschau hier.'); return; } setDraft(t); notify('Der Auftrag liegt in der Eingabe, du kannst ihn losschicken'); };
   const schubfach = (
     <ArtefaktBibliothek offen={bibOffen} chatId={chatId} onSchliessen={() => setBibOffen(false)} zaehler={bibZaehler}
       notify={notify} onOeffnen={bibOeffnen} />
@@ -313,12 +225,13 @@ export function ArtefaktPanel({ chatId, projektId, events, want, notify, setDraf
         markierModus={markierModus} marker={marker} wahlIndex={wahlIndex} rahmen={rahmen} nonce={nonce}
         onZoom={setZoom} onVersatz={setVersatz} onWahlIndex={(i) => { setWahlIndex(i); }} onGeraet={setGeraet}
         onNebeneinander={setNebeneinander} onBereit={bereit}
-        gestalten={gestalten} onGestalten={gestaltenAn} onMarkieren={markieren} />
+        gestalten={gestalten} onGestalten={gestaltenAn} onMarkieren={markieren}
+        kannZurueck={ansicht.kannZurueck} kannVor={ansicht.kannVor} onAnsichtZurueck={ansicht.zurueck} onAnsichtVor={ansicht.vor} />
       )}
 
       {!folien && <ArtefaktWerkzeug marker={marker} aktiv={aktiv} markierModus={markierModus} texte={texte} bausteine={bausteine} gestalt={gestalt}
         onMarkieren={markieren} onNotiz={notiz} onWeg={weg} onStil={stil} onStilZurueck={stilZurueck} onText={textAendern} onZurueck={zurueck} onBaustein={baustein}
-        onGestaltWeg={gestaltWeg} />}
+        onGestaltWeg={gestaltWeg} notify={notify} />}
 
       {schubfach}
 

@@ -10,6 +10,10 @@ export type AusgabeFormat = 'pdf' | 'png' | 'pptx';
 // ohne Fenster (in Prüfungen) geladen werden kann.
 const token = () => (document.querySelector('meta[name="app-token"]') as HTMLMetaElement | null)?.content || '';
 
+// Wo die Oberfläche läuft: Damit holt sich der Wegwerf-Browser des Servers Schriften und React aus dem
+// eigenen Ordner statt aus dem Netz. Ohne Fenster (in Prüfungen) bleibt es leer, dann gilt der Netzweg.
+const basis = () => (typeof location !== 'undefined' ? String(location.origin || '') : '');
+
 export type Anfrage = {
   titel: string;
   art: string;
@@ -40,7 +44,7 @@ export function baueAnfrage(format: AusgabeFormat, a: Anfrage): { pfad: string; 
 
   if (format === 'pdf') {
     if (satz) return { pfad: '/api/ausgabe', name: dateiname(a.titel, 'pdf'), koerper: { format, titel: a.titel, papier: 'folien', html: folienHtml(satz, a.titel, { druck: true }) } };
-    return { pfad: '/api/ausgabe', name: dateiname(a.titel, 'pdf'), koerper: { format, titel: a.titel, papier: 'a4', html: baueAusgabeseite(a.code, a.art) } };
+    return { pfad: '/api/ausgabe', name: dateiname(a.titel, 'pdf'), koerper: { format, titel: a.titel, papier: 'a4', html: baueAusgabeseite(a.code, a.art, basis()) } };
   }
 
   if (satz) {
@@ -53,7 +57,7 @@ export function baueAnfrage(format: AusgabeFormat, a: Anfrage): { pfad: string; 
   }
   return {
     pfad: '/api/ausgabe', name: dateiname(a.titel, 'png'),
-    koerper: { format, titel: a.titel, html: baueAusgabeseite(a.code, a.art), breite: 1280, hoehe: 900, maxHoehe: 12000, skala: 1 },
+    koerper: { format, titel: a.titel, html: baueAusgabeseite(a.code, a.art, basis()), breite: 1280, hoehe: 900, maxHoehe: 12000, skala: 1 },
   };
 }
 

@@ -6,6 +6,7 @@ import { BAUSTEINE, kurz, type Baustein, type Marker, type Stil } from './artefa
 import { kurzLage, type GestaltAenderung } from './artefaktGestaltWerte.ts';
 import { ArtefaktEigenschaften } from './ArtefaktEigenschaften';
 import type { StilFeld } from './artefaktStilWerte';
+import { DiktatKnopf } from './ArtefaktDiktat';
 
 export type WerkzeugProps = {
   marker: Marker[];
@@ -23,6 +24,8 @@ export type WerkzeugProps = {
   bausteine: Baustein[];
   gestalt: GestaltAenderung[];
   onGestaltWeg: (selector: string) => void;
+  // Kurze Hinweise (etwa vom Diktat) gehen an dieselbe Stelle wie alle anderen Meldungen.
+  notify?: (text: string) => void;
 };
 
 type Reiter = 'marker' | 'eigen' | 'bausteine' | 'aenderungen' | null;
@@ -61,6 +64,10 @@ export function ArtefaktWerkzeug(p: WerkzeugProps) {
                   <textarea value={m.notiz} onChange={(e) => p.onNotiz(m.nr, e.target.value)} rows={2}
                     placeholder="Was soll hier anders werden? Zum Beispiel: mehr Luft zum Rand"
                     style={css('width:100%;box-sizing:border-box;resize:vertical;padding:6px 8px;border:1px solid var(--bd);border-radius:8px;background:var(--pan);color:var(--tx);font:inherit;font-size:12.5px')} />
+                  <div style={css('display:flex;align-items:center;gap:6px')}>
+                    <span style={css('flex:1 1 0;font-size:11px;color:var(--mu)')}>Statt zu tippen: sprechen</span>
+                    <DiktatKnopf wert={m.notiz} onText={(t) => p.onNotiz(m.nr, t)} notify={p.notify} />
+                  </div>
                 </div>
               ))}
             </>
@@ -69,7 +76,7 @@ export function ArtefaktWerkzeug(p: WerkzeugProps) {
           {offen === 'eigen' && (
             <ArtefaktEigenschaften aktiv={p.aktiv} markierModus={p.markierModus} texte={p.texte}
               onMarkieren={p.onMarkieren} onStil={p.onStil} onStilZurueck={p.onStilZurueck}
-              onText={p.onText} onZurueck={p.onZurueck} />
+              onText={p.onText} onZurueck={p.onZurueck} notify={p.notify} />
           )}
 
           {offen === 'aenderungen' && (

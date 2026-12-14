@@ -7,6 +7,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { css } from './css';
 import type { Artefakt, Fassung } from './artefaktModell';
 import { GERAETE, passend, stufe, zoome, zoomAmPunkt, type Marker } from './artefaktLeinwand';
+import { ArtefaktNavigator } from './ArtefaktNavigator';
+import { imVollbild, vollbildMoeglich, vollbildUmschalten } from './artefaktAnsicht';
 
 export type BuehneProps = {
   artefakt: Artefakt;
@@ -28,6 +30,11 @@ export type BuehneProps = {
   onMarkieren: (an: boolean) => void;
   onGestalten: (an: boolean) => void;
   gestalten: boolean;
+  // Ansicht zurück und vor: die letzten Zoom- und Schiebe-Schritte, nicht die Änderungen am Inhalt.
+  kannZurueck: boolean;
+  kannVor: boolean;
+  onAnsichtZurueck: () => void;
+  onAnsichtVor: () => void;
   // Der Rahmen ist fertig geladen: Jetzt können Nadeln und Markiermodus nachgereicht werden.
   onBereit: (i: number) => void;
   nonce: number;
@@ -45,7 +52,10 @@ const knopf = 'height:26px;padding:0 9px;border:1px solid var(--bd);border-radiu
 const chip = (an: boolean) => 'height:26px;padding:0 9px;border:1px solid ' + (an ? 'var(--acc)' : 'var(--bd)') + ';border-radius:7px;background:' + (an ? 'var(--acc)' : 'transparent') + ';color:' + (an ? 'var(--onacc)' : 'var(--tx)') + ';cursor:pointer;font-size:12px;';
 
 export function ArtefaktBuehne(p: BuehneProps) {
+  const ganz = useRef<HTMLDivElement>(null);
   const flaeche = useRef<HTMLDivElement>(null);
+  const [platte, setPlatte] = useState({ w: 0, h: 0 });   // Größe der Fläche, für die Übersichtskarte
+  const [voll, setVoll] = useState(false);                // Vollbild an
   const [hand, setHand] = useState(false);
   const [leer, setLeer] = useState(false);       // Leertaste gehalten
   const [zieht, setZieht] = useState(false);     // gerade am Schieben
@@ -66,6 +76,26 @@ export function ArtefaktBuehne(p: BuehneProps) {
     setHand(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.geraet, anzahl, p.nebeneinander]);
+
+  // Die Fläche messen: Die Übersichtskarte braucht ihre Größe, und im Vollbild ändert sie sich.
+  useEffect(() => {
+    const el = flaeche.current; if (!el) return;
+    const messen = () => { const r = el.getBoundingClientRect(); setPlatte({ w: Math.round(r.width), h: Math.round(r.height) }); };
+    messen();
+    const beobachter = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(messen) : null;
+    beobachter?.observe(el);
+    window.addEventListener('resize', messen);
+    const vollWechsel = () => { setVoll(imVollbild()); messen(); };
+    document.addEventListener('fullscreenchange', vollWechsel);
+    document.addEventListener('webkitfullscreenchange', vollWechsel);
+    return () => {
+      beobachter?.disconnect(); window.removeEventListener('resize', messen);
+      document.removeEventListener('fullscreenchange', vollWechsel);
+      document.removeEventListener('webkitfullscreenchange', vollWechsel);
+    };
+  }, []);
+  // Vollbild ein und aus. Der ganze Bereich der Bühne wird groß; die Leinwand bleibt bedienbar.
+  const vollUmschalten = async () => { setVoll(await vollbildUmschalten(ganz.current)); };
 
   // Zoomen um einen Punkt der Fläche. (px, py) wird vom Mittelpunkt aus gemessen, weil der Inhalt mittig sitzt.
   const zoomPunkt = (faktor: number, px: number, py: number) => {
@@ -109,6 +139,9 @@ export function ArtefaktBuehne(p: BuehneProps) {
         return;
       }
       const k = e.key.toLowerCase();
+      if (e.key === ',') { e.preventDefault(); p.onAnsichtZurueck(); return; }
+      if (e.key === '.') { e.preventDefault(); p.onAnsichtVor(); return; }
+      if (k === 'f') { e.preventDefault(); void vollUmschalten(); return; }
       if (k === 'v') { setHand(false); p.onMarkieren(false); p.onGestalten(false); return; }
       if (k === 'h') { setHand(true); p.onMarkieren(false); p.onGestalten(false); return; }
       if (k === 'n') { setHand(false); p.onGestalten(false); p.onMarkieren(true); return; }
@@ -133,7 +166,7 @@ export function ArtefaktBuehne(p: BuehneProps) {
   const cursor = zieht ? 'grabbing' : leer || hand ? 'grab' : p.markierModus ? 'crosshair' : p.gestalten ? 'default' : 'default';
 
   return (
-    <div style={css('display:flex;flex-direction:column;flex:1 1 0;min-height:0')}>
+    <div ref={ganz} style={css('display:flex;flex-direction:column;flex:1 1 0;min-height:0;background:var(--bg)')}>
       <div style={css('display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 10px;border-bottom:1px solid var(--bd);background:var(--pan)')}>
         {GERAETE.map((x) => (
           <button key={x.key} onClick={() => p.onGeraet(x.key)} aria-pressed={x.key === p.geraet} title={x.name + ' · ' + x.breite + ' px breit'}
@@ -144,6 +177,14 @@ export function ArtefaktBuehne(p: BuehneProps) {
         <button onClick={() => p.onZoom(1)} title="Originalgröße (Strg und 1)" style={css(knopf + 'min-width:48px;')}>{Math.round(p.zoom * 100)} %</button>
         <button onClick={() => zoomPunkt(1.15, 0, 0)} aria-label="Größer" title="Größer (oder Strg und Plus)" style={css(knopf)}>+</button>
         <button onClick={passendMachen} title="Alles ins Bild holen (Strg und 0)" style={css(knopf)}>Passend</button>
+        <button onClick={p.onAnsichtZurueck} disabled={!p.kannZurueck} title="Letzte Ansicht zurück (Komma)"
+          style={css(knopf + (p.kannZurueck ? '' : 'opacity:.4;cursor:default;'))}>↶</button>
+        <button onClick={p.onAnsichtVor} disabled={!p.kannVor} title="Ansicht wieder vor (Punkt)"
+          style={css(knopf + (p.kannVor ? '' : 'opacity:.4;cursor:default;'))}>↷</button>
+        {vollbildMoeglich() && (
+          <button onClick={() => { void vollUmschalten(); }} aria-pressed={voll} title="Vollbild (F)"
+            style={css(chip(voll))}>{voll ? 'Vollbild aus' : 'Vollbild'}</button>
+        )}
         <span style={css('width:1px;height:18px;background:var(--bd);margin:0 2px')} />
         <button onClick={() => { setHand(false); p.onMarkieren(false); p.onGestalten(false); }} aria-pressed={werkzeug === 'zeiger'}
           title="Zeiger (V): die Seite bedienen" style={css(chip(werkzeug === 'zeiger'))}>Zeiger</button>
@@ -159,7 +200,7 @@ export function ArtefaktBuehne(p: BuehneProps) {
         )}
       </div>
 
-      <div ref={flaeche} onPointerDown={ziehen} onWheel={rad} onContextMenu={(e) => e.preventDefault()}
+      <div ref={flaeche} data-flaeche onPointerDown={ziehen} onWheel={rad} onContextMenu={(e) => e.preventDefault()}
         style={css('position:relative;flex:1 1 0;min-height:0;overflow:hidden;cursor:' + cursor + ';background:radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--mu) 22%, transparent) 1px, transparent 0) 0 0/18px 18px, var(--bg)')}>
         <div style={css('position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) translate(' + p.versatz.x + 'px,' + p.versatz.y + 'px) scale(' + p.zoom + ');transform-origin:center center;display:flex;align-items:flex-start;gap:20px;will-change:transform')}>
           {zeigen.map((f, i) => (
@@ -179,6 +220,10 @@ export function ArtefaktBuehne(p: BuehneProps) {
             </div>
           ))}
         </div>
+        {platte.w > 0 && (
+          <ArtefaktNavigator anzahl={anzahl} breite={g.breite} hoehe={g.hoehe} platte={platte} zoom={p.zoom}
+            versatz={p.versatz} onVersatz={p.onVersatz} />
+        )}
         {p.markierModus && <div style={css('position:absolute;left:10px;bottom:10px;z-index:4;padding:5px 10px;border-radius:999px;background:var(--acc);color:var(--onacc);font-size:12px;pointer-events:none')}>Markieren: klicke in die Vorschau auf das Element, um das es geht</div>}
         {p.gestalten && <div style={css('position:absolute;left:10px;bottom:10px;z-index:4;padding:5px 10px;border-radius:999px;background:#22c55e;color:#04240f;font-size:12px;pointer-events:none')}>Gestalten: Element anklicken, ziehen, an den Griffen skalieren</div>}
         {leer && <div style={css('position:absolute;right:10px;bottom:10px;z-index:4;padding:5px 10px;border-radius:999px;background:var(--pan);border:1px solid var(--bd);color:var(--mu);font-size:12px;pointer-events:none')}>Leertaste: ziehen zum Schieben</div>}

@@ -5,6 +5,7 @@ import React, { useState } from 'react';
 import { css } from './css';
 import { kurz, type Marker, type Stil } from './artefaktLeinwand';
 import { REGLER, FARBEN, AUSRICHT, zahl, farbe, aenderungen, istAusgang, ausrichtWert, type StilFeld } from './artefaktStilWerte';
+import { DiktatKnopf } from './ArtefaktDiktat';
 
 export type EigenschaftenProps = {
   aktiv: Marker | null;
@@ -15,6 +16,7 @@ export type EigenschaftenProps = {
   onStilZurueck: (nr: number, feld: StilFeld) => void;
   onText: (selector: string, alt: string, neu: string) => void;
   onZurueck: () => void;
+  notify?: (text: string) => void;
 };
 
 const knopf = 'height:28px;padding:0 10px;border:1px solid var(--bd);border-radius:8px;background:transparent;color:var(--tx);cursor:pointer;font-size:12px;';
@@ -97,6 +99,10 @@ export function ArtefaktEigenschaften(p: EigenschaftenProps) {
         <span>Text an dieser Stelle</span>
         <input value={text || m.text} onChange={(e) => setText(e.target.value)} placeholder={m.text} style={css(feld)} />
       </label>
+      <div style={css('display:flex;align-items:center;gap:6px;margin-top:-4px')}>
+        <span style={css('flex:1 1 0;font-size:11px;color:var(--mu)')}>Neuen Text sprechen statt tippen</span>
+        <DiktatKnopf wert={text} onText={setText} notify={p.notify} />
+      </div>
       <div style={css('display:flex;gap:6px;flex-wrap:wrap')}>
         <button onClick={() => p.onText(m.selector, m.text, text || m.text)} style={css(knopf)}>Text übernehmen</button>
         <button onClick={p.onZurueck} title="Alle Vorschau-Änderungen zurücknehmen" style={css(knopf)}>Zurücknehmen</button>
