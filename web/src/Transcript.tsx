@@ -181,6 +181,35 @@ function SchrittZeile({ pill, notes }: { pill: React.ReactNode; notes: Item[] })
   );
 }
 
+// Die Trennlinie nach einem Schnitt. Der alte Verlauf darüber bleibt lesbar, ans Modell geht er nicht mehr.
+// Das Übergabeprotokoll steht dahinter und wird erst auf Klick gezeigt: es ist für die Maschine geschrieben.
+function SchnittLinie({ item }: { item: Item & { kind: 'schnitt' } }) {
+  const [offen, setOffen] = React.useState(false);
+  return (
+    <div style={css('display:flex;flex-direction:column;gap:8px;margin:6px 0')}>
+      <div style={css('display:flex;align-items:center;gap:10px;color:var(--mu);font-size:12px')}>
+        <div style={css('flex:1 1 0;height:1px;background:var(--bd)')} />
+        <span title="Alles darüber bleibt zum Nachlesen stehen, wird aber nicht mehr an das Modell geschickt">
+          {'Schnitt' + (item.nummer && item.nummer > 1 ? ' ' + item.nummer : '') + ' · darüber nur noch zum Lesen'}
+        </span>
+        {item.protokoll ? (
+          <button onClick={() => setOffen(!offen)} aria-expanded={offen}
+            title="Zeigt das Übergabeprotokoll, das der Koordinator als Einziges aus dem alten Verlauf mitbekommen hat"
+            style={css('padding:2px 9px;border:1px solid var(--bd);border-radius:7px;background:transparent;color:var(--mu);cursor:pointer;font-size:11.5px;font-family:inherit')}>
+            {offen ? 'Protokoll zuklappen' : 'Protokoll ansehen'}
+          </button>
+        ) : null}
+        <div style={css('flex:1 1 0;height:1px;background:var(--bd)')} />
+      </div>
+      {offen && item.protokoll ? (
+        <div style={css('max-height:340px;overflow-y:auto;padding:10px 12px;border:1px solid var(--bd);border-radius:10px;background:var(--pan);font-size:12.5px;line-height:1.5;color:var(--tx);white-space:pre-wrap;overflow-wrap:anywhere')}>
+          {item.protokoll}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export function Transcript(p: TranscriptProps) {
   useEffect(() => { setzeProjekt(p.projektId ?? null); }, [p.projektId]);
   const [zoom, setZoom] = React.useState<string | null>(null);
@@ -222,7 +251,7 @@ export function Transcript(p: TranscriptProps) {
   useEffect(() => { if (!p.jump) return; const t = setTimeout(() => { goTo(p.jump!); p.onJumped?.(); }, 120); return () => clearTimeout(t); }, [p.jump, p.items.length]);
 
   // Zuerst zu Abschnitten gruppieren: Nutzernachricht, Assistentenblock (Text mit Schrittmarken, Fehler)
-  type Block = { kind: 'user'; item: Item & { kind: 'user' } } | { kind: 'assistant'; parts: Item[] };
+  type Block = { kind: 'user'; item: Item & { kind: 'user' } } | { kind: 'schnitt'; item: Item & { kind: 'schnitt' } } | { kind: 'assistant'; parts: Item[] };
   const blocks: Block[] = [];
   const userIdx = new Map<string, number>();
   p.items.forEach((it) => { if (it.kind === 'user') userIdx.set(it.id, userIdx.size); });
@@ -232,6 +261,7 @@ export function Transcript(p: TranscriptProps) {
   const shown = (p.showThinking ? ohneEigene : ohneEigene.filter((i) => i.kind !== 'think' && !logs.has(i.id))).filter((i: any) => !(i.kind === 'agent' && /^Ran into this error/.test(String(i.text || '').trim())));
   for (const it of shown) {
     if (it.kind === 'user') blocks.push({ kind: 'user', item: it });
+    else if (it.kind === 'schnitt') blocks.push({ kind: 'schnitt', item: it as Item & { kind: 'schnitt' } });
     else {
       const last = blocks[blocks.length - 1];
       if (last && last.kind === 'assistant') last.parts.push(it); else blocks.push({ kind: 'assistant', parts: [it] });
@@ -451,7 +481,9 @@ export function Transcript(p: TranscriptProps) {
               )}
             </div>
           )
-          : assistant(b.parts, bi))}
+          : b.kind === 'schnitt'
+            ? <SchnittLinie key={b.item.id} item={b.item} />
+            : assistant(b.parts, bi))}
         {/* Im Arbeitsverlauf erscheint eine wartende Nachricht nicht als Sprechblase, sondern in der Leiste über dem Eingabefeld. */}
         {(p.verlaufAnsicht ? [] : (p.wartend || [])).map((w) => (
           <div key={w.id} className="msg" style={css('display:flex;flex-direction:column;align-items:flex-end;gap:6px')}>

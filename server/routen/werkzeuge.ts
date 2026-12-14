@@ -6,7 +6,7 @@
 //   GET  /api/werkzeuge/stand       Ziel, Register und geleitete Chats als Text
 //   POST /api/werkzeuge/anhalten    haelt einen Chat im Bereich an
 //   POST /api/werkzeuge/bericht     legt Chris eine Meldung oder Frage vor
-//   POST /api/werkzeuge/chat-start  startet einen Chat mit eigenem Zweig, nur mit Chris' Freigabe
+//   POST /api/werkzeuge/chat-start  startet einen Chat mit eigenem Zweig, nur ab Autonomiestufe «Startet selbst»
 // Die Schluesselroute ist in main.ts vom App-Token ausgenommen, weil sie ihr eigenes Geheimnis traegt.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -75,10 +75,10 @@ export async function routenWerkzeuge(haupt: Haupt, req: any, res: any, url: URL
     const kennung = String(b.kennung || '');
     const text = String(b.text || '').trim();
     if (!text) return haupt.json(res, 400, { error: 'Der Text ist leer' });
-    // Nachbessern ist eine eigene Stufe: Auf Stufe 0 und 1 schickt er nichts nach, ohne dass Chris es anstösst.
+    // Nachbessern folgt aus der Stufe: Auf «Nur auf Zuruf» und «Startet selbst» schickt er nichts nach, ohne dass Chris es anstösst.
     if (istKoordinator && String(b.absicht || '') === 'nachbessern' && !koord.darfNachbessern(koord.modus(haupt.db, projektId))) {
       return haupt.json(res, 403, {
-        error: 'Nachbessern verlangt Stufe 3 («Selbst nachbessern») am Projekt. Stell die Stufe im Projektmenü hoeher oder bitte Chris um Nachbesserung.',
+        error: 'Nachbessern verlangt die Stufe «Voll autonom». Stell die Autonomie im Chatkopf hoeher oder bitte Chris um Nachbesserung.',
       });
     }
     // Die Grenze: nur Chats im eigenen Bereich, und ein geloeschter Chat zaehlt nicht.
@@ -205,7 +205,7 @@ export async function routenWerkzeuge(haupt: Haupt, req: any, res: any, url: URL
     return haupt.json(res, 201, { ok: true, art });
   }
 
-  // Chat starten: nur nach Chris' Freigabe, nur mit eigenem Arbeitszweig, hoechstens drei gleichzeitig
+  // Chat starten: nach der Autonomiestufe, nur mit eigenem Arbeitszweig, hoechstens drei gleichzeitig
   // und hoechstens zwei ungepruefte Wellen. Der Chat wird sofort in den Rahmen uebergeben und bekommt den Auftrag.
   if (parts[2] === 'chat-start' && m === 'POST') {
     const nein = nurKoordinator(); if (nein) return nein;
@@ -220,7 +220,7 @@ export async function routenWerkzeuge(haupt: Haupt, req: any, res: any, url: URL
     const mit = planmitgabe.mitgeben(p.folder, b.dateien);
 
     const laufenderModus = koord.modus(haupt.db, projektId);
-    const erlaubnis = koord.startErlaubt(laufenderModus, koord.freigabe(haupt.db, projektId));
+    const erlaubnis = koord.startErlaubt(laufenderModus);
     if (!erlaubnis.ok) return haupt.json(res, 409, { error: erlaubnis.grund });
 
     // Grenzen: drei Chats gleichzeitig, zwei ungepruefte Wellen.
@@ -247,9 +247,6 @@ export async function routenWerkzeuge(haupt: Haupt, req: any, res: any, url: URL
     } catch (e: any) {
       return haupt.json(res, 409, { error: 'Der eigene Arbeitszweig liess sich nicht anlegen (Git mit mindestens einem Commit noetig): ' + String(e?.message || e).slice(0, 200) });
     }
-
-    // Im Modus «freigabe» wird das Ja jetzt verbraucht: ein Ja, ein Start.
-    if (laufenderModus === 'freigabe' && !koord.freigabeVerbrauchen(haupt.db, projektId)) return haupt.json(res, 409, { error: 'Die Freigabe ist abgelaufen' });
 
     const c = haupt.createChat(projektId, false, undefined, wt);
     haupt.db.setTitle(c.id, titel);

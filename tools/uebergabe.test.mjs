@@ -39,20 +39,20 @@ test('Protokoll enthält Ziel, Register, geleitete Chats und Regeln', () => {
   koord.setzeChat(db, 'p1', 'k1');
   koord.uebergeben(db, 'p1', 'a');
   koord.uebergeben(db, 'p1', 'b');
-  koord.setzeModus(db, 'p1', 'nachbessern');
+  koord.setzeModus(db, 'p1', 'voll');
   koord.berichtMerken(db, 'p1', 'frage', 'Sollen die Karten bunt sein?');
 
   const t = uebergabe.protokoll(db, p, 'k1');
   assert.match(t, /# Übergabeprotokoll Koordinator/);
   assert.match(t, /Projekt: Testprojekt/);
   assert.match(t, /Eine Karten-App für Kinder/, 'Das Ziel steht im Protokoll');
-  assert.match(t, /Autonomie: Stufe 3 von 3 — Selbst nachbessern/);
+  assert.match(t, /Autonomie: Stufe 2 von 2 — Voll autonom/);
   assert.match(t, /Welle 8: Karten — fertig/, 'Der Ausgang des geleiteten Chats steht dabei');
   assert.match(t, /Noch in Arbeit — offen oder in Arbeit/);
   assert.match(t, /Sollen die Karten bunt sein\?/, 'Offene Fragen kommen mit');
   assert.match(t, /Weil ohne Karten nichts geht/, 'Die letzte Entscheidung kommt mit');
   assert.match(t, /Höchstens drei Chats gleichzeitig/, 'Die Grenzen stehen im Protokoll');
-  assert.match(t, /Du kennst seinen Verlauf nicht/, 'Der neue Koordinator weiß, dass er den alten Verlauf nicht hat');
+  assert.match(t, /du kennst es nicht/, 'Der Koordinator weiß, dass er den Verlauf davor nicht hat');
   assert.equal(t.includes('Fremder Chat'), false, 'Fremde Chats kommen nicht mit');
   fs.rmSync(folder, { recursive: true, force: true });
 });

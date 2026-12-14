@@ -91,7 +91,9 @@ export function ableiten(v: any) {
   };
 
   // Stufe als Zahl, damit der Tooltip dasselbe sagt wie das Menü.
-  const koordStufe = (mm: string) => mm === 'vorschlagen' ? 0 : mm === 'freigabe' ? 1 : mm === 'durcharbeiten' ? 2 : 3;
+  const koordStufe = (mm: string) => mm === 'selbst' ? 1 : mm === 'voll' ? 2 : 0;
+  // Eine Stelle fuer die Namen der Autonomiestufen, damit sie ueberall gleich heissen.
+  const koordNamen: Record<string, string> = { zuruf: 'Nur auf Zuruf', selbst: 'Startet selbst', voll: 'Voll autonom' };
   const mk = (c, inProject, where) => {
     const mkey = where + ':' + c.id;
     const active = s.tab === 'chat' && d.current === c.id;
@@ -197,20 +199,13 @@ export function ableiten(v: any) {
       openTitle: 'Hauptchat von ' + p.name + ' öffnen. Der Pfeil klappt die weiteren Chats auf und zu.',
       // Der Koordinator wird über das Projektmenü angelegt; dasselbe Menü gibt es am Handy.
       koordLabel: (koordinatoren[p.id] && koordinatoren[p.id].chat) ? 'Koordinator öffnen' : 'Koordinator erstellen',
-      // Wie weit der Koordinator von allein geht. Gilt je Projekt und lässt sich jederzeit umstellen.
-      koordModus: (koordinatoren[p.id] && koordinatoren[p.id].modus) || 'freigabe',
-      koordModusWahl: (mm: string) => () => {
-        v.setState({ pmenu: null });
-        api('/api/projects/' + p.id + '/koordinator/modus', { body: { modus: mm } })
-          .then((r: any) => v.loadState().then(() => v.notify('Koordinator ' + p.name + ': ' + (r && r.text ? r.text : mm))))
-          .catch((e) => v.notify(e.message));
-      },
+      // Die Autonomie steht nur im Chatkopf des Koordinators, damit es nicht zwei Stellen fuer dieselbe Einstellung gibt.
       koordKlick: () => {
         v.setState({ pmenu: null });
         const k = (koordinatoren[p.id] || {}).chat;
-        if (k) { if (d.chats[k]) { v.select(k); v.setState({ tab: 'chat', koordKopfOpen: true }); } return; }
+        if (k) { if (d.chats[k]) { v.select(k); v.setState({ tab: 'chat' }); } return; }
         api('/api/projects/' + p.id + '/koordinator', { body: {} })
-          .then((r) => v.loadState().then(() => { if (r && r.chat && r.chat.id) { v.select(r.chat.id); v.setState({ tab: 'chat', koordKopfOpen: true }); } }))
+          .then((r) => v.loadState().then(() => { if (r && r.chat && r.chat.id) { v.select(r.chat.id); v.setState({ tab: 'chat' }); } }))
           .catch((e) => v.notify(e.message));
       },
       openVerlauf: () => { api('/api/projects/' + p.id + '/verlauf', { body: {} }).then((r) => { if (v.data.chats[r.chatId]) v.select(r.chatId); else { v.loadState().then(() => v.select(r.chatId)); } v.setState({ tab: 'chat' }); }).catch((e) => v.notify(e.message)); },
@@ -246,25 +241,11 @@ export function ableiten(v: any) {
         api('/api/projects/' + pid + '/koordinator', { body: {} })
           .then(() => v.loadState()).then(leiten).catch((err) => v.notify(err.message));
       },
-      // Freigeben: Chris sagt Ja, dann darf der Koordinator Chats starten. Gilt 30 Minuten und nur einmal.
-      koordFreigeben: () => { v.setState({ pmenu: null }); api('/api/projects/' + p.id + '/koordinator/freigabe', { body: {} })
-        .then(() => v.loadState()).then(() => v.notify('Freigabe für ' + p.name + ': 30 Minuten, gilt für einen Start')).catch((err) => v.notify(err.message)); },
-      koordFreigabeWeg: () => { v.setState({ pmenu: null }); api('/api/projects/' + p.id + '/koordinator/freigabe', { method: 'DELETE' })
-        .then(() => v.loadState()).catch((err) => v.notify(err.message)); },
-      koordFreigabeAn: !!(koordinatoren[p.id] && koordinatoren[p.id].freigabe),
-      // Bis wann das Ja gilt: 30 Minuten nach dem Klick, damit man nicht raetseln muss, ob es noch steht.
-      koordFreigabeBis: (() => {
-        const t0 = koordinatoren[p.id] && koordinatoren[p.id].freigabe ? Date.parse(koordinatoren[p.id].freigabe) : 0;
-        if (!t0) return '';
-        const e = new Date(t0 + 30 * 60000);
-        return String(e.getHours()).padStart(2, '0') + ':' + String(e.getMinutes()).padStart(2, '0');
-      })(),
       koordTitle: (koordinatoren[p.id] && koordinatoren[p.id].chat)
-        ? 'Koordinator: ' + (({ vorschlagen: 'Beobachten', freigabe: 'Auf Zuruf', durcharbeiten: 'Selbst starten', nachbessern: 'Nachbessern' } as any)[koordinatoren[p.id].modus || 'freigabe'] || 'Auf Zuruf')
-          + (koordinatoren[p.id].freigabe ? ' · freigegeben' : '')
+        ? 'Koordinator: ' + (koordNamen[koordinatoren[p.id].modus || 'zuruf'] || 'Nur auf Zuruf')
           + ((koordinatoren[p.id].offen || 0) > 0 ? ' · ' + koordinatoren[p.id].offen + ' offene Frage(n)' : '')
           + '. Klick öffnet ihn.'
-        : 'Noch kein Koordinator. Klick legt ihn an: er liest den Stand, schlägt vor und startet Chats nach deiner Freigabe.',
+        : 'Noch kein Koordinator. Klick legt ihn an: er liest den Stand und leitet die Chats des Projekts.',
       verlaufWrap: 'margin:1px 0 ' + (open ? '0' : '6px') + ' 18px;padding:0 0 0 8px;border-left:1px solid var(--bd);',
       verlaufStyle: 'display:flex;align-items:center;gap:7px;width:100%;box-sizing:border-box;padding:4px 8px;border:0;border-radius:6px;cursor:pointer;text-align:left;font-size:12px;line-height:1.4;'
         + (s.tab === 'chat' && isVerlauf ? 'background:var(--pan2);color:var(--tx);box-shadow:inset 2px 0 0 var(--acc);'
@@ -398,49 +379,35 @@ export function ableiten(v: any) {
     hasRecipe: false, noRecipe: false
   };
 
-  // Koordinator-Einstellungen im Chatkopf: Autonomie, Freigabe und der neue Chat mit Uebergabe.
+  // Koordinator-Einstellungen im Chatkopf: Autonomie und der Schnitt.
   // Sie sitzen bewusst nur hier, damit es nicht zwei Stellen fuer dieselbe Einstellung gibt.
   const kopfPid = cur && cur.project_id ? cur.project_id : null;
   const kopfKoord = kopfPid ? (koordinatoren[kopfPid] || null) : null;
   const kopfIstKoord = !!(cur && kopfKoord && kopfKoord.chat === cur.id);
-  const kopfModus = (kopfKoord && kopfKoord.modus) || 'freigabe';
-  const kopfKurz = { vorschlagen: 'Beobachten', freigabe: 'Auf Zuruf', durcharbeiten: 'Selbst starten', nachbessern: 'Nachbessern' };
+  const kopfModus = (kopfKoord && kopfKoord.modus) || 'zuruf';
   const kopfScharf = !!kopfPid && s.koordSchnitt === kopfPid;
-  const kopfBis = (() => {
-    const t0 = kopfKoord && kopfKoord.freigabe ? Date.parse(kopfKoord.freigabe) : 0;
-    if (!t0) return '';
-    const e = new Date(t0 + 30 * 60000);
-    return String(e.getHours()).padStart(2, '0') + ':' + String(e.getMinutes()).padStart(2, '0');
-  })();
   const koordKopf = {
     an: kopfIstKoord,
     offen: !!s.koordKopfOpen,
-    titel: 'Koordinator: Autonomie, Freigabe, neuer Chat',
-    kurz: (kopfKurz as any)[kopfModus] || 'Auf Zuruf',
+    titel: 'Koordinator: Autonomie und Schnitt',
+    kurz: koordNamen[kopfModus] || 'Nur auf Zuruf',
     stufe: koordStufe(kopfModus),
     toggle: () => v.setState({ koordKopfOpen: !v.state.koordKopfOpen }),
     zu: () => v.setState({ koordKopfOpen: false }),
-    // Kurze Namen, ein Satz als Merkhilfe. Die langen Erklaerungen stehen in der Dokumentation.
+    // Eine Leiter mit drei Sprossen: jede Stufe darf alles, was die darunter darf, und etwas mehr.
     optionen: [
-      { id: 'vorschlagen', kurz: 'Beobachten', hinweis: 'Schlägt vor, startet nichts.' },
-      { id: 'freigabe', kurz: 'Auf Zuruf', hinweis: 'Startet nach deiner Freigabe.' },
-      { id: 'durcharbeiten', kurz: 'Selbst starten', hinweis: 'Startet selbst, wird bei fertigem Chat geweckt.' },
-      { id: 'nachbessern', kurz: 'Nachbessern', hinweis: 'Darf selbst Nachbesserung verlangen.' }
+      { id: 'zuruf', kurz: 'Nur auf Zuruf', hinweis: 'Startet nur, was du ihm sagst.' },
+      { id: 'selbst', kurz: 'Startet selbst', hinweis: 'Legt eigene Chats an und arbeitet nachts weiter.' },
+      { id: 'voll', kurz: 'Voll autonom', hinweis: 'Darf auch selbst nachbessern, rund um die Uhr.' }
     ].map((o: any) => ({ ...o, an: o.id === kopfModus, waehle: () => {
       if (!kopfPid) return;
       api('/api/projects/' + kopfPid + '/koordinator/modus', { body: { modus: o.id } })
         .then(() => v.loadState()).then(() => v.notify('Koordinator: ' + o.kurz)).catch((e) => v.notify(e.message));
     } })),
-    freigabeAn: !!(kopfKoord && kopfKoord.freigabe),
-    freigabeBis: kopfBis,
-    freigeben: () => { if (!kopfPid) return; api('/api/projects/' + kopfPid + '/koordinator/freigabe', { body: {} })
-      .then(() => v.loadState()).then(() => v.notify('Freigabe: 30 Minuten, ein Start')).catch((e) => v.notify(e.message)); },
-    freigabeWeg: () => { if (!kopfPid) return; api('/api/projects/' + kopfPid + '/koordinator/freigabe', { method: 'DELETE' })
-      .then(() => v.loadState()).then(() => v.notify('Freigabe zurückgenommen')).catch((e) => v.notify(e.message)); },
-    // Neuer Chat erst beim zweiten Klick: der erste schärft nur, nach acht Sekunden entschärft er sich selbst.
-    hinweisAktiv: (({ vorschlagen: 'Schlägt vor, startet nichts.', freigabe: 'Startet nach deiner Freigabe.', durcharbeiten: 'Startet selbst, wird bei fertigem Chat geweckt.', nachbessern: 'Darf selbst Nachbesserung verlangen.' } as any)[kopfModus] || ''),
+    hinweisAktiv: (({ zuruf: 'Startet nur, was du ihm sagst.', selbst: 'Legt eigene Chats an und arbeitet nachts weiter.', voll: 'Darf auch selbst nachbessern, rund um die Uhr.' } as any)[kopfModus] || ''),
+    // Schnitt erst beim zweiten Klick: der erste schärft nur, nach acht Sekunden entschärft er sich selbst.
     schnittScharf: kopfScharf,
-    schnittText: kopfScharf ? 'Wirklich? Noch einmal drücken' : 'Neuer Koordinator-Chat',
+    schnittText: kopfScharf ? 'Wirklich? Noch einmal drücken' : 'Schnitt: neuer Abschnitt',
     schnitt: () => {
       if (!kopfPid) return;
       if (!kopfScharf) {
@@ -450,7 +417,7 @@ export function ableiten(v: any) {
       }
       v.setState({ koordSchnitt: null, koordKopfOpen: false });
       api('/api/projects/' + kopfPid + '/koordinator/schnitt', { method: 'POST' })
-        .then(() => v.loadState()).then(() => v.notify('Neuer Koordinator mit Übergabeprotokoll. Der alte Chat bleibt stehen.'))
+        .then(() => v.loadState()).then(() => v.notify('Schnitt gemacht. Der alte Verlauf bleibt lesbar, ans Modell geht nur das Protokoll.'))
         .catch((e) => v.notify(e.message));
     },
     offeneFragen: (kopfKoord && kopfKoord.offen) || 0

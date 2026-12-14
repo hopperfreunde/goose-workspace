@@ -48,8 +48,8 @@ export function protokoll(db: Db, p: Project, altChat: string): string {
   z.push('');
   z.push('Projekt: ' + p.name);
   z.push('Zeitpunkt: ' + heute);
-  z.push('Abgelöst: der bisherige Koordinator-Chat «' + (db.chat(altChat)?.title || altChat) + '». Du kennst seinen Verlauf nicht; frag Chris, wenn dir etwas fehlt.');
-  z.push('Autonomie: Stufe ' + koord.stufe(md) + ' von 3 — ' + koord.modusText(md));
+  z.push('Schnitt: im Chat «' + (db.chat(altChat)?.title || altChat) + '» ist an dieser Stelle ein Abschnitt zu Ende. Alles darüber bleibt für Chris lesbar, du kennst es nicht; frag ihn, wenn dir etwas fehlt.');
+  z.push('Autonomie: Stufe ' + koord.stufe(md) + ' von 2 — ' + koord.modusText(md));
   z.push('');
 
   const ziel = kopf(p.folder, 'ziel.md', 800);

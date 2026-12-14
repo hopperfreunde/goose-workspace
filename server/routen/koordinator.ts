@@ -9,7 +9,7 @@ import type { Haupt } from '../main.ts';
 import { WEITER } from './weiter.ts';
 import * as koord from '../koordinator.ts';
 import * as schluessel from '../chatwerkzeuge/schluessel.ts';
-import { anhaengen, abhaengen, basisUrl } from '../chatwerkzeuge/anhaengen.ts';
+import { anhaengen, basisUrl } from '../chatwerkzeuge/anhaengen.ts';
 import * as uebergabe from '../uebergabe.ts';
 
 export async function routenKoordinator(haupt: Haupt, req: any, res: any, url: URL, m: string, parts: string[]) {
@@ -25,7 +25,6 @@ export async function routenKoordinator(haupt: Haupt, req: any, res: any, url: U
       geleitet: stand.geleitet,
       eintraege: koord.anzahl(p.folder, stand),
       berichte: koord.berichte(haupt.db, projectId).length,
-      freigabe: koord.freigabe(haupt.db, projectId),
       modus: koord.modus(haupt.db, projectId),
     };
   };
@@ -71,7 +70,6 @@ export async function routenKoordinator(haupt: Haupt, req: any, res: any, url: U
     return haupt.json(res, 201, { chat: haupt.chatView(neu), neu: true, ...antwort() });
   }
 
-  // Freigabe: Chris sagt Ja, dann darf der Koordinator Chats starten. Gilt 30 Minuten und nur einmal.
   if (parts[4] === 'modus' && m === 'POST') {
     const b = await haupt.readBody(req).catch(() => ({} as any));
     const r = koord.setzeModus(haupt.db, projectId, String(b.modus || ''));
@@ -80,43 +78,17 @@ export async function routenKoordinator(haupt: Haupt, req: any, res: any, url: U
     return haupt.json(res, 200, { modus: r.modus, text: koord.modusText(r.modus) });
   }
 
-  if (parts[4] === 'freigabe' && m === 'POST') {
-    const at = koord.freigeben(haupt.db, projectId);
-    haupt.broadcast({ type: 'reload' });
-    return haupt.json(res, 200, { freigabe: at, giltBis: new Date(Date.parse(at) + koord.FREIGABE_MS).toISOString() });
-  }
-  if (parts[4] === 'freigabe' && m === 'DELETE') {
-    koord.freigabeWeg(haupt.db, projectId);
-    haupt.broadcast({ type: 'reload' });
-    return haupt.json(res, 200, { freigabe: null });
-  }
-
-  // Schnitt: Der Koordinator wird ein neuer Chat mit Übergabeprotokoll. Der alte bleibt als Archiv lesbar,
-  // verliert aber seinen Werkzeugschlüssel – der Agent kann ihn nicht weiterlesen, Chris schon.
+  // Schnitt: Im selben Chat wird ein Abschnitt abgeschlossen. Der Verlauf bis hierher bleibt lesbar,
+  // ans Modell geht danach nur das Übergabeprotokoll. Der Chat bleibt derselbe, es entsteht kein neuer.
   if (parts[4] === 'schnitt' && m === 'POST') {
     const stand = koord.lies(haupt.db, projectId);
     if (!stand.chat || !haupt.db.chat(stand.chat)) throw haupt.httpError(400, 'Dieses Projekt hat noch keinen Koordinator');
-    const alter = stand.chat;
-    const text = uebergabe.protokoll(haupt.db, p, alter);
+    const chatId = stand.chat;
+    const text = uebergabe.protokoll(haupt.db, p, chatId);
     const datei = uebergabe.ablegen(p, text);
-    schluessel.entfernen(haupt.db, alter); // der alte Chat ist kein Koordinator mehr
-    const altSitzung = haupt.db.chat(alter)?.session_id;
-    if (altSitzung && haupt.goose.status === 'ready') await abhaengen(haupt.goose, altSitzung).catch(() => false);
-    const c = haupt.createChat(projectId, false);
-    haupt.db.setTitle(c.id, 'Koordinator: ' + p.name);
-    koord.setzeChat(haupt.db, projectId, c.id);
-    await koordinatorBereit(c.id);
-    // Der alte Chat behält seinen Namen mit Vermerk, damit Chris ihn wiederfindet.
-    const altTitel = haupt.db.chat(alter)?.title || 'Koordinator';
-    haupt.db.setTitle(alter, altTitel.replace(/ · Übergabe.*$/, '') + ' · Übergabe ' + new Date().toISOString().slice(0, 10));
-    haupt.pushChat(c.id);
-    haupt.pushChat(alter);
+    const r = await haupt.schnittMachen(chatId, text);
     haupt.broadcast({ type: 'reload' });
-    const neu = haupt.db.chat(c.id)!;
-    await haupt.ensureLoaded(neu).catch(() => undefined);
-    haupt.runPrompt(neu, text + '\n\n—\nDas ist dein Übergabeprotokoll' + (datei ? ' (abgelegt unter ' + datei + ')' : '')
-      + '. Lies es und antworte mit drei Sätzen: wo das Projekt steht, was als Nächstes ansteht und was du von Chris brauchst.');
-    return haupt.json(res, 201, { chat: haupt.chatView(neu), alt: alter, datei, ...antwort() });
+    return haupt.json(res, 200, { chat: haupt.chatView(haupt.db.chat(chatId)!), schnitt: r.nr, alt: r.alt, datei, ...antwort() });
   }
 
   if (m === 'POST' && parts[4]) {

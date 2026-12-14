@@ -36,6 +36,7 @@ import * as ziel from './ziel.ts';
 import * as wiedervorholen from './wiedervorholen.ts';
 import * as commitwache from './commitwache.ts';
 import * as chatfenster from './chatfenster.ts';
+import * as schnitt from './schnitt.ts';
 import * as chatstil from './chatstil.ts';
 import * as bericht from './bericht.ts';
 import * as werkzeugpaar from './werkzeugpaar.ts';
@@ -146,6 +147,7 @@ const haupt = {
   get preisMerker() { return preisMerker; },
   get preiseOf() { return preiseOf; },
   get pushChat() { return pushChat; },
+  get schnittMachen() { return schnittMachen; },
   get raeumeArbeitsordner() { return raeumeArbeitsordner; },
   get readBody() { return readBody; },
   get readJsonSafe() { return readJsonSafe; },
@@ -178,6 +180,7 @@ const ANSICHTEN = path.join(DATA, 'ansichten');
 const BILDER = path.join(DATA, 'bilder');
 vorschau.init(path.join(ROOT, '.runtime'));
 chatfenster.init(path.join(ROOT, '.runtime', 'chatfenster.json'));
+schnitt.init(path.join(DATA, 'schnitte'));
 fs.mkdirSync(DATA, { recursive: true });
 fs.mkdirSync(BILDER, { recursive: true });
 
@@ -737,6 +740,13 @@ async function ensureLoaded(c: Chat) {
       l.configOptions = r?.configOptions || [];
       l.modes = r?.modes || null;
       l.loaded = true;
+      // Nach einem Schnitt: das Protokoll ist nur für die Maschine da, der alte Verlauf bleibt lesbar.
+      const stueck = schnitt.letztes(c.id);
+      if (stueck) {
+        l.events = schnitt.ohneProtokoll(l.events, stueck.protokoll);
+        const alt = schnitt.archiv(c.id);
+        if (alt.length) l.events = [...alt, ...l.events];
+      }
       l.error = null;
       void werkzeugeAnhaengen(c, c.session_id!);
       usageAnhaengen(c.id, l);
@@ -747,6 +757,44 @@ async function ensureLoaded(c: Chat) {
     } finally { l.loading = null; }
   })();
   return l.loading;
+}
+
+// Schnitt in einem Chat: Der Verlauf bis hierher wird gesichert und bleibt lesbar, ans Modell geht
+// danach nur noch das Übergabeprotokoll. Der Chat bleibt derselbe, es entsteht kein neuer.
+async function schnittMachen(chatId: string, protokoll: string): Promise<{ nr: number; alt: number }> {
+  const c = db.chat(chatId);
+  if (!c) throw httpError(404, 'Diesen Chat gibt es nicht');
+  if (goose.status !== 'ready' || !c.session_id) throw httpError(409, 'Der Chat ist gerade nicht verbunden. Bitte später noch einmal.');
+  await ensureLoaded(c);
+  const l = L(chatId);
+  const bisher = l.events.filter((e: any) => !e.alt && e.sessionUpdate !== '_schnitt');
+  const alt = bisher.length;
+  // Neue Sitzung mit dem Protokoll als einzigem Inhalt: das Modell sieht nichts mehr von davor.
+  const exp = await goose.exportSession(c.session_id!);
+  let data: any; try { data = JSON.parse(exp.data); } catch { throw httpError(502, 'Der Export von Goose ist nicht lesbar'); }
+  // Eine Nachricht von Goose braucht id, created (Millisekunden), metadata und die Inhaltsteile. Fehlt eines,
+  // nimmt der Import die Datei nicht an; darum wird die Form hier genau so gebaut, wie Goose sie exportiert.
+  data.conversation = [{
+    id: crypto.randomUUID(),
+    role: 'user',
+    created: Date.now(),
+    metadata: { userVisible: true, agentVisible: true },
+    content: [{ type: 'text', text: protokoll }],
+  }];
+  const imp = await goose.importSession(JSON.stringify(data));
+  // Erst wenn der Import steht, wird der alte Verlauf abgelegt. Sonst bliebe eine Trennlinie fuer einen
+  // Schnitt stehen, der gar nicht stattgefunden hat.
+  let nr = schnitt.anzahl(chatId) + 1;
+  try { nr = schnitt.ablegen(chatId, bisher, protokoll); } catch { /* der Schnitt gilt trotzdem, nur das Archiv fehlt */ }
+  bySession.set(imp.sessionId, chatId);
+  db.setSession(chatId, imp.sessionId);
+  try { await goose.rename(imp.sessionId, c.title); } catch { /* der Titel steht auch in der App */ }
+  l.loaded = false; l.events = []; l.error = null;
+  const frisch = db.chat(chatId)!;
+  await ensureLoaded(frisch).catch(() => undefined); // laedt Protokoll und haengt den Werkzeugserver wieder an
+  pushChat(chatId);
+  broadcast({ type: 'reload-chat', chatId });
+  return { nr, alt };
 }
 
 // Werkzeugserver eines Chats an die Sitzung haengen. Der Schluessel steht in den Einstellungen, also ueberlebt die
@@ -989,6 +1037,7 @@ async function refreshTitle(c: Chat) {
 function userMessages(events: any[]): { text: string; created: number | null }[] {
   const out: { id: string; text: string; created: number | null }[] = [];
   for (const ev of events) {
+    if (ev.alt) continue; // Verlauf vor einem Schnitt: lesbar, aber nicht mehr zum Bearbeiten
     if (ev.sessionUpdate !== 'user_message_chunk') continue;
     const id = ev.messageId || 'x' + out.length;
     let m = out[out.length - 1];

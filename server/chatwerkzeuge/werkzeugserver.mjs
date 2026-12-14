@@ -58,7 +58,7 @@ serveStdio(() => {
 
   server.registerTool('nachricht_senden', {
     title: 'Nachricht senden',
-    description: 'Schickt einen Text in einen erreichbaren Chat. Die Kennung kommt aus «Chats auflisten». Mit «absicht: nachbessern» wird daraus ein Nachbesserungsauftrag: sag dann genau, was fehlt. Das darfst du nur, wenn das Projekt auf Stufe 3 («Selbst nachbessern») steht, sonst lehnt der Server ab.',
+    description: 'Schickt einen Text in einen erreichbaren Chat. Die Kennung kommt aus «Chats auflisten». Mit «absicht: nachbessern» wird daraus ein Nachbesserungsauftrag: sag dann genau, was fehlt. Das darfst du nur, wenn die Autonomie «Voll autonom» ist, sonst lehnt der Server ab.',
     inputSchema: z.object({
       kennung: z.string().describe('Kennung des Zielchats aus «Chats auflisten»'),
       text: z.string().describe('Der Text der Nachricht; beim Nachbessern konkret, was noch fehlt'),
@@ -131,7 +131,7 @@ serveStdio(() => {
 
   server.registerTool('chat_starten', {
     title: 'Chat starten',
-    description: 'Startet einen neuen Chat im Projekt mit eigenem Arbeitszweig und gibt ihm den Auftrag. Je nach Autonomie-Stufe des Projekts: «Nur vorschlagen» lässt keinen Start zu, «Nach Freigabe starten» verlangt Chris\' Ja, «Bis zur Abnahme durcharbeiten» und «Selbst nachbessern» starten ohne Ja. Der Server lehnt ab, wenn es nicht erlaubt ist.',
+    description: 'Startet einen neuen Chat im Projekt mit eigenem Arbeitszweig und gibt ihm den Auftrag. Je nach Autonomie-Stufe des Projekts: «Nur auf Zuruf» lässt keinen Start zu, «Startet selbst» und «Voll autonom» starten ohne Rückfrage. Der Server lehnt ab, wenn es nicht erlaubt ist.',
     inputSchema: z.object({
       titel: z.string().describe('Kurzer Titel des Chats, etwa «Welle 9: Werkzeuge»'),
       auftrag: z.string().describe('Der Auftrag, den der neue Chat bekommt'),

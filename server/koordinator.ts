@@ -49,93 +49,58 @@ export function loesen(db: Db, projectId: string, chatId: string): Stand {
 }
 
 // Alles auf einmal für den ersten Aufbau der Oberfläche.
-// Mit dabei, was die Seitenleiste sonst noch braucht: offene Meldungen und die geltende Freigabe.
-export function alle(db: Db): Record<string, Stand & { name: string; offen: number; freigabe: string | null; modus: Modus }> {
-  const raus: Record<string, Stand & { name: string; offen: number; freigabe: string | null; modus: Modus }> = {};
+// Mit dabei, was die Seitenleiste sonst noch braucht: offene Meldungen und die Autonomiestufe.
+export function alle(db: Db): Record<string, Stand & { name: string; offen: number; modus: Modus }> {
+  const raus: Record<string, Stand & { name: string; offen: number; modus: Modus }> = {};
   for (const p of db.projects()) {
     const s = lies(db, p.id);
     if (!s.chat && !s.geleitet.length) continue;
     raus[p.id] = {
       ...s, name: p.name,
       offen: berichte(db, p.id).filter((b) => b.art === 'frage').length,
-      freigabe: freigabe(db, p.id),
       modus: modus(db, p.id),
     };
   }
   return raus;
 }
 
-// Freigabe: Der Koordinator schlaegt vor, Chris gibt frei, dann darf gestartet werden.
-// Abgelegt in den Einstellungen («koordinator.freigabe.<projektId>»), gilt 30 Minuten und nur einmal.
-export const FREIGABE_MS = 30 * 60 * 1000;
-const freigabeSchluessel = (projectId: string) => 'koordinator.freigabe.' + projectId;
-
-export function freigeben(db: Db, projectId: string): string {
-  const at = new Date().toISOString();
-  db.setSetting(freigabeSchluessel(projectId), at);
-  return at;
-}
-
-// Die geltende Freigabe, oder null. Eine abgelaufene wird gleich weggeraeumt.
-export function freigabe(db: Db, projectId: string): string | null {
-  const roh = db.getSetting(freigabeSchluessel(projectId));
-  if (!roh) return null;
-  const t = Date.parse(roh);
-  if (!t || Date.now() - t > FREIGABE_MS) { db.setSetting(freigabeSchluessel(projectId), ''); return null; }
-  return roh;
-}
-
-export function freigabeWeg(db: Db, projectId: string): void {
-  db.setSetting(freigabeSchluessel(projectId), '');
-}
-
-// Autonomie: wie weit der Koordinator von allein geht. EINE Einstellung je Projekt, im Projektmenue.
-//   vorschlagen    Stufe 0: er schlaegt nur vor, startet nichts, wird nicht geweckt
-//   freigabe       Stufe 1: er startet erst nach deinem Ja (Vorgabe)
-//   durcharbeiten  Stufe 2: er startet ohne Ja, arbeitet bis zur Abnahme und wird geweckt, wenn ein Chat fertig ist
-//   nachbessern    Stufe 3: wie 2, und er darf von sich aus Nachbesserung verlangen, wenn das Ergebnis nicht reicht
+// Autonomie: wie weit der Koordinator von allein geht. EINE Einstellung je Projekt, ohne Zeitfenster.
+//   zuruf   Er startet nur, was Chris ihm auftraegt. Kein Wecken, kein Nachbessern.
+//   selbst  Er legt selbst Chats an, arbeitet weiter und wird geweckt, sobald ein geleiteter Chat fertig ist.
+//   voll    Wie selbst, und er darf von sich aus Nachbesserung verlangen und neu ansetzen, rund um die Uhr.
 // Wecken und Nachbessern sind keine eigenen Schalter, sondern folgen aus der Stufe. So gibt es keine Dopplung.
-export type Modus = 'vorschlagen' | 'freigabe' | 'durcharbeiten' | 'nachbessern';
-const MODI: Modus[] = ['vorschlagen', 'freigabe', 'durcharbeiten', 'nachbessern'];
+export type Modus = 'zuruf' | 'selbst' | 'voll';
+const MODI: Modus[] = ['zuruf', 'selbst', 'voll'];
+// Alte Werte bleiben lesbar, damit vorhandene Projekte nicht ploetzlich anders laufen.
+const ALT: Record<string, Modus> = { vorschlagen: 'zuruf', freigabe: 'zuruf', durcharbeiten: 'selbst', nachbessern: 'voll' };
 const modusSchluessel = (projectId: string) => 'koordinator.modus.' + projectId;
 
 export function modus(db: Db, projectId: string): Modus {
   const roh = String(db.getSetting(modusSchluessel(projectId)) || '');
-  return (MODI as string[]).includes(roh) ? roh as Modus : 'freigabe';
+  if ((MODI as string[]).includes(roh)) return roh as Modus;
+  return ALT[roh] || 'zuruf';
 }
 
 export function setzeModus(db: Db, projectId: string, m: string): { modus: Modus; fehler: string | null } {
-  if (!(MODI as string[]).includes(String(m))) return { modus: modus(db, projectId), fehler: 'Unbekannter Modus: ' + String(m) };
+  if (!(MODI as string[]).includes(String(m))) return { modus: modus(db, projectId), fehler: 'Unbekannte Stufe: ' + String(m) };
   db.setSetting(modusSchluessel(projectId), String(m));
   return { modus: m as Modus, fehler: null };
 }
 
 export const modusText = (m: Modus): string =>
-  m === 'vorschlagen' ? 'Nur vorschlagen'
-    : m === 'durcharbeiten' ? 'Bis zur Abnahme durcharbeiten'
-      : m === 'nachbessern' ? 'Selbst nachbessern'
-        : 'Nach Freigabe starten';
+  m === 'selbst' ? 'Startet selbst' : m === 'voll' ? 'Voll autonom' : 'Nur auf Zuruf';
 
-/** Die Stufe als Zahl: 0 nur vorschlagen bis 3 selbst nachbessern. */
+/** Die Stufe als Zahl: 0 nur auf Zuruf, 1 startet selbst, 2 voll autonom. */
 export const stufe = (m: Modus): number => MODI.indexOf(m);
-/** Wird er geweckt, wenn ein geleiteter Chat fertig wird? Ab Stufe 2. */
-export const wecktSich = (m: Modus): boolean => stufe(m) >= 2;
-/** Darf er aus eigenem Antrieb Nachbesserung verlangen? Nur auf Stufe 3. */
-export const darfNachbessern = (m: Modus): boolean => stufe(m) >= 3;
+/** Wird er geweckt, wenn ein geleiteter Chat fertig wird? Ab Stufe 1. */
+export const wecktSich = (m: Modus): boolean => stufe(m) >= 1;
+/** Darf er aus eigenem Antrieb Nachbesserung verlangen? Nur auf Stufe 2. */
+export const darfNachbessern = (m: Modus): boolean => stufe(m) >= 2;
 
 // Darf jetzt ein Chat starten? Reine Rechnung, damit es prüfbar bleibt.
-export function startErlaubt(m: Modus, freigabeDa: string | null): { ok: boolean; grund: string } {
-  if (m === 'vorschlagen') return { ok: false, grund: 'Der Koordinator schlägt nur vor. Stell den Modus im Projektmenü auf «Nach Freigabe starten» oder «Bis zur Abnahme durcharbeiten».' };
-  if (m === 'durcharbeiten' || m === 'nachbessern') return { ok: true, grund: '' };
-  if (freigabeDa) return { ok: true, grund: '' };
-  return { ok: false, grund: 'Ohne Chris\' Freigabe entsteht kein Chat. Er gibt im Rahmen des Koordinators frei, danach gilt das Ja 30 Minuten.' };
-}
-
-// Eine Freigabe einlösen: gilt sie, ist sie danach verbraucht (ein Ja, ein Start).
-export function freigabeVerbrauchen(db: Db, projectId: string): boolean {
-  if (!freigabe(db, projectId)) return false;
-  freigabeWeg(db, projectId);
-  return true;
+export function startErlaubt(m: Modus): { ok: boolean; grund: string } {
+  if (m === 'zuruf') return { ok: false, grund: 'Der Koordinator startet nur auf deinen Zuruf. Stell die Autonomie im Chatkopf auf «Startet selbst» oder «Voll autonom».' };
+  return { ok: true, grund: '' };
 }
 
 // Berichte an Chris: Fragen und Meldungen des Koordinators, die nicht in einem Chat untergehen sollen.

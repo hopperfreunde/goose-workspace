@@ -74,75 +74,65 @@ test('Stand als Text: Ziel, Gruppen und Auftraege kommen vor', () => {
   assert.match(text, /Chats, die du leitest \(1\)/);
 });
 
-// Freigabe: Chris sagt Ja, dann darf der Koordinator starten. Ein Ja, ein Start, 30 Minuten.
-test('Freigabe: setzen, einmal einloesen, danach weg', () => {
+// Autonomie: eine Stufe je Projekt, ohne Zeitfenster. Vorgabe «zuruf», im Chatkopf umstellbar.
+test('modus: ohne Einstellung gilt «nur auf Zuruf»', () => {
   const db = basis();
-  assert.equal(koord.freigabe(db, 'p1'), null);
-  const at = koord.freigeben(db, 'p1');
-  assert.equal(koord.freigabe(db, 'p1'), at);
-  assert.equal(koord.freigabeVerbrauchen(db, 'p1'), true);
-  assert.equal(koord.freigabe(db, 'p1'), null);
-  assert.equal(koord.freigabeVerbrauchen(db, 'p1'), false, 'ein zweiter Start ohne neues Ja geht nicht');
+  assert.equal(koord.modus(db, 'p1'), 'zuruf');
 });
 
-test('Freigabe: abgelaufen gilt nicht mehr und wird weggeraeumt', () => {
+test('modus: alte Werte werden uebersetzt, damit vorhandene Projekte weiterlaufen', () => {
   const db = basis();
-  const alt = new Date(Date.now() - koord.FREIGABE_MS - 60000).toISOString();
-  db.setSetting('koordinator.freigabe.p1', alt);
-  assert.equal(koord.freigabe(db, 'p1'), null);
-  assert.equal(db.getSetting('koordinator.freigabe.p1'), '', 'die abgelaufene wird geloescht');
-});
-
-test('Freigabe: zuruecknehmen wirkt sofort', () => {
-  const db = basis();
-  koord.freigeben(db, 'p1');
-  koord.freigabeWeg(db, 'p1');
-  assert.equal(koord.freigabe(db, 'p1'), null);
-});
-
-// Modus: wie weit der Koordinator von allein geht. Vorgabe «freigabe», im Projektmenü umstellbar.
-test('modus: ohne Einstellung gilt die Freigabe', () => {
-  const db = basis();
-  assert.equal(koord.modus(db, 'p1'), 'freigabe');
+  db.setSetting('koordinator.modus.p1', 'durcharbeiten');
+  assert.equal(koord.modus(db, 'p1'), 'selbst');
+  db.setSetting('koordinator.modus.p1', 'nachbessern');
+  assert.equal(koord.modus(db, 'p1'), 'voll');
+  db.setSetting('koordinator.modus.p1', 'freigabe');
+  assert.equal(koord.modus(db, 'p1'), 'zuruf');
 });
 
 test('modus: gesetzter Modus bleibt, unbekannter wird abgelehnt', () => {
   const db = basis();
-  assert.deepEqual(koord.setzeModus(db, 'p1', 'durcharbeiten'), { modus: 'durcharbeiten', fehler: null });
-  assert.equal(koord.modus(db, 'p1'), 'durcharbeiten');
+  assert.deepEqual(koord.setzeModus(db, 'p1', 'selbst'), { modus: 'selbst', fehler: null });
+  assert.equal(koord.modus(db, 'p1'), 'selbst');
   const r = koord.setzeModus(db, 'p1', 'irgendwas');
   assert.ok(r.fehler);
-  assert.equal(r.modus, 'durcharbeiten');
+  assert.equal(r.modus, 'selbst');
 });
 
 test('modus: Beschriftung für die Oberfläche', () => {
-  assert.equal(koord.modusText('vorschlagen'), 'Nur vorschlagen');
-  assert.equal(koord.modusText('freigabe'), 'Nach Freigabe starten');
-  assert.equal(koord.modusText('durcharbeiten'), 'Bis zur Abnahme durcharbeiten');
-  assert.equal(koord.modusText('nachbessern'), 'Selbst nachbessern');
+  assert.equal(koord.modusText('zuruf'), 'Nur auf Zuruf');
+  assert.equal(koord.modusText('selbst'), 'Startet selbst');
+  assert.equal(koord.modusText('voll'), 'Voll autonom');
   // Die Stufe ist die einzige Einstellung: Wecken und Nachbessern folgen aus ihr.
-  assert.deepEqual(['vorschlagen', 'freigabe', 'durcharbeiten', 'nachbessern'].map((m) => koord.stufe(m)), [0, 1, 2, 3]);
-  assert.equal(koord.wecktSich('freigabe'), false);
-  assert.equal(koord.wecktSich('durcharbeiten'), true);
-  assert.equal(koord.darfNachbessern('durcharbeiten'), false);
-  assert.equal(koord.darfNachbessern('nachbessern'), true);
+  assert.deepEqual(['zuruf', 'selbst', 'voll'].map((m) => koord.stufe(m)), [0, 1, 2]);
+  assert.equal(koord.wecktSich('zuruf'), false);
+  assert.equal(koord.wecktSich('selbst'), true);
+  assert.equal(koord.darfNachbessern('selbst'), false);
+  assert.equal(koord.darfNachbessern('voll'), true);
 });
 
-test('start: vorschlagen sperrt, freigabe braucht ein Ja, durcharbeiten braucht keins', () => {
-  assert.equal(koord.startErlaubt('vorschlagen', '2026-12-13T10:00:00.000Z').ok, false);
-  assert.equal(koord.startErlaubt('freigabe', null).ok, false);
-  assert.equal(koord.startErlaubt('freigabe', '2026-12-13T10:00:00.000Z').ok, true);
-  assert.equal(koord.startErlaubt('durcharbeiten', null).ok, true);
-  assert.equal(koord.startErlaubt('nachbessern', null).ok, true);
-  assert.equal(koord.startErlaubt('nachbessern', null).grund, '');
-  assert.match(koord.startErlaubt('freigabe', null).grund, /Freigabe/);
+test('start: nur «zuruf» sperrt, die beiden oberen Stufen starten ohne Rueckfrage', () => {
+  assert.equal(koord.startErlaubt('zuruf').ok, false);
+  assert.equal(koord.startErlaubt('selbst').ok, true);
+  assert.equal(koord.startErlaubt('voll').ok, true);
+  assert.equal(koord.startErlaubt('voll').grund, '');
+  assert.match(koord.startErlaubt('zuruf').grund, /Zuruf/);
 });
 
 test('stand: der Modus steht im Text, den der Koordinator liest', () => {
   const db = basis();
   koord.setzeChat(db, 'p1', 'k1');
-  koord.setzeModus(db, 'p1', 'vorschlagen');
+  koord.setzeModus(db, 'p1', 'zuruf');
   const t = koordw.standText(db, 'p1', 'k1');
-  assert.match(t, /Autonomie: Stufe 0 von 3 — Nur vorschlagen/);
+  assert.match(t, /Autonomie: Stufe 0 von 2 — Nur auf Zuruf/);
   assert.match(t, /gesperrt/);
+});
+
+test('stand: auf der hoechsten Stufe darf er nachbessern', () => {
+  const db = basis();
+  koord.setzeChat(db, 'p1', 'k1');
+  koord.setzeModus(db, 'p1', 'voll');
+  const t = koordw.standText(db, 'p1', 'k1');
+  assert.match(t, /Stufe 2 von 2 — Voll autonom/);
+  assert.match(t, /Nachbesserung verlangen/);
 });

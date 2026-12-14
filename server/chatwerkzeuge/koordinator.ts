@@ -76,16 +76,14 @@ export function standText(db: Db, projectId: string, koordChatId: string): strin
   const zeilen: string[] = [];
   zeilen.push('Projekt: ' + p.name);
   zeilen.push('Ziel: ' + zielText(p.folder));
-  // Der Modus sagt, wie weit der Koordinator von allein gehen darf. Er wird im Projektmenü eingestellt.
+  // Die Stufe sagt, wie weit der Koordinator von allein gehen darf. Sie wird im Chatkopf eingestellt.
   const md = koord.modus(db, projectId);
-  zeilen.push('Autonomie: Stufe ' + koord.stufe(md) + ' von 3 — ' + koord.modusText(md)
-    + (md === 'vorschlagen'
-      ? '. Du schlägst vor, Chris entscheidet; Chats starten ist gesperrt.'
-      : md === 'freigabe'
-        ? '. Starten erst nach Chris\' Freigabe im Rahmen; du wirst nicht geweckt.'
-        : md === 'durcharbeiten'
-          ? '. Du darfst ohne Freigabe starten, bis zur Abnahme durcharbeiten und wirst geweckt, wenn ein Chat fertig ist. Nachbesserung verlangen darfst du nicht.'
-          : '. Du darfst ohne Freigabe starten, wirst geweckt, wenn ein Chat fertig ist, und darfst aus eigenem Antrieb Nachbesserung verlangen (absicht «nachbessern»), wenn das Ergebnis nicht reicht.'));
+  zeilen.push('Autonomie: Stufe ' + koord.stufe(md) + ' von 2 — ' + koord.modusText(md)
+    + (md === 'zuruf'
+      ? '. Du startest nur, was Chris dir aufträgt; Chats starten ist gesperrt, du wirst nicht geweckt.'
+      : md === 'selbst'
+        ? '. Du darfst selbst Chats anlegen und wirst geweckt, wenn ein geleiteter Chat fertig ist. Nachbesserung verlangen darfst du nicht.'
+        : '. Du darfst selbst Chats anlegen, rund um die Uhr arbeiten, wirst geweckt, wenn ein Chat fertig ist, und darfst aus eigenem Antrieb Nachbesserung verlangen (absicht «nachbessern»), wenn das Ergebnis nicht reicht.'));
   zeilen.push('');
   zeilen.push('Register: ' + reg.eintraege.length + ' Einträge · wartet ' + g.wartet.length + ' · läuft ' + g.laeuft.length + ' · als Nächstes ' + g.naechstes.length + ' · alles andere ' + g.eingeklappt.length);
 

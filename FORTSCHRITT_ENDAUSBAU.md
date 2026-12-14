@@ -89,7 +89,7 @@ Stand: 13.12.2026, Beginn im Arbeitszweig `endausbau` (Worktree `/home/Jinzo/goo
   weiterhin nur seine zwei Werkzeuge und keinen Stand.
 
 ## Erledigt: Bauschritt 7 – Koordinator verteilt und startet Chats (Code fertig, Live-Probe offen)
-- Freigabe: Chris gibt im Rahmen in der Seitenleiste frei (Knopf «Freigeben», darunter die Zahl offener Fragen).
+- Freigabe: (in Bauschritt 9 wieder aufgehoben: heute entscheidet allein die Autonomiestufe) Chris gibt im Rahmen in der Seitenleiste frei (Knopf «Freigeben», darunter die Zahl offener Fragen).
   Das Ja liegt beim Projekt, gilt 30 Minuten und nur einmal (`freigabeVerbrauchen`), lässt sich mit «×» zurücknehmen.
   Ohne geltendes Ja antwortet `chat_starten` mit 409 und es entsteht kein Chat.
 - `chat_starten` legt den Chat erst nach der Freigabe an: eigener Arbeitszweig `<projekt>.wt/chat-<id>` auf Zweig
@@ -120,6 +120,32 @@ Stand: 13.12.2026, Beginn im Arbeitszweig `endausbau` (Worktree `/home/Jinzo/goo
 - **Stufe «bis zur Abnahme durcharbeiten»**: bewusst nicht gebaut, weil sie den Koordinator selbsttätig wiederholen
   lässt – dafür brauchen wir eine explizite Entscheidung von dir, ob und wie automatisiert das laufen darf.
 - Geprüft: `npm run typecheck` grün, `npm run build` grün, alle drei Testsuiten (register, koordinator, chronist) grün.
+
+## Erledigt: Bauschritt 9 – Schnitt im Chat, Autonomie in drei Stufen, keine Freigabe mehr
+- **Schnitt statt neuer Chat**: Der Knopf im Chatkopf des Koordinators beendet einen Abschnitt im *selben* Chat.
+  Alles bis dahin bleibt für Chris lesbar, geht aber nicht mehr ans Modell. Technisch: Verlauf nach
+  `DATA/schnitte/<chatId>/<n>.json` ablegen, Sitzung exportieren, darin nur das Übergabeprotokoll als eine
+  Nachricht setzen, importieren und den Chat auf die neue Sitzung umhängen (`schnittMachen` in `server/main.ts`).
+  Der Chat behält Kennung, Titel und Werkzeugschlüssel; es entsteht kein zweiter Chat.
+- **Protokoll nur für die Maschine**: Beim Laden wird die erste Nachricht der neuen Sitzung wieder weggenommen
+  (`schnitt.ohneProtokoll`), damit sie nicht als Sprechblase im Chat steht. Der alte Verlauf wird davorgestellt
+  (`schnitt.archiv`) und in der Anzeige als `alt` geführt; alte Nachrichten lassen sich nicht mehr bearbeiten.
+- **Trennlinie im Verlauf**: `SchnittLinie` in `web/src/Transcript.tsx` zeigt «Schnitt · darüber nur noch zum
+  Lesen» mit Knopf «Protokoll ansehen» (aufklappbar). Mehrfache Schnitte erscheinen als «Schnitt 2» usw.
+- **Autonomie in drei Stufen**: `zuruf` (startet nur auf Zuruf), `selbst` (legt Chats selbst an, wird geweckt,
+  wenn ein geleiteter Chat fertig ist), `voll` (dazu rund um die Uhr und Nachbesserung aus eigenem Antrieb).
+  Jede Stufe darf alles, was die darunter darf. Alte Werte (`vorschlagen`, `freigabe`, `durcharbeiten`,
+  `nachbessern`) werden beim Lesen übersetzt, damit vorhandene Projekte weiterlaufen.
+- **Freigabe entfernt**: Die 30-Minuten-Freigabe samt Routen (`/koordinator/freigabe`), Einstellung und
+  Oberflächenknöpfen ist gelöscht. `startErlaubt(modus)` hängt nur noch an der Stufe.
+- **Chatkopf aufgeräumt**: Menü mit einer Spalte, drei Stufen untereinander, darunter der Schnitt. Ein Klick auf
+  die Koordinator-Karte öffnet nur den Chat; das Menü springt nicht mehr von selbst auf.
+- Geprüft: `npm run typecheck` grün, `npm run build` grün, alle `tools/*.test.mjs` grün (neu:
+  `tools/schnitt.test.mjs` für Ablegen/Archiv/Protokoll, `tools/schnitt-ui.test.mjs` für die Trennlinie);
+  `tools/koordinator.test.mjs` und `tools/uebergabe.test.mjs` auf die neuen Stufen umgestellt.
+- Live-Probe an einer eigenen Instanz (Port 8548, eigenes Datenverzeichnis): Koordinator angelegt, zweimal
+  Schnitt gedrückt, danach trug die Sitzung genau eine Nachricht (das Protokoll), die Anzeige zeigte zwei
+  Trennlinien mit aufklappbarem Protokoll, und die Autonomie ließ sich im Chatkopf umstellen.
 
 ---
 
