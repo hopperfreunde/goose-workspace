@@ -414,8 +414,8 @@ export function Transcript(p: TranscriptProps) {
           <div data-tts-meta="" style={css('display:flex;align-items:center;gap:2px;color:var(--mu);font-size:12px;margin:-4px 0 0 -6px;opacity:.8')}>
             {(() => { const ti = parts.reduce((a, x: any) => a + (x.kind === 'agent' ? Number(x.tokIn) || 0 : 0), 0); const to = parts.reduce((a, x: any) => a + (x.kind === 'agent' ? Number(x.tokOut) || 0 : 0), 0); return ti + to > 0 ? <span title={'Vom Anbieter gemeldete Tokens dieser Antwort: ' + ti.toLocaleString('de-DE') + ' Eingabe, ' + to.toLocaleString('de-DE') + ' Ausgabe'} style={css('margin-left:8px')}>{(ti + to).toLocaleString('de-DE') + ' Tokens'}</span> : null; })()}
             {raw ? <CopyButton onCopy={() => p.onCopy(raw)} label="Antwort kopieren" /> : null}
-            <VorlesenKnopf id={"a" + bi} text={say} />
             {canRewind && prevUser ? <ActionButton label="Wiederholen" title="Antwort neu erzeugen. Liegt danach noch Verlauf, wird er nicht gelöscht, sondern als Zweig (neuer Chat) fortgesetzt" onClick={() => p.onRewind(userIdx.get(prevUser.id) ?? 0, prevUser.text, prevUser.text)} /> : null}
+            <VorlesenKnopf id={"a" + bi} text={say} />
             {t0 ? <span title={full(t0)} style={css('margin-left:8px')}>{multi ? 'Seit ' + clock(t0) + (took > 0 ? ' · gesamt ' + dur(took) : '') : clock(t0) + (took > 0 ? ' · ' + dur(took) : '')}</span> : null}
           </div>
         )}
