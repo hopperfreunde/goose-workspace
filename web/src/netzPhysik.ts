@@ -11,25 +11,29 @@ export type Lage = Map<string, Stelle>;
 export type Kante = { von: string; nach: string };
 
 // Feineinstellung. RUHE ist der Wunschabstand zweier verbundener Knoten (Weltkoordinaten),
-// FEDER die Stärke des Zugs. Sie ist absichtlich weich: ein weit weg gezogener Knoten bleibt
-// erst einmal dort und wandert nur langsam zurück, statt sofort an seinen Platz zu schnappen.
+// FEDER die Stärke des Zugs. Sie ist straffer als zuvor: ein gezogener Knoten nimmt seine
+// Nachbarn sichtbar mit, statt sie stehen zu lassen.
 const RUHE = 130;
-// Sehr weiche Federn: ein weit weg gezogener Knoten bleibt erst einmal dort und wandert
-// gedehnt zurück. Mit 0.001 war die Kraft rund viermal so hoch, dadurch schnappte alles
-// sofort an seinen alten Platz und man konnte nichts auseinanderziehen.
-const FEDER = 0.00012;
-const FEDER_MAX = 0.035; // Deckel je Verweis, damit viele Verbindungen einen Knoten nicht wegreißen
+const FEDER = 0.010;
+const FEDER_MAX = 2.0; // Deckel je Verweis, damit viele Verbindungen einen Knoten nicht wegreißen
 const ABSTOSSUNG = 2400;
 const ABSTOSSUNG_MAX = 1.0;
 const MITTE = 0.00007; // nur ein Hauch Zug zum Schwerpunkt, sonst zieht es alles in die Mitte zurück
-// Je 60stel Sekunde bleibt dieser Anteil der Geschwindigkeit. 0.986 lässt Bewegungen
-// länger ausklingen: der Knoten schwingt nach dem Ziehen noch ein Stück nach.
-const DAEMPFUNG = 0.986;
+// Je 60stel Sekunde bleibt dieser Anteil der Geschwindigkeit. 0.89 lässt Bewegungen
+// schnell ausklingen: nach dem Loslassen wird kaum noch zurückgefedert.
+const DAEMPFUNG = 0.89;
 const TEMPO = 16; // Obergrenze, damit nichts davonfliegt
-const KUEHLUNG = 0.988; // so schnell klingt die Bewegung ab
+const KUEHLUNG = 0.96; // Wärme klingt schneller ab, damit das Netz zügig ruhig wird
 const SCHLAF = 0.05; // darunter gilt das Netz als ruhig
 const LUFT = 20; // Mindestabstand zweier Knoten zusätzlich zu ihren Radien
 const R_STD = 7; // Radius, wenn keiner übergeben wird
+
+// Radius aus der Zahl der Verbindungen (Grad). Der Unterschied ist bewusst deutlich,
+// damit man auf einen Blick sieht, wo viele Verweise zusammenlaufen.
+// 0 Verweise → 3.5, 1 → 6.3, 4 → 9.1, 9 → 11.9, 25 und mehr → 16.5.
+export function knotenRadius(grad: number): number {
+  return 3.5 + Math.min(13, Math.sqrt(Math.max(0, grad)) * 2.8);
+}
 
 export function neueLage(start: Record<string, Punkt>, alt?: Lage): Lage {
   const l: Lage = new Map();

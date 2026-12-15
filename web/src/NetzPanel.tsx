@@ -8,7 +8,7 @@ import { css } from './css';
 import { api } from './api';
 import { anordnen, rahmen, farbe, type Punkt } from './netzLayout';
 import { useNetzGeste, type Sicht } from './netzBedienung';
-import { neueLage, schritt, beruhigen, alsBild, type Lage } from './netzPhysik';
+import { neueLage, schritt, beruhigen, alsBild, knotenRadius, type Lage } from './netzPhysik';
 import { oeffneVerweis } from './verweise';
 
 type Knoten = { id: string; titel: string; gruppe: string; groesse: number; tags: string[] };
@@ -44,6 +44,8 @@ export function NetzPanel({ projectId, notify }: { projectId: string | null; not
   const nachpassen = useRef<(() => void) | null>(null);
   // Knoten unter dem Zeiger: bekommt einen Ring, damit die groessere Trefferflaeche sichtbar wird
   const [ueber, setUeber] = useState<string | null>(null);
+  // Zuletzt gewaehlter Knoten bleibt stehen, damit die Karte beim Schliessen weich zusammenfaehrt
+  const [gezeigt, setGezeigt] = useState<Knoten | null>(null);
 
   // Bewegung: die Lage ist die Wahrheit, pos nur der Einstieg fürs erste Zeichnen
   const lage = useRef<Lage>(new Map());
@@ -59,6 +61,12 @@ export function NetzPanel({ projectId, notify }: { projectId: string | null; not
     api<Netz>('/api/projects/' + projectId + '/netz').then((n) => setNetz(n)).catch((e) => setFehler(e.message)).finally(() => setLaedt(false));
   };
   useEffect(laden, [projectId]);
+
+  // Auswahlkarte: gezeigter Knoten weich uebernehmen, damit beim Schliessen nicht schlagartig verschwindet
+  useEffect(() => {
+    const k = wahl && netz?.knoten.find((x) => x.id === wahl);
+    if (k) setGezeigt(k);
+  }, [wahl, netz]);
 
   const gruppen = useMemo(() => [...new Set((netz?.knoten || []).map((k) => k.gruppe))].sort(), [netz]);
   const grad = useMemo(() => { const g: Record<string, number> = {}; for (const k of netz?.kanten || []) { g[k.von] = (g[k.von] || 0) + 1; g[k.nach] = (g[k.nach] || 0) + 1; } return g; }, [netz]);
@@ -121,12 +129,12 @@ export function NetzPanel({ projectId, notify }: { projectId: string | null; not
       k.vx = Math.max(-2.5, Math.min(2.5, vx)); k.vy = Math.max(-2.5, Math.min(2.5, vy));
       // Nur so viel Wärme wie nötig: die Nachbarn machen Platz, das übrige Netz bleibt ruhig.
       // Mit 0.9 zuckte beim Ziehen das ganze Netz um den gehaltenen Knoten herum.
-      starte(0.35);
+      starte(0.55);
     },
     knotenLos: (id, bewegt) => {
       const k = lage.current.get(id);
       if (k) { k.fest = false; if (!bewegt) { k.vx = 0; k.vy = 0; } }
-      if (bewegt) starte(0.7);
+      if (bewegt) starte(0.8);
       else setWahl((w) => (w === id ? null : id));
     },
     knotenLage: (id) => { const k = lage.current.get(id); return k ? { x: k.x, y: k.y } : null; },
@@ -137,7 +145,7 @@ export function NetzPanel({ projectId, notify }: { projectId: string | null; not
   useEffect(() => {
     const p = anordnen(ids, kanten);
     const gr: Record<string, number> = {};
-    for (const k of sichtbar) gr[k.id] = 3 + Math.min(9, Math.sqrt(grad[k.id] || 0) * 2);
+    for (const k of sichtbar) gr[k.id] = knotenRadius(grad[k.id] || 0);
     groesseRef.current = gr;
     lage.current = neueLage(p, lage.current);
     // Erst zur Ruhe bringen, dann einpassen: sonst schiebt die Physik die Knoten nach dem
@@ -180,6 +188,31 @@ export function NetzPanel({ projectId, notify }: { projectId: string | null; not
         eingepasst.current = true;
         nachpassen.current();
       }
+    });
+    beob.observe(el);
+    return () => beob.disconnect();
+  }, []);
+
+  // Flächenänderung (Auswahlkarte auf/zu, Fenster): Maßstab halten, Ausschnitt nur sanft nachziehen
+  // damit nicht das ganze Netz kleiner wird, wenn die Karte aufgeht.
+  const flaeche = useRef<{ w: number; h: number } | null>(null);
+  const sichtAktuell = useRef(sicht);
+  sichtAktuell.current = sicht;
+  useEffect(() => {
+    const el = svgRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const beob = new ResizeObserver(() => {
+      const b = el.getBoundingClientRect();
+      if (b.width < 8 || b.height < 8) return;
+      const alt = flaeche.current;
+      flaeche.current = { w: b.width, h: b.height };
+      if (!eingepasst.current || !alt || alt.w < 8 || alt.h < 8) return;
+      const fw = b.width / alt.w, fh = b.height / alt.h;
+      if (Math.abs(fw - 1) < 0.001 && Math.abs(fh - 1) < 0.001) return;
+      const s = sichtAktuell.current;
+      const w = s.w * fw, h = s.h * fh;
+      const mx = s.x + s.w / 2, my = s.y + s.h / 2;
+      setSicht({ x: mx - w / 2, y: my - h / 2, w, h });
     });
     beob.observe(el);
     return () => beob.disconnect();
@@ -237,7 +270,7 @@ export function NetzPanel({ projectId, notify }: { projectId: string | null; not
             const flaeche = svgRef.current; const pxPro = Math.min((flaeche?.clientWidth || 360) / Math.max(1, sicht.w), (flaeche?.clientHeight || 360) / Math.max(1, sicht.h));
             const sPro = Math.min(20, Math.max(0.02, pxPro));
             // Punkte bleiben auf dem Bildschirm mindestens 9 Pixel gross, sonst sind sie beim Herauszoomen nur noch Striche.
-            const r = Math.max(3 + Math.min(9, Math.sqrt(grad[k.id] || 0) * 2), 4.5 / sPro);
+            const r = Math.max(knotenRadius(grad[k.id] || 0), 4.5 / sPro);
             // Trefferflaeche: mindestens 22 Pixel Radius (44 Pixel Durchmesser), bei grossen Punkten 4 Pixel mehr als der Punkt.
             const rHit = Math.max(r + 4 / sPro, 22 / sPro);
             const blass = (wahl && k.id !== wahl && !nachbarn.has(k.id)) || (treffer && !passt(k));
@@ -266,18 +299,20 @@ export function NetzPanel({ projectId, notify }: { projectId: string | null; not
         )}
         {netz && netz.knoten.length === 0 && <div style={css('position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:20px;text-align:center;' + mu)}>In diesem Projekt gibt es noch keine Markdown Dateien.</div>}
       </div>
-      {gewaehlt && (
-        <div style={css('flex:0 0 auto;padding:10px 14px;border-top:1px solid var(--bd);display:flex;flex-direction:column;gap:6px;min-height:' + (eng ? 104 : 132) + 'px;max-height:' + (eng ? '52%' : '46%') + ';overflow:auto')}>
-          <div style={css('font-weight:600;font-size:13.5px;overflow-wrap:anywhere')}>{gewaehlt.titel}</div>
-          <div style={css(mu + "font-family:'JetBrains Mono',monospace;overflow-wrap:anywhere")}>{gewaehlt.id}</div>
-          {gewaehlt.tags.length > 0 && <div style={css(mu)}>{gewaehlt.tags.map((t) => '#' + t).join(' ')}</div>}
+      {gezeigt && (
+        <div style={css('flex:0 0 auto;overflow:hidden;max-height:' + (gewaehlt ? (eng ? '52%' : '46%') : '0px') + ';opacity:' + (gewaehlt ? 1 : 0) + ';transition:max-height .3s ease,opacity .22s ease')}>
+          <div style={css('padding:10px 14px;border-top:1px solid var(--bd);display:flex;flex-direction:column;gap:6px;min-height:' + (eng ? 104 : 132) + 'px;max-height:' + (eng ? '52%' : '46%') + ';overflow:auto')}>
+          <div style={css('font-weight:600;font-size:13.5px;overflow-wrap:anywhere')}>{gezeigt.titel}</div>
+          <div style={css(mu + "font-family:'JetBrains Mono',monospace;overflow-wrap:anywhere")}>{gezeigt.id}</div>
+          {gezeigt.tags.length > 0 && <div style={css(mu)}>{gezeigt.tags.map((t) => '#' + t).join(' ')}</div>}
           <div style={css('display:flex;flex-wrap:wrap;gap:6px')}>
-            <button onClick={() => oeffneVerweis('doc', gewaehlt.id, projectId)} style={css(knopf)}>Lesen</button>
-            {netz && <a href={obsidianAdresse(netz.ordner, gewaehlt.id)} style={css(knopf + 'text-decoration:none')}>In Obsidian öffnen</a>}
+            <button onClick={() => oeffneVerweis('doc', gezeigt.id, projectId)} style={css(knopf)}>Lesen</button>
+            {netz && <a href={obsidianAdresse(netz.ordner, gezeigt.id)} style={css(knopf + 'text-decoration:none')}>In Obsidian öffnen</a>}
           </div>
           {nachbarn.size > 0 && <div style={css(mu)}>Verbunden mit:</div>}
           <div style={css('display:flex;flex-wrap:wrap;gap:4px')}>
             {[...nachbarn].map((id) => <button key={id} onClick={() => setWahl(id)} style={css('padding:2px 8px;border:1px solid var(--bd);border-radius:999px;background:transparent;color:var(--tx);cursor:pointer;font-size:11.5px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap')}>{titelVon(id)}</button>)}
+          </div>
           </div>
         </div>
       )}
