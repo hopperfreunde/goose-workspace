@@ -36,6 +36,7 @@ import * as ziel from './ziel.ts';
 import * as wiedervorholen from './wiedervorholen.ts';
 import * as commitwache from './commitwache.ts';
 import * as chatfenster from './chatfenster.ts';
+import * as schnitt from './schnitt.ts';
 import * as chatstil from './chatstil.ts';
 import * as bericht from './bericht.ts';
 import * as werkzeugpaar from './werkzeugpaar.ts';
@@ -54,6 +55,7 @@ import { routenWerkzeuge } from './routen/werkzeuge.ts';
 import * as chatwerkzeugeSchluessel from './chatwerkzeuge/schluessel.ts';
 import { anhaengen as chatwerkzeugAnhaengen } from './chatwerkzeuge/anhaengen.ts';
 import { routenRegister } from './routen/register.ts';
+import * as koordinator from './koordinator.ts';
 import { routenDoc, init as hauptInit12 } from './routen/doc.ts';
 import { routenEinspielStaende, routenProjektGit, routenEinspielAnhalten } from './routen/git.ts';
 import { WEITER } from './routen/weiter.ts';
@@ -145,6 +147,7 @@ const haupt = {
   get preisMerker() { return preisMerker; },
   get preiseOf() { return preiseOf; },
   get pushChat() { return pushChat; },
+  get schnittMachen() { return schnittMachen; },
   get raeumeArbeitsordner() { return raeumeArbeitsordner; },
   get readBody() { return readBody; },
   get readJsonSafe() { return readJsonSafe; },
@@ -177,6 +180,7 @@ const ANSICHTEN = path.join(DATA, 'ansichten');
 const BILDER = path.join(DATA, 'bilder');
 vorschau.init(path.join(ROOT, '.runtime'));
 chatfenster.init(path.join(ROOT, '.runtime', 'chatfenster.json'));
+schnitt.init(path.join(DATA, 'schnitte'));
 fs.mkdirSync(DATA, { recursive: true });
 fs.mkdirSync(BILDER, { recursive: true });
 
@@ -736,6 +740,13 @@ async function ensureLoaded(c: Chat) {
       l.configOptions = r?.configOptions || [];
       l.modes = r?.modes || null;
       l.loaded = true;
+      // Nach einem Schnitt: das Protokoll ist nur für die Maschine da, der alte Verlauf bleibt lesbar.
+      const stueck = schnitt.letztes(c.id);
+      if (stueck) {
+        l.events = schnitt.ohneProtokoll(l.events, stueck.protokoll);
+        const alt = schnitt.archiv(c.id);
+        if (alt.length) l.events = [...alt, ...l.events];
+      }
       l.error = null;
       void werkzeugeAnhaengen(c, c.session_id!);
       usageAnhaengen(c.id, l);
@@ -746,6 +757,44 @@ async function ensureLoaded(c: Chat) {
     } finally { l.loading = null; }
   })();
   return l.loading;
+}
+
+// Schnitt in einem Chat: Der Verlauf bis hierher wird gesichert und bleibt lesbar, ans Modell geht
+// danach nur noch das Übergabeprotokoll. Der Chat bleibt derselbe, es entsteht kein neuer.
+async function schnittMachen(chatId: string, protokoll: string): Promise<{ nr: number; alt: number }> {
+  const c = db.chat(chatId);
+  if (!c) throw httpError(404, 'Diesen Chat gibt es nicht');
+  if (goose.status !== 'ready' || !c.session_id) throw httpError(409, 'Der Chat ist gerade nicht verbunden. Bitte später noch einmal.');
+  await ensureLoaded(c);
+  const l = L(chatId);
+  const bisher = l.events.filter((e: any) => !e.alt && e.sessionUpdate !== '_schnitt');
+  const alt = bisher.length;
+  // Neue Sitzung mit dem Protokoll als einzigem Inhalt: das Modell sieht nichts mehr von davor.
+  const exp = await goose.exportSession(c.session_id!);
+  let data: any; try { data = JSON.parse(exp.data); } catch { throw httpError(502, 'Der Export von Goose ist nicht lesbar'); }
+  // Eine Nachricht von Goose braucht id, created (Millisekunden), metadata und die Inhaltsteile. Fehlt eines,
+  // nimmt der Import die Datei nicht an; darum wird die Form hier genau so gebaut, wie Goose sie exportiert.
+  data.conversation = [{
+    id: crypto.randomUUID(),
+    role: 'user',
+    created: Date.now(),
+    metadata: { userVisible: true, agentVisible: true },
+    content: [{ type: 'text', text: protokoll }],
+  }];
+  const imp = await goose.importSession(JSON.stringify(data));
+  // Erst wenn der Import steht, wird der alte Verlauf abgelegt. Sonst bliebe eine Trennlinie fuer einen
+  // Schnitt stehen, der gar nicht stattgefunden hat.
+  let nr = schnitt.anzahl(chatId) + 1;
+  try { nr = schnitt.ablegen(chatId, bisher, protokoll); } catch { /* der Schnitt gilt trotzdem, nur das Archiv fehlt */ }
+  bySession.set(imp.sessionId, chatId);
+  db.setSession(chatId, imp.sessionId);
+  try { await goose.rename(imp.sessionId, c.title); } catch { /* der Titel steht auch in der App */ }
+  l.loaded = false; l.events = []; l.error = null;
+  const frisch = db.chat(chatId)!;
+  await ensureLoaded(frisch).catch(() => undefined); // laedt Protokoll und haengt den Werkzeugserver wieder an
+  pushChat(chatId);
+  broadcast({ type: 'reload-chat', chatId });
+  return { nr, alt };
 }
 
 // Werkzeugserver eines Chats an die Sitzung haengen. Der Schluessel steht in den Einstellungen, also ueberlebt die
@@ -988,6 +1037,7 @@ async function refreshTitle(c: Chat) {
 function userMessages(events: any[]): { text: string; created: number | null }[] {
   const out: { id: string; text: string; created: number | null }[] = [];
   for (const ev of events) {
+    if (ev.alt) continue; // Verlauf vor einem Schnitt: lesbar, aber nicht mehr zum Bearbeiten
     if (ev.sessionUpdate !== 'user_message_chunk') continue;
     const id = ev.messageId || 'x' + out.length;
     let m = out[out.length - 1];
@@ -1107,6 +1157,60 @@ function tokFelder(pid: string, wer: 'agent' | 'user'): { tokIn?: number; tokOut
   return dIn || dOut ? { tokIn: dIn, tokOut: dOut } : {};
 }
 
+// ---------- Koordinator anstupsen ----------
+// Ist der Schalter «Koordinator anstupsen» an, erfährt der Koordinator davon, sobald ein von ihm geleiteter Chat
+// fertig geworden ist. Das ist der Motor der Automatik: unabhängig von der Uhrzeit und ohne Zeitfenster.
+// Läuft er in dem Moment selbst, wird der Anstupser vorgemerkt und nach seinem Lauf nachgeholt.
+function stupsText(titel: string, ergebnis: string, nachbessern: boolean): string {
+  return 'Chat „' + titel + '“ ist fertig geworden, er hat mir gerade sein Ergebnis gemeldet.\n\n'
+    + (ergebnis ? 'Sein letzter Text:\n' + ergebnis + '\n\n' : '')
+    + 'Prüfe das Ergebnis gegen die Abnahmekriterien des Eintrags. Sieh dir bei Bedarf den Code an (code_sehen) und den Stand (stand_lesen). '
+    + (nachbessern
+      ? 'Reicht es nicht, dann fordere Nachbesserung: schick dem Chat mit nachricht_senden einen klaren Auftrag, was noch fehlt – Aussehen, Verhalten, Prüfungen. '
+        + 'Ist er abgeschlossen oder blockiert, starte einen neuen Chat mit chat_starten. Sonst leg den nächsten Schritt auf. '
+      : 'Du darfst keinen neuen Chat starten und keine Nachbesserung verlangen; schlage den nächsten Schritt vor und melde dich bei mir. ')
+    + 'Was du tust, gehört am Ende als kurzer Bericht in den Verlauf.';
+}
+
+function letzterText(chatId: string, abschnitte = 40): string {
+  const l = live.get(chatId);
+  const texte = (l?.events || []).filter((e: any) => e.sessionUpdate === 'agent_message_chunk')
+    .map((e: any) => e.content?.text || '').join('').trim();
+  return texte.slice(-abschnitte * 60);
+}
+
+async function koordinatorWecken(chatId: string): Promise<void> {
+  try {
+    const ch = db.chat(chatId);
+    if (!ch || !ch.project_id) return;
+    if (!koordinator.wacheAn(db, ch.project_id)) return; // Stufe 2 oder 3 am Projekt
+    const stand = koordinator.lies(db, ch.project_id);
+    if (!stand.chat) return;
+    const kc = db.chat(stand.chat);
+    if (!kc || kc.deleted_at || kc.archived) return;
+    // Ist dieser Chat der Koordinator selbst, werden vorgemerkte Anstupser nachgeholt – er ist jetzt frei.
+    if (stand.chat === chatId) {
+      const offen = koordinator.postLesen(db, ch.project_id);
+      if (!offen.length) return;
+      koordinator.postLeeren(db, ch.project_id);
+      const teile = offen.map((id) => { const x = db.chat(id); return x ? 'Chat „' + x.title + '“' : ''; }).filter(Boolean);
+      if (!teile.length) return;
+      await ensureLoaded(db.chat(chatId)!).catch(() => undefined);
+      runPrompt(db.chat(chatId)!, chatstil.alsBetrieb('Diese Chats sind inzwischen fertig geworden: ' + teile.join(', ')
+        + '. Bitte sieh dir an, was daraus geworden ist, und führe deinen nächsten Schritt aus.'));
+      return;
+    }
+    if (!stand.geleitet.includes(chatId)) return;
+    // Läuft der Koordinator schon, jetzt nicht stören: vormerken und später nachholen.
+    if (runner.isRunChat(stand.chat) || live.get(stand.chat)?.prompting) {
+      koordinator.postMerken(db, ch.project_id, chatId);
+      return;
+    }
+    await ensureLoaded(kc).catch(() => undefined);
+    runPrompt(kc, chatstil.alsBetrieb(stupsText(ch.title || 'Chat', letzterText(chatId), koordinator.darfNachbessern(koordinator.modus(db, ch.project_id)))));
+  } catch (e: any) { console.log('Koordinator anstupsen gescheitert: ' + (e?.message || e)); }
+}
+
 async function runPrompt(c: Chat, text: string, extra?: { blocks: any[]; label: string } | null): Promise<{ netMs: number; waitMs: number; inTok: number; outTok: number; ok: boolean }> {
   const l = L(c.id);
   l.prompting = true; l.error = null; l.promptStart = Date.now(); l.waitMs = 0; l.waitSince = 0;
@@ -1135,6 +1239,7 @@ async function runPrompt(c: Chat, text: string, extra?: { blocks: any[]; label: 
   try {
     // Abo und RÃ¼ckfall auch im Chat: Hat die gewÃ¤hlte Rolle ein Abo, lÃ¤uft der Durchgang zuerst darÃ¼ber (Position 0) oder erst nach Ausfall aller LiteLLM ZugÃ¤nge (Position grÃ¶ÃŸer 0).
     // Der Anbieter der Sitzung wird dafÃ¼r umgestellt und danach wieder auf LiteLLM mit dem Alias der Rolle gesetzt. RezeptlÃ¤ufe machen das selbst in lauf().
+    if (!c.session_id) throw new Error('Der Chat hat noch keine Goose-Sitzung (er wurde eben erst angelegt). Bitte gleich noch einmal senden.');
     const sid = c.session_id!; const rv = String((l.configOptions || []).find((o: any) => o.id === 'model')?.currentValue || '');
     const key = /^rolle-[a-z0-9][a-z0-9\-]{0,40}$/.test(rv) ? rv.slice(6) : '';
     const wechsel = async (provider: string, model: string) => { try { let q: any = await goose.setConfigOption(sid, 'provider', provider); if (q?.configOptions) l.configOptions = q.configOptions; q = await goose.setConfigOption(sid, 'model', model); if (q?.configOptions) l.configOptions = q.configOptions; return true; } catch { return false; } };
@@ -1144,7 +1249,11 @@ async function runPrompt(c: Chat, text: string, extra?: { blocks: any[]; label: 
     const zg0 = key && !runner.isRunChat(c.id) ? zugang.fuer(key, auswahlZ) : null;
     let aufAbo = false;
     // Chatverhalten (Einstellungen): Stilhinweis an die Nachricht haengen, nur in freien Chats, nicht in Laeufen und im Arbeitsverlauf
-    const senden = runner.isRunChat(c.id) || ablaufChats.has(c.id) ? text : chatstil.anhaengen(text, db);
+    // Chats, die der Koordinator fuehrt, bekommen nur den kurzen Arbeitshinweis statt des vollen Beipackzettels.
+    const gefuehrt = !!c.project_id && koordinator.lies(db, c.project_id).geleitet.includes(c.id);
+    const senden = runner.isRunChat(c.id) || ablaufChats.has(c.id)
+      ? text
+      : gefuehrt ? chatstil.anhaengenArbeitschat(text) : chatstil.anhaengen(text, db);
     if (zg0 && posZ <= 0) aufAbo = await wechsel(zg0.provider, zg0.model);
     let r: any;
     try {
@@ -1190,6 +1299,7 @@ async function runPrompt(c: Chat, text: string, extra?: { blocks: any[]; label: 
       const mm = txt.match(/FREIGABE:\s*\**\s*(JA|NEIN)/i);
       rl.release.review = { pending: false, verdict: mm ? mm[1].toUpperCase() : 'UNKLAR', text: txt.slice(-3000), at: Date.now() };
     } else if (db.chat(c.id)?.outcome === 'done') { await autoMergeAfterRun(c).catch(() => {}); } // nur nach erfolgreich beendetem Lauf, nie nach Fehler oder Abbruch
+    if (db.chat(c.id)?.outcome === 'done') void koordinatorWecken(c.id); // der Koordinator erfährt es, wenn er den Schalter kennt
     pushChat(c.id);
     if (!runner.isRunChat(c.id)) refreshTitle(db.chat(c.id)!); // LÃ¤ufe behalten ihren Titel Â«Nr. N Â· â€¦Â»
     runner.afterPrompt(c.id, res);
@@ -1565,8 +1675,9 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url || '/', `http://${req.headers.host}`);
     if (!url.pathname.startsWith('/api/')) return statisch.serveStatic(res, url, ORTE);
     const token = req.headers['x-token'] || url.searchParams.get('token');
-    // Die zwei Werkzeugrouten tragen ihr eigenes Geheimnis (Schluessel je Sitzung), alles andere bleibt beim App-Token.
-    const werkzeugRoute = /^\/api\/werkzeuge\/(chats|nachricht)$/.test(url.pathname);
+    // Die Werkzeugrouten tragen ihr eigenes Geheimnis (Schluessel je Sitzung), alles andere bleibt beim App-Token.
+    // Anlegen und Anhaengen eines Schluessels bleibt beim App-Token: nur die App darf einen Schluessel ausstellen.
+    const werkzeugRoute = /^\/api\/werkzeuge\/(chats|nachricht|stand|anhalten|bericht|chat-start)$/.test(url.pathname);
     if (!werkzeugRoute && token !== TOKEN) return json(res, 401, { error: 'Token fehlt oder ist falsch' });
     const m = req.method || 'GET';
     const parts = url.pathname.split('/').filter(Boolean); // api, ...
@@ -1643,7 +1754,8 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, {
         goose: gooseState(), projects: db.projects().map((x: any) => ({ ...x, stand: projektstand.aktuell(x.folder) })), chats: db.chats().map(chatView), recipes: recipeView(), looseFolder: LOOSE_FOLDER, baseFolder: BASE_FOLDER, stand: standInfo(), update: update.status(),
         ohneFragen: ohneFragenAn(), stups: stupsAn(), autoMerge: db.getSetting('autoMerge') !== 'off', ueberwacher: db.getSetting('ueberwacher') === 'on',
-        unterbrochen: wiedervorholen.hinweise(ROOT).map((e) => ({ chatId: e.chatId, titel: db.chat(e.chatId)?.title || e.titel || '', art: e.art, at: e.at }))
+        unterbrochen: wiedervorholen.hinweise(ROOT).map((e) => ({ chatId: e.chatId, titel: db.chat(e.chatId)?.title || e.titel || '', art: e.art, at: e.at })),
+        koordinatoren: koordinator.alle(db)
       });
     }
     { const r = await routenEinspielStaende(req, res, url, m, parts); if (r !== WEITER) return; }

@@ -17,6 +17,7 @@ import { PlanPanel } from './PlanPanel';
 import { LaufPanel } from './LaufPanel';
 import { PlanSummary } from './PlanSummary';
 import { pushUndo, setUndoNotify } from './undo';
+import { hoereChatEreignisse } from './workspaceEreignisse';
 import { Warteschlange } from './warteschlange';
 import { lesen as uiLesen, merken as uiMerken } from './uiState';
 import { ST, PRI, LBL, dot, dotT, standText, fmt, mmss, EMPTY_LIVE, RAIL, railReihenfolge, railSeiten, workVerb, workPulse, MODE, lsDenken, lsDenkenSet, denken, lsRev, lsRevSet, slug, verlaufAnchors } from './workspaceKlein';
@@ -60,7 +61,7 @@ export class Workspace extends Component {
   }
   async loadState() {
     const s = await api('/api/state');
-    Object.assign(this.data, { stand: s.stand || null, update: s.update || null, goose: s.goose, projects: s.projects, recipes: s.recipes, looseFolder: s.looseFolder, baseFolder: s.baseFolder, ohneFragen: !!s.ohneFragen, stups: s.stups !== false, autoMerge: s.autoMerge !== false, ueberwacher: !!s.ueberwacher, hinweise: s.unterbrochen || [], chats: Object.fromEntries(s.chats.map((c) => [c.id, c])) });
+    Object.assign(this.data, { stand: s.stand || null, update: s.update || null, goose: s.goose, projects: s.projects, recipes: s.recipes, looseFolder: s.looseFolder, baseFolder: s.baseFolder, koordinatoren: s.koordinatoren || {}, ohneFragen: !!s.ohneFragen, stups: s.stups !== false, autoMerge: s.autoMerge !== false, ueberwacher: !!s.ueberwacher, hinweise: s.unterbrochen || [], chats: Object.fromEntries(s.chats.map((c) => [c.id, c])) });
     if (this.data.current && !this.data.chats[this.data.current]) this.data.current = null;
     if (!this.data.current) { const first = Object.values(this.data.chats).sort((a, b) => a.sort - b.sort)[0]; if (first) this.data.current = first.id; }
     this.touch();
@@ -157,6 +158,7 @@ export class Workspace extends Component {
   ack(id) { api('/api/chats/' + id + '/seen', { body: {} }).catch(() => {}); }
   start() {
     this.loadState().catch((e) => this.notify(e.message)); this.loadTrash(); this.loadLaeufe();
+    const ab = hoereChatEreignisse(this);
     const un = subscribe((m) => {
       const d = this.data;
       if (m.type === 'hello' || m.type === 'goose') {
@@ -188,7 +190,7 @@ export class Workspace extends Component {
       this.touch();
     }, (ok) => { this.data.connected = ok; this.touch(); if (ok) this.loadState().catch(() => {}); });
     this._tick = setInterval(() => { const c = this.data.chats[this.data.current]; const dash = this.state.tab === 'dash'; if (dash && Date.now() - (this._aufAt || 0) > 4000) { this._aufAt = Date.now(); this.loadAuftraege(); } if (this.state.actAgent && c && Date.now() - (this._subAt || 0) > 3000 && (c.running || this._subWasRun)) { this._subAt = Date.now(); this._subWasRun = c.running; this.refreshAgent(); } if ((c && c.running) || dash) { this.data.now = Date.now(); this.touch(); } }, 1000);
-    return () => { un(); clearInterval(this._tick); };
+    return () => { un(); clearInterval(this._tick); ab(); };
   }
 
   pick(description, start) {

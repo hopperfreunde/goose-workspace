@@ -78,6 +78,11 @@ export const MODE = { smart_approve: 'Freigabe bei Bedarf', approve: 'Immer frag
 export const lsDenken = () => { try { return localStorage.getItem('gw.thinkingOn') !== '0'; } catch { return true; } };
 export const lsDenkenSet = (an: boolean) => { try { localStorage.setItem('gw.thinkingOn', an ? '1' : '0'); } catch { /* ohne Merken gilt die Wahl bis zum Neuladen */ } };
 export const denken = (v?: boolean) => (v === undefined ? lsDenken() : v !== false);
+// Koordinator-Chat: Gespräch mit dem Nutzer oder Protokoll des Betriebs? Die Wahl bleibt im Browser,
+// damit sie beim Wechsel zwischen Chats und nach einem Neuladen stehen bleibt.
+export const lsSpur = (): boolean => { try { return localStorage.getItem('gw.spur') === 'log'; } catch { return false; } };
+export const lsSpurSet = (log: boolean) => { try { localStorage.setItem('gw.spur', log ? 'log' : 'chat'); } catch { /* ohne Merken gilt die Wahl bis zum Neuladen */ } };
+export const istSpurLog = (v?: boolean) => (v === undefined ? lsSpur() : v === true);
 // Reihenfolge der Aktivität: neueste oben (Standard) oder älteste oben; die Wahl bleibt im Browser
 export const lsRev = (): boolean => { try { return localStorage.getItem('gw.actRev') !== '0'; } catch { return true; } };
 export const lsRevSet = (an: boolean) => { try { localStorage.setItem('gw.actRev', an ? '1' : '0'); } catch { /* gilt bis zum Neuladen */ } };

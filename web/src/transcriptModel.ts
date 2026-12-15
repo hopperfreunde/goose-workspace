@@ -8,7 +8,9 @@ export type Item =
   | { kind: 'agent'; id: string; text: string; seq?: number; ts?: number; te?: number; tokIn?: number; tokOut?: number; meta?: VerlaufMeta }
   | Tool
   | { kind: 'think'; id: string; text: string; ts?: number; te?: number }
-  | { kind: 'error'; id: string; text: string };
+  | { kind: 'error'; id: string; text: string }
+  // Trennlinie nach einem Schnitt: darueber der alte Verlauf (nur lesbar), darunter der neue Abschnitt.
+  | { kind: 'schnitt'; id: string; text: string; protokoll: string; nummer?: number; ts?: number };
 
 // Kleine Logs: kurze Zwischenmeldungen des Agenten, auf die direkt ein Werkzeugschritt folgt (Pfade, 'Plan', Vorpruefung usw.).
 // Die letzte Textmeldung einer Antwort ist nie ein Log, leere Meldungen zaehlen dabei nicht. Sie gehoeren in die Aktivitaet und nicht in den Hauptchat.
@@ -104,6 +106,10 @@ export function buildTranscript(events: any[]): { items: Item[]; tools: Tool[]; 
       }
       case '_error':
         items.push({ kind: 'error', id: 'e' + i, text: ev.text });
+        lastTextKey = '';
+        break;
+      case '_schnitt':
+        items.push({ kind: 'schnitt', id: 's' + i, text: String(ev.text || 'Schnitt'), protokoll: String(ev.protokoll || ''), nummer: Number(ev.nummer) || undefined, ts: T || undefined });
         lastTextKey = '';
         break;
     }

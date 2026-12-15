@@ -1,21 +1,24 @@
-// Reiter Stand im Agenten Dashboard: Zielzeile, dann nur «Wartet auf dich», «Läuft» und «Als Nächstes».
-// Alles andere ist eingeklappt. Ein Klick öffnet rechts das Fenster mit Plan und Ankern (StandFenster).
-// In diesem Schritt ist alles nur lesend; geschrieben wird im Register nichts.
+// Reiter Stand im Agenten Dashboard: Zielzeile, ein Eingabefeld (Idee, Frage, Auftrag) und darunter
+// die Liste mit «Wartet auf dich», «Läuft», «Als Nächstes», Eingang und «Alles andere».
+// Ein Klick öffnet rechts das Fenster mit Plan und Ankern (StandFenster).
+// Gezeichnet wird in StandKopf (oben) und StandListe (Liste); hier laufen nur die Datenzugriffe zusammen.
 import React, { useCallback, useEffect, useState } from 'react';
-import { api } from './api';
 import { css } from './css';
-import { Markdown } from './Markdown';
-import { setzeProjekt } from './verweise';
 import { StandFenster } from './StandFenster';
-import { GEWICHT, offenText, unterzeile, zustandVon, type StandEintrag } from './standModel';
+import { StandKopf } from './StandKopf';
+import { StandListe } from './StandListe';
+import { StandWiedervorlage } from './StandWiedervorlage';
+import type { Knopf, StandEintrag } from './standModel';
+import {
+  aendere, ignoriereEingang, inChat, inVorhaben, ladeEingang, ladeStand, loesche,
+  ordneEingangZu, sendeEingabe, setzeOrdnung, type Ansicht, type Antwort, type Eingang,
+} from './standDaten';
 
 type Props = { projectId: string | null; projects?: { id: string; name: string }[]; onPick?: (id: string) => void; notify: (m: string) => void };
-type Ansicht = { ziel: { vorhanden: boolean; text: string }; frisch: number; g: Record<string, StandEintrag[]>; zaehl: Record<string, number>; fehler: string | null };
 
 const klein = 'font-size:12px;color:var(--mu);line-height:1.5;';
 const knopf = 'height:28px;padding:0 11px;border:1px solid var(--bd);border-radius:8px;background:var(--pan);color:var(--tx);cursor:pointer;font-size:12px;';
 const kopfZeile = 'font-size:10.5px;letter-spacing:.05em;color:var(--mu);';
-const zeile = 'width:100%;box-sizing:border-box;text-align:left;display:flex;align-items:center;gap:9px;padding:9px 11px;border:1px solid var(--bd);border-radius:11px;background:var(--pan);color:var(--tx);cursor:pointer;font-family:inherit;font-size:13px;';
 
 // Die beiden Reiter des Dashboards. Stand steht an der Stelle von Slices.
 export function DashReiter({ aktiv, pick }: { aktiv: string; pick: (k: string) => void }) {
@@ -30,44 +33,95 @@ export function DashReiter({ aktiv, pick }: { aktiv: string; pick: (k: string) =
   );
 }
 
-function Zeile({ e, aktiv, auf }: { e: StandEintrag; aktiv: boolean; auf: () => void }) {
-  const z = zustandVon(e);
-  return (
-    <button onClick={auf} aria-pressed={aktiv} style={css(zeile + 'border-color:' + (aktiv ? 'var(--acc)' : 'var(--bd)') + ';' + (aktiv ? 'background:color-mix(in srgb,var(--acc) 9%,var(--pan));' : ''))}>
-      <span style={css('flex:0 0 auto;width:7px;height:7px;border-radius:50%;background:' + z.c)} />
-      <span style={css('flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:2px')}>
-        <span style={css('font-weight:600;overflow-wrap:anywhere')}>{e.titel}</span>
-        <span style={css('font-size:11px;color:var(--mu);overflow-wrap:anywhere')}>{unterzeile(e)}{offenText(e) ? ' · ' + offenText(e) : ''}</span>
-      </span>
-      <span style={css('flex:0 0 auto;font-size:10.5px;color:var(--mu)')}>{GEWICHT[e.gewicht] || ''}</span>
-      <span style={css('flex:0 0 auto;font-size:10.5px;color:' + z.c + ';border:1px solid ' + z.c + '55;border-radius:999px;padding:1px 7px')}>{z.t}</span>
-    </button>
-  );
-}
-
-function Gruppe({ titel, liste, hinweis, gewaehlt, auf }: { titel: string; liste: StandEintrag[]; hinweis: string; gewaehlt: string | null; auf: (id: string) => void }) {
-  return (
-    <div style={css('display:flex;flex-direction:column;gap:6px')}>
-      <div style={css(kopfZeile)}>{titel} <span style={css('color:var(--mu)')}>{liste.length ? '· ' + liste.length : ''}</span></div>
-      {liste.length === 0 && <div style={css(klein)}>{hinweis}</div>}
-      {liste.map((e) => <Zeile key={e.id} e={e} aktiv={gewaehlt === e.id} auf={() => auf(e.id)} />)}
-    </div>
-  );
-}
-
 export function Stand({ projectId, projects, onPick, notify }: Props) {
   const [v, setV] = useState<Ansicht | null>(null);
+  const [eingang, setEingang] = useState<Eingang[]>([]);
   const [err, setErr] = useState('');
   const [offen, setOffen] = useState<string | null>(null);
   const [breite, setBreite] = useState(440);
-  const base = '/api/projects/' + projectId + '/register';
+  const [antwort, setAntwort] = useState<Antwort | null>(null);
+  const [beschaeftigt, setBeschaeftigt] = useState(false);
 
   const laden = useCallback(async () => {
     if (!projectId) return;
-    try { setV(await api<Ansicht>(base)); setErr(''); } catch (e: any) { setErr(e.message); }
-  }, [base, projectId]);
-  useEffect(() => { setV(null); setOffen(null); laden(); const t = setInterval(laden, 30000); return () => clearInterval(t); }, [laden]);
-  useEffect(() => { setzeProjekt(projectId); }, [projectId]);
+    try {
+      const [a, e] = await Promise.all([ladeStand(projectId), ladeEingang(projectId).catch(() => ({ eintraege: [] }))]);
+      setV(a); setEingang(e.eintraege || []); setErr('');
+    } catch (fehler: any) { setErr(fehler.message); }
+  }, [projectId]);
+
+  useEffect(() => { setV(null); setOffen(null); setAntwort(null); laden(); const t = setInterval(laden, 30000); return () => clearInterval(t); }, [laden]);
+
+  // Eine Eingabe geht an den Server; der deutet sie und legt Eintrag, Antwort oder Eingang an.
+  const senden = async (text: string) => {
+    if (!projectId || beschaeftigt) return;
+    setBeschaeftigt(true);
+    try {
+      const a = await sendeEingabe(projectId, text);
+      setAntwort(a);
+      if (a.eintrag) setOffen(a.eintrag.id);
+      await laden();
+    } catch (fehler: any) { notify('Die Eingabe ging nicht: ' + fehler.message); }
+    finally { setBeschaeftigt(false); }
+  };
+
+  // Rückgängig macht genau das, was die Eingabe angelegt hat: Eintrag löschen oder Eingang verwerfen.
+  const rueckgaengig = async () => {
+    if (!projectId || !antwort) return;
+    try {
+      if (antwort.eintrag) await loesche(projectId, antwort.eintrag.id);
+      else if (antwort.eingang) await ignoriereEingang(projectId, antwort.eingang.id);
+      setAntwort(null);
+      await laden();
+    } catch (fehler: any) { notify('Rückgängig ging nicht: ' + fehler.message); }
+  };
+
+  const aktion = async (id: string, a: Knopf) => {
+    if (!projectId) return;
+    const e = alleEintraege(v).find((x) => x.id === id);
+    try {
+      if (a === 'abnehmen') await aendere(projectId, id, { zustand: 'abgenommen' });
+      else if (a === 'zurueckstellen') await aendere(projectId, id, { zustand: 'zurueckgestellt' });
+      else if (a === 'verwerfen') await aendere(projectId, id, { zustand: 'verworfen' });
+      else if (a === 'herausnehmen') await aendere(projectId, id, { zustand: 'geplant', ausfuehrer: null, vorhaben: null });
+      else if (a === 'imChat' && e) { await inChat(projectId, e); notify('Der Eintrag liegt jetzt bei einem Chat.'); }
+      else if (a === 'inVorhaben' && e) { await inVorhaben(projectId, e); notify('Der Eintrag ist in die Vorhabenliste übernommen.'); }
+      await laden();
+    } catch (fehler: any) { notify('Das ging nicht: ' + fehler.message); }
+  };
+
+  // Ziehen zwischen den Gruppen: «Wartet» heißt warten, «Läuft» heißt in Arbeit, «Als Nächstes» heißt geplant.
+  const zustand = async (id: string, z: string) => {
+    if (!projectId) return;
+    try { await aendere(projectId, id, { zustand: z }); await laden(); }
+    catch (fehler: any) { notify('Verschieben ging nicht: ' + fehler.message); }
+  };
+
+  // Reihenfolge in «Als Nächstes»: erst den Zustand setzen (Reihenfolge gilt nur für geplante),
+  // dann die gezogene Liste der Reihe nach speichern.
+  const ordnen = async (ids: string[], gezogenId?: string) => {
+    if (!projectId) return;
+    try {
+      if (gezogenId) {
+        const e = alleEintraege(v).find((x) => x.id === gezogenId);
+        if (e && e.zustand !== 'geplant') await aendere(projectId, gezogenId, { zustand: 'geplant' });
+      }
+      await setzeOrdnung(projectId, ids);
+      await laden();
+    } catch (fehler: any) { notify('Ordnen ging nicht: ' + fehler.message); }
+  };
+
+  const eingangZu = async (id: string, thema: string) => {
+    if (!projectId) return;
+    try { await ordneEingangZu(projectId, id, thema); await laden(); }
+    catch (fehler: any) { notify('Zuordnen ging nicht: ' + fehler.message); }
+  };
+
+  const eingangWeg = async (id: string) => {
+    if (!projectId) return;
+    try { await ignoriereEingang(projectId, id); await laden(); }
+    catch (fehler: any) { notify('Ignorieren ging nicht: ' + fehler.message); }
+  };
 
   const ziehen = (ev: React.PointerEvent) => {
     ev.preventDefault(); const startX = ev.clientX; const start = breite;
@@ -97,38 +151,25 @@ export function Stand({ projectId, projects, onPick, notify }: Props) {
   if (err) return <div style={css(klein)}>Der Stand ist nicht lesbar: {err}</div>;
   if (!v) return <div style={css(klein)}>Wird geladen …</div>;
 
-  const g = v.g || ({} as any); const z = v.zaehl || ({} as any);
   return (
     <div style={css('display:flex;gap:12px;align-items:flex-start;width:100%;min-width:0')}>
-      <div style={css('flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:12px')}>
-        <details style={css('border:1px solid var(--bd);border-radius:12px;background:var(--pan);padding:10px 12px')}>
-          <summary style={css('cursor:pointer;font-size:12px;font-weight:600;color:var(--tx)')}>
-            Projektziel {v.ziel.vorhanden ? '' : '· noch nicht festgehalten'}<span style={css('font-weight:400;color:var(--mu)')}> — aufklappen</span>
-          </summary>
-          <div style={css('margin-top:8px;font-size:12.5px;line-height:1.55;overflow-wrap:anywhere')}>
-            {v.ziel.vorhanden
-              ? <Markdown text={v.ziel.text} />
-              : <span style={css(klein)}>Das Projekt hat noch keine Datei <code>plan/ziel.md</code>. Ändern darf sie nur Chris.</span>}
-          </div>
-        </details>
+      <div style={css('flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:14px')}>
+        <StandKopf
+          ziel={v.ziel} beschaeftigt={beschaeftigt} antwort={antwort}
+          onSenden={senden} onRueckgaengig={rueckgaengig} onAntwortZu={() => setAntwort(null)} aufEintrag={setOffen} />
 
         {v.fehler && <div style={css('border:1px solid var(--err);border-radius:10px;padding:8px 10px;font-size:12px;color:var(--err)')}>In der Registerdatei stimmt etwas nicht: {v.fehler}</div>}
         {v.frisch > 0 && <div style={css('border:1px solid var(--bd);border-radius:10px;padding:8px 10px;font-size:12px;color:var(--mu)')}>Erstbefüllung: {v.frisch} Einträge aus der Vorhabenliste übernommen und in <code>plan/register.json</code> abgelegt.</div>}
 
-        <Gruppe titel="WARTET AUF DICH" liste={g.wartet || []} hinweis="Nichts wartet auf deine Abnahme." gewaehlt={offen} auf={setOffen} />
-        <Gruppe titel="LÄUFT" liste={g.laeuft || []} hinweis="Gerade läuft nichts." gewaehlt={offen} auf={setOffen} />
-        <Gruppe titel="ALS NÄCHSTES" liste={g.naechstes || []} hinweis="Die Vorhabenliste ist leer. Beschreibe im Reiter Vorhaben, was du haben möchtest." gewaehlt={offen} auf={setOffen} />
+        <StandWiedervorlage liste={v.vorschlaege || []} aufEintrag={setOffen} />
 
-        <details style={css('font-size:12px;color:var(--mu)')}>
-          <summary style={css('cursor:pointer')}>Alles andere ({(z.eingeklappt || 0)}) — Ideen, Abgenommenes, Zurückgestelltes</summary>
-          <div style={css('display:flex;flex-direction:column;gap:6px;margin-top:8px')}>
-            {(g.eingeklappt || []).map((e) => <Zeile key={e.id} e={e} aktiv={offen === e.id} auf={() => setOffen(e.id)} />)}
-            {(z.eingeklappt || 0) === 0 && <div style={css(klein)}>Nichts eingeklappt.</div>}
-          </div>
-        </details>
+        <StandListe
+          g={v.g} themen={v.themen || []} wellen={v.wellen || []} eingang={eingang}
+          gewaehlt={offen} aufEintrag={setOffen} aktion={aktion} zustand={zustand} ordnen={ordnen}
+          eingangZu={eingangZu} eingangWeg={eingangWeg} />
 
         <div style={css('display:flex;align-items:center;gap:10px;flex-wrap:wrap')}>
-          <div style={css(klein + 'flex:1 1 240px')}>{z.eintraege || 0} Einträge im Register. Gezählt wird nur, was in der Vorhabenliste steht; das Register verweist darauf.</div>
+          <div style={css(klein + 'flex:1 1 240px')}>{v.zaehl.eintraege || 0} Einträge im Register. Gezählt wird nur, was in der Vorhabenliste steht; das Register verweist darauf.</div>
           <button onClick={laden} style={css(knopf)}>Aktualisieren</button>
         </div>
       </div>
@@ -141,4 +182,10 @@ export function Stand({ projectId, projects, onPick, notify }: Props) {
       {offen && <StandFenster projectId={projectId} eintragId={offen} breite={breite} onClose={() => setOffen(null)} />}
     </div>
   );
+}
+
+// Alle Einträge einer Ansicht, gleich in welcher Gruppe. Kurz und ohne Zustand, damit es überall gilt.
+function alleEintraege(v: Ansicht | null): StandEintrag[] {
+  if (!v) return [];
+  return [...v.g.wartet, ...v.g.laeuft, ...v.g.naechstes, ...v.g.eingeklappt];
 }

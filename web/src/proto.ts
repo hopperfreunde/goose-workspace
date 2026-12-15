@@ -29,7 +29,7 @@ export class Component extends Proto {
       document.addEventListener('keydown', (e) => {
         const st = this.state;
         if (e.key === 'Escape' && st && st.docOpen) { this.schliesseLeser(); return; }
-        if (e.key === 'Escape' && st && (st.menu || st.pmenu || st.modelOpen || st.modeOpen || st.extOpen)) this.setState({ menu: null, pmenu: null, modelOpen: false, modeOpen: false, extOpen: false });
+        if (e.key === 'Escape' && st && (st.menu || st.pmenu || st.modelOpen || st.modeOpen || st.extOpen || st.koordKopfOpen || st.automodusOpen)) this.setState({ menu: null, pmenu: null, modelOpen: false, modeOpen: false, extOpen: false, koordKopfOpen: false, automodusOpen: false, koordSchnitt: null });
       });
       // Verweise (Dateipfade und «Nr. N») öffnen den Leser als eigenen Seitenbereich
       window.addEventListener('webui-verweis', (e: any) => {
@@ -55,7 +55,9 @@ export class Component extends Proto {
       st: { c1: 'approval', c2: 'done', c3: 'error', c4: 'run', c5: 'idle', c6: 'idle', c7: 'done', c8: 'idle', c9: 'idle' },
       gone: {}, goneP: {}, confirm: null, confirmText: '', pmenu: null,
       delFolder: false, folderGone: {}, purged: {}, moved: {}, extra: [], porder: ['p1', 'p2', 'p3', 'p4'], mv: null, archP: {}, seedGone: false, arTab: 'arch', ncProj: 'p1', lc: false, lcCustom: false, lcRecipe: false, lcFolder: '',
-      dnd: null, over: null, toast: null, corder: [], mvc: null, dashChat: null, tokAll: false, agAll: false, pkAll: false, logAll: false, q: '', ack: {}
+      dnd: null, over: null, toast: null, corder: [], mvc: null, dashChat: null, tokAll: false, agAll: false, pkAll: false, logAll: false, q: '', ack: {},
+      // Einstellungen des Koordinators im Chatkopf: offen oder zu, und ob der Schnitt schon scharf gestellt ist
+      koordKopfOpen: false, koordSchnitt: null
     };
   }
   chatBarVals(s, set) {
