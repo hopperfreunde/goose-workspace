@@ -259,7 +259,17 @@ export async function routenWerkzeuge(haupt: Haupt, req: any, res: any, url: URL
     }
     haupt.pushChat(c.id);
     haupt.broadcast({ type: 'reload' });
+
+    // Warten, bis die Goose-Sitzung angelegt ist. createChat legt sie asynchron in der Anlage-Warteschlange
+    // an; ohne dieses Warten ginge der erste Auftrag mit sessionId null an Goose und der Chat zeigte sofort
+    // «Fehler im Lauf» (Invalid params: invalid type: null, expected a string).
+    if (!haupt.db.chat(c.id)?.session_id) { try { await Promise.resolve(haupt.createQueue); } catch { /* Anlage gescheitert, wird unten gemeldet */ } }
     const frisch = haupt.db.chat(c.id)!;
+    if (!frisch.session_id) {
+      const grund = haupt.L(c.id).error || 'die Sitzung wurde nicht angelegt';
+      haupt.db.setOutcome(c.id, 'error');
+      return haupt.json(res, 502, { error: 'Chat angelegt, aber nicht gestartet: ' + grund });
+    }
     await haupt.ensureLoaded(frisch).catch(() => undefined);
     const eintrag = eintragId ? liesEintrag(p.folder, eintragId) : null;
     haupt.runPrompt(frisch, auftragText(p.folder, auftrag, cid, wt, eintrag, mit.text));

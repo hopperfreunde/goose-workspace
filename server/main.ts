@@ -1239,6 +1239,7 @@ async function runPrompt(c: Chat, text: string, extra?: { blocks: any[]; label: 
   try {
     // Abo und RÃ¼ckfall auch im Chat: Hat die gewÃ¤hlte Rolle ein Abo, lÃ¤uft der Durchgang zuerst darÃ¼ber (Position 0) oder erst nach Ausfall aller LiteLLM ZugÃ¤nge (Position grÃ¶ÃŸer 0).
     // Der Anbieter der Sitzung wird dafÃ¼r umgestellt und danach wieder auf LiteLLM mit dem Alias der Rolle gesetzt. RezeptlÃ¤ufe machen das selbst in lauf().
+    if (!c.session_id) throw new Error('Der Chat hat noch keine Goose-Sitzung (er wurde eben erst angelegt). Bitte gleich noch einmal senden.');
     const sid = c.session_id!; const rv = String((l.configOptions || []).find((o: any) => o.id === 'model')?.currentValue || '');
     const key = /^rolle-[a-z0-9][a-z0-9\-]{0,40}$/.test(rv) ? rv.slice(6) : '';
     const wechsel = async (provider: string, model: string) => { try { let q: any = await goose.setConfigOption(sid, 'provider', provider); if (q?.configOptions) l.configOptions = q.configOptions; q = await goose.setConfigOption(sid, 'model', model); if (q?.configOptions) l.configOptions = q.configOptions; return true; } catch { return false; } };
