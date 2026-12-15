@@ -177,7 +177,7 @@ export async function routenAnbieter(req: http.IncomingMessage, res: http.Server
       // Der noch offene Satz des vorigen Blocks, damit der Übergang zwischen zwei Aufnahmen sauber anschließt.
       const rest = String(b.rest || '').slice(0, 600);
       const rohBuf = Buffer.from(audio, 'base64');
-      let wav = mime === 'audio/wav' ? rohBuf : null;
+      let wav: Buffer | null = mime === 'audio/wav' ? rohBuf : null;
       let still = false;
       if (wav) {
         // Stille am Anfang und Ende wegschneiden. Whisper erfindet auf stillen Abschnitten
