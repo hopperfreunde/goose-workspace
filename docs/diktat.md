@@ -283,3 +283,44 @@ alle fünf bereinigt. Vorher: fünfmal 429 oder 503 nach 16 bis 20 Sekunden und 
 Die Frist in `server/sprache.ts` steht jetzt auf 120 Sekunden (`DIKTAT_FRIST_MS`). Sie ist ein
 Notaus, keine Bremse: das Modell darf sich Zeit nehmen, und ein einzelner Aussetzer wird einmal
 wiederholt. Dauert eine Bereinigung länger als 8 Sekunden, steht die Dauer im Protokoll.
+
+## Warum „Vielen Dank" erschien, obwohl es niemand gesagt hat
+
+Gemessen am 15. Dezember, indem vier Sekunden Stille und vier Sekunden leises Grundrauschen
+durch die Erkennung geschickt wurden:
+
+    Stille   -> Groq: "Vielen Dank."   Azure: HTTP 400
+    Rauschen -> Groq: "Amen."          Azure: HTTP 400
+
+Beides sind bekannte Halluzinationen von Whisper-artigen Modellen: ist in einem Abschnitt keine
+Sprache, erfindet das Modell eine wahrscheinliche kurze Formel. Azure lehnt solche Abschnitte ab,
+Groq antwortet mit einer Erfindung. Fällt Azure aus oder ist der Abschnitt zu lang für Azure, wird
+der erfundene Satz übernommen.
+
+Ebenso gemessen: ein sauberer deutscher Aussagesatz kommt bei Azure und Groq wortgleich und ohne
+Fragezeichen zurück, und die Bereinigung macht daraus einen korrekten Text. Die Modelle selbst
+sind also nicht schlecht; sie stolpern über Stille, Rauschen und Abschnitte ohne Sprache.
+
+Dagegen steht jetzt dreierlei:
+
+1. Vor dem Erkennen wird geprüft, ob in dem Abschnitt überhaupt Ton ist (`istStill`). Reine Stille
+   und reines Rauschen gehen gar nicht erst an einen Anbieter; es kommt ein leerer Text zurück.
+2. Führende und endlose Stille wird abgeschnitten (`entstille`), damit das Modell nur den sprechenden
+   Teil hört.
+3. Bekannte Schlussformeln werden nach der Erkennung verworfen, wenn der Abschnitt still oder kürzer
+   als zwei Sekunden war (`halluzinationFiltern`).
+
+Gemessen nach dem Umbau: vier Sekunden Stille und vier Sekunden Rauschen ergeben leeren Text, ein
+echter Satz mit zwei Sekunden Stille davor und drei Sekunden danach wird auf 17,6 statt 23,6
+Sekunden beschnitten und vollständig erkannt, ohne dass der Filter etwas wegwirft.
+
+## Eigene Anweisung für die Textbereinigung
+
+In den Einstellungen unter Diktat steht ein Feld „Eigene Anweisung für die Textbereinigung". Der
+Text wird als `dictCleanPrompt` gespeichert (höchstens 2000 Zeichen) und beim Bereinigen an den
+eingebauten Prompt angehängt, mit dem Vorrang „Zusätzliche Anweisung des Nutzers, sie geht den
+Regeln oben vor". Leer lassen heißt: nur die eingebaute Regel.
+
+Der eingebaute Prompt sagt jetzt ausdrücklich: ein Fragezeichen nur dort, wo wirklich eine Frage
+gestellt wurde, eine Aussage endet mit einem Punkt, keine Ergänzungen, keine Begrüßung, keine
+Schlussformel, und ein Satzfragment bleibt ein Fragment, damit der nächste Block anschließen kann.
