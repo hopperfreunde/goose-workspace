@@ -7,7 +7,7 @@ import * as modelwahl from '../modelwahl.ts';
 import * as vergleich from '../vergleich.ts';
 import path from 'node:path';
 import fs from 'node:fs';
-import { ttsCfg, diktatRolle, elevenStt, azureStt, groqStt, sttLang, bereinigeDiktat } from '../sprache.ts';
+import { ttsCfg, diktatRolle, elevenStt, azureStt, groqStt, sttLang, bereinigeDiktat, halluzinationFiltern, entstille, istStill } from '../sprache.ts';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
 import * as usage from '../usage.ts';
@@ -148,7 +148,7 @@ export async function routenAnbieter(req: http.IncomingMessage, res: http.Server
     if (url.pathname === '/api/dictation' && m === 'GET') {
       const ml = await haupt.goose.request('_goose/unstable/dictation/models/list', {}, 20000);
       const val = async (k: string) => { try { return (await haupt.goose.configRead(k))?.value ?? ''; } catch { return ''; } };
-      return haupt.json(res, 200, { models: ml.models, model: await val('LOCAL_WHISPER_MODEL'), language: await val('LOCAL_WHISPER_LANGUAGE'), azure: !!ttsCfg().key, eleven: !!haupt.db.getSetting('ttsElevenKey'), elevenAbgelehnt: Date.now() < elevenSperreBis, sttEngine: haupt.db.getSetting('sttEngine') || 'auto', cleanRole: diktatRolle(), roles: ((await haupt.llView().catch(() => null))?.roles || []).map((r: any) => r.name) });
+      return haupt.json(res, 200, { models: ml.models, model: await val('LOCAL_WHISPER_MODEL'), language: await val('LOCAL_WHISPER_LANGUAGE'), azure: !!ttsCfg().key, eleven: !!haupt.db.getSetting('ttsElevenKey'), elevenAbgelehnt: Date.now() < elevenSperreBis, sttEngine: haupt.db.getSetting('sttEngine') || 'auto', cleanRole: diktatRolle(), cleanPrompt: haupt.db.getSetting('dictCleanPrompt') || '', roles: ((await haupt.llView().catch(() => null))?.roles || []).map((r: any) => r.name) });
     }
     if (url.pathname === '/api/dictation/download' && m === 'POST') {
       const b = await haupt.readBody(req); if (!/^(tiny|base|small|medium)$/.test(String(b.modelId))) throw haupt.httpError(400, 'Unbekanntes Modell');
@@ -159,6 +159,11 @@ export async function routenAnbieter(req: http.IncomingMessage, res: http.Server
       const b = await haupt.readBody(req);
       if (b.sttEngine === 'auto' || b.sttEngine === 'whisper' || b.sttEngine === 'eleven') haupt.db.setSetting('sttEngine', b.sttEngine);
       if (b.cleanRole !== undefined) { const cr = String(b.cleanRole); if (cr !== 'aus' && !ll.ROLE_RX.test(cr)) throw haupt.httpError(400, 'Ungültige Rolle'); haupt.db.setSetting('dictCleanRole', cr); }
+      if (b.cleanPrompt !== undefined) {
+        const p = String(b.cleanPrompt).trim();
+        if (p.length > 2000) throw haupt.httpError(400, 'Die Anweisung ist zu lang (höchstens 2000 Zeichen)');
+        haupt.db.setSetting('dictCleanPrompt', p);
+      }
       if (b.model !== undefined) { if (!/^(tiny|base|small|medium)$/.test(String(b.model))) throw haupt.httpError(400, 'Unbekanntes Modell'); await haupt.goose.configUpsert('LOCAL_WHISPER_MODEL', b.model); }
       if (b.language !== undefined) { if (!/^[a-z]{2}$/.test(String(b.language))) throw haupt.httpError(400, 'Ungültige Sprache'); await haupt.goose.configUpsert('LOCAL_WHISPER_LANGUAGE', b.language); }
       return haupt.json(res, 200, { ok: true });
@@ -171,9 +176,28 @@ export async function routenAnbieter(req: http.IncomingMessage, res: http.Server
       const eng = haupt.db.getSetting('sttEngine') || 'auto'; let roh: string | null = null; let quelle = 'whisper';
       // Der noch offene Satz des vorigen Blocks, damit der Übergang zwischen zwei Aufnahmen sauber anschließt.
       const rest = String(b.rest || '').slice(0, 600);
-      const wav = mime === 'audio/wav' ? Buffer.from(audio, 'base64') : null;
+      const rohBuf = Buffer.from(audio, 'base64');
+      let wav = mime === 'audio/wav' ? rohBuf : null;
+      let still = false;
+      if (wav) {
+        // Stille am Anfang und Ende wegschneiden. Whisper erfindet auf stillen Abschnitten
+        // Schlussformeln wie "Vielen Dank" oder "Amen", die niemand gesagt hat; ohne die
+        // stillen Ränder sinkt die Wahrscheinlichkeit dafür deutlich.
+        const sauber = entstille(wav!);
+        wav = sauber;
+        still = istStill(wav);
+        if (still) wav = Buffer.alloc(0);
+      }
+      if (still) {
+        // Im Block ist kein Ton. Dann wird gar nicht erst erkannt: was nicht da ist, kann auch
+        // nicht erfunden werden. Der offene Satz geht unverändert zurück.
+        return haupt.json(res, 200, { text: rest ? await bereinigeDiktat('', rest) : '', roh: '', quelle: 'still' });
+      }
+      // Ab hier mit dem beschnittenen WAV arbeiten, damit alle Anbieter denselben Ausschnitt hören.
+      const klang = wav && wav.length ? wav : rohBuf;
+      const klangTyp = wav && wav.length ? 'audio/wav' : mime;
       if (eng === 'eleven' && haupt.db.getSetting('ttsElevenKey') && Date.now() > elevenSperreBis) {
-        try { roh = await elevenStt(Buffer.from(audio, 'base64'), mime, lang); quelle = 'elevenlabs'; }
+        try { roh = await elevenStt(klang, klangTyp, lang); quelle = 'elevenlabs'; }
         catch (e: any) {
           const meldung = String(e.message || e);
           console.warn('ElevenLabs Diktat:', meldung);
@@ -188,11 +212,11 @@ export async function routenAnbieter(req: http.IncomingMessage, res: http.Server
         }
       }
       if (roh === null && ttsCfg().key && eng !== 'whisper' && wav && wav.length < 1_900_000) { // bis etwa 60 Sekunden, darüber nimmt das lokale Whisper
-        try { roh = await azureStt(wav, sttLang(lang)); quelle = 'azure'; } catch (e: any) { console.warn('Azure Diktat:', e.message); }
+        try { roh = await azureStt(wav, sttLang(lang)); roh = halluzinationFiltern(roh, wav); quelle = 'azure'; } catch (e: any) { console.warn('Azure Diktat:', e.message); }
       }
       if (roh === null) {
         // Zweiter Rückfall: Groq. Es erkennt Deutsch fast so gut wie Azure und antwortet in unter einer Sekunde.
-        try { roh = await groqStt(Buffer.from(audio, 'base64'), mime, lang); quelle = 'groq'; }
+        try { roh = await groqStt(klang, klangTyp, lang); roh = halluzinationFiltern(roh, klang); quelle = 'groq'; }
         catch (e: any) { console.warn('Groq Diktat:', e.message); }
       }
       if (roh === null) {
@@ -200,14 +224,17 @@ export async function routenAnbieter(req: http.IncomingMessage, res: http.Server
         const modell = String((await haupt.goose.configRead('LOCAL_WHISPER_MODEL').catch(() => null))?.value || '?');
         console.warn('Diktat: lokales Whisper als Rückfall (Modell ' + modell + '), Azure, ElevenLabs und Groq sind ausgefallen.');
         try {
-          const r = await haupt.goose.request('_goose/unstable/dictation/transcribe', { audio, mimeType: mime, provider: 'local' }, 45000);
-          roh = String(r?.text || ''); quelle = 'whisper';
+          const r = await haupt.goose.request('_goose/unstable/dictation/transcribe', { audio: klang.toString('base64'), mimeType: klangTyp, provider: 'local' }, 45000);
+          roh = halluzinationFiltern(String(r?.text || ''), klang); quelle = 'whisper';
         } catch (e: any) {
           // Ist im Goose keine Erkennung eingeschaltet, hängt der Aufruf bis zur Frist und endet leer.
           console.warn('Diktat: lokales Whisper antwortet nicht (' + String(e?.message || e).slice(0, 120) + ')');
           throw haupt.httpError(502, 'Die Spracherkennung war nicht erreichbar. Bitte noch einmal sprechen.');
         }
       }
+      // Bleibt nach dem Filtern nichts übrig, war im Block nur Rauschen: dann keine Bereinigung
+      // anstoßen, sondern den offenen Satz unverändert zurückgeben.
+      if (!String(roh || '').trim()) return haupt.json(res, 200, { text: rest, roh: '', quelle });
       return haupt.json(res, 200, { text: await bereinigeDiktat(roh, rest), roh, quelle });
     }
     // ---- GitHub (gh) und Git Identität ----

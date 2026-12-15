@@ -80,6 +80,8 @@ function VorlesenStimme({ notify }: { notify: (t: string) => void }) {
 }
 export function Speech({ notify }: { notify: (t: string) => void }) {
   const [d, setD] = useState<any>(null);
+  const [prompt, setPrompt] = useState('');
+  useEffect(() => { if (d) setPrompt(d.cleanPrompt || ''); }, [d && d.cleanPrompt]);
   const load = useCallback(() => api('/api/dictation').then(setD).catch((e) => notify(e.message)), [notify]);
   useEffect(() => { load(); }, [load]);
   if (!d) return loading;
@@ -103,6 +105,18 @@ export function Speech({ notify }: { notify: (t: string) => void }) {
             {[...new Set([...(d.roles || []), d.cleanRole || 'rolle-diktat'])].map((r: string) => <option key={r} value={r}>{r}</option>)}
           </select>
           <span style={css(mu)}>Eine Modellrolle räumt den erkannten Text auf (Füllwörter, Satzzeichen, Absätze). Dauert das länger als zwölf Sekunden oder schlägt fehl, bleibt der Rohtext. Der offene Satz am Ende eines Aufnahmeblocks bleibt zurück und geht in den nächsten Block mit, damit Sätze über die Blockgrenze hinweg zusammenpassen.</span>
+        </div>
+        <div style={css('margin-bottom:10px')}>
+          <div style={css('font-size:13px;margin-bottom:4px')}>Eigene Anweisung für die Textbereinigung</div>
+          <textarea
+            value={prompt}
+            onChange={(e) => setPrompt(e.target.value)}
+            onBlur={() => { if (prompt !== (d.cleanPrompt || '')) set({ cleanPrompt: prompt }); }}
+            rows={4}
+            placeholder={'Zum Beispiel: Schreibe in der Sie-Form. Behalte Aufzählungen als Liste. Keine Schachtelsätze bilden.'}
+            style={css('width:100%;box-sizing:border-box;padding:8px;border:1px solid #cbd5e1;border-radius:6px;font:inherit;font-size:13px;line-height:1.5;resize:vertical')}
+          />
+          <div style={css(mu + 'margin-top:4px')}>Diese Anweisung wird an die eingebaute Regel angehängt und gilt zusätzlich: Rechtschreibung richten, Füllwörter weg, Zeichensetzung nach dem Gesagten (kein Fragezeichen ohne echte Frage), nichts hinzufügen und keine Schlussformeln erfinden. Leer lassen heißt: nur die eingebaute Regel. Gespeichert wird beim Verlassen des Feldes.</div>
         </div>
         <div style={css(mu + 'margin-bottom:10px')}>Die Spracherkennung läuft vollständig auf dem Rechner. Größere Modelle erkennen besser, brauchen aber mehr Platz und Zeit. Im Test brauchte base für fünf Sekunden Sprache 0,34 Sekunden.</div>
         {models.map((m) => {
