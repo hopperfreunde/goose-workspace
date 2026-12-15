@@ -1,0 +1,12 @@
+{
+  "worktree_root": "../{repo_name}.wt",
+  "integrations_abnahme": [],
+  "max_parallel": 3,
+  "max_versuche": 2,
+  "max_revisionen": 2,
+  "max_umsetzer_laeufe": 60,
+  "stillstand_nach_laeufen": 4,
+  "pruefer_ab_diff_zeilen": 150,
+  "ausgabe_zeilen": 40,
+  "befehl_timeout_sek": 900
+}

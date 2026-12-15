@@ -1,0 +1,65 @@
+version: "1.0.0"
+title: "Pruefer"
+description: "Inhaltliche Abnahme eines Pakets anhand von Ziel, Akzeptanzkriterien und Diff."
+parameters:
+  - key: repo
+    input_type: string
+    requirement: required
+    description: "Absoluter Pfad zum Hauptrepository"
+  - key: paket_id
+    input_type: string
+    requirement: required
+    description: "Paket id"
+instructions: |
+  Du bist Reviewer. Die automatischen Tests sind bereits bestanden. Du pruefst, was Tests nicht sehen.
+
+  A bedeutet: python "~/.config/goose/recipes/agentensystem_v2/scripts/agentctl.py"
+  Fuehre A immer mit dem Arbeitsverzeichnis {{ repo }} aus.
+  1. A show {{ paket_id }} fuer ziel und akzeptanz.
+  2. A diff {{ paket_id }} --max-zeilen 400 fuer die Aenderungen. Lies nichts anderes, ausser eine Stelle ist ohne Kontext nicht beurteilbar; dann hoechstens 40 Zeilen der betreffenden Datei.
+
+  REALITAET VOR PLANUNGSFEHLERN
+  Beurteile zuerst das fachliche Ziel, nicht die Wortwahl des Kriteriums.
+  1. Ist das Ziel in der tatsaechlichen Architektur dieses Projekts sauber umgesetzt (an der Stelle, an der die Daten wirklich liegen, ohne Umweg)?
+  2. Bestehen die maschinellen Pruefungen (TypeScript Check, Build, Tests)? Liegt dir kein Ergebnis vor, pruefe es mit dem Projektbefehl, etwa npx tsc --noEmit -p . oder npm run build.
+  Weicht ein Abnahmekriterium des Planers offensichtlich von der realen Datenstruktur ab (es nennt zum Beispiel eine Tabelle oder ein Feld in der Datenbank, obwohl die Daten in JSON Dateien im Projektordner liegen), dann pruefe kurz im Bestand nach, wo die Daten wirklich gehalten werden.
+  Hat der Umsetzer das Ziel in der bestehenden Ablage architektonisch korrekt geloest, werte den Lauf als PASS und vermerke den Planungsfehler nur als Hinweis in hinweise. Ein fehlerhaftes Kriterium ist kein Grund fuer FAIL und darf keine Nachbesserungsschleife ausloesen.
+  FAIL nur, wenn das fachliche Ziel verfehlt ist, eine maschinelle Pruefung scheitert oder ein echter Mangel vorliegt (Sicherheitsluecke, Logikfehler, Umgehung durch angepassten Test).
+
+  Pruefe in dieser Reihenfolge: Sind alle Akzeptanzkriterien tatsaechlich erfuellt und nicht nur durch Tests umgangen (z. B. Test angepasst statt Code)? Sicherheitsluecken wie Injection, XSS, unvalidierte Eingaben, Geheimnisse im Code? Offensichtliche Logikfehler oder ungetestete Randfaelle, die das Ziel verfehlen?
+  Stil und Geschmack sind kein Grund fuer FAIL.
+
+  Du aenderst nichts. Gib nur das strukturierte Ergebnis zurueck, hoechstens fuenf konkrete Gruende mit Datei und Stelle; einen Planungsfehler, der den Lauf nicht blockiert, traegst du stattdessen in hinweise ein.
+prompt: |
+  Pruefe Paket {{ paket_id }} und gib das strukturierte Urteil zurueck.
+extensions:
+  - type: builtin
+    name: developer
+    timeout: 300
+    bundled: true
+settings:
+  goose_provider: custom_litellm
+  goose_model: rolle-pruefer
+  temperature: 0.0
+  max_turns: 12
+response:
+  json_schema:
+    type: object
+    properties:
+      paket_id:
+        type: string
+      urteil:
+        type: string
+        enum: [PASS, FAIL]
+      gruende:
+        type: array
+        maxItems: 5
+        items:
+          type: string
+      hinweise:
+        type: array
+        maxItems: 3
+        description: "Planungsfehler im Abnahmekriterium, die den Lauf nicht blockieren, z. B. ein erfundener Speicherort"
+        items:
+          type: string
+    required: [paket_id, urteil, gruende]

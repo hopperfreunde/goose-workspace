@@ -3,12 +3,12 @@
 Stand: 12.12.2026. Gelesen wurde der Code, der in der laufenden Weboberfläche wirklich ausgeführt wird, nicht die
 Kopien unter `.rueckfall/` oder `.runtime/` (das sind Sicherungen und Zwischenstände).
 
-**Gelesen wurde in:** `/home/Jinzo/goose-workspace` (dort liegt `server/pruefung.ts`, `server/laeufer/runner.ts`,
+**Gelesen wurde in:** `<Arbeitsordner>/goose-workspace` (dort liegt `server/pruefung.ts`, `server/laeufer/runner.ts`,
 `server/laeufer/zustand.ts` — genau die drei Dateien, die der Auftrag nennt).
 
 ## 1. Wo liegt der Servercode der Werkstatt und wo der Läufercode?
 
-Es ist **ein** Ordner, ein Git-Repository: `/home/Jinzo/goose-workspace`.
+Es ist **ein** Ordner, ein Git-Repository: `<Arbeitsordner>/goose-workspace`.
 
 - Hüter: `server/hueter.ts` (Regler und Stand, Zeilen 1–40 und 87–125).
 - Prüfstand: `server/pruefstand/` mit 26 Dateien; Einstieg `server/pruefstand/index.ts`, Laufsteuerung

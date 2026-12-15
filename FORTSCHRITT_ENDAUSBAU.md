@@ -1,6 +1,6 @@
 # Fortschritt Endausbau – Stand und Koordinator
 
-Stand: 13.12.2026, Beginn im Arbeitszweig `endausbau` (Worktree `/home/Jinzo/goose-workspace.wt/endausbau`), Basiscommit `c11e40a` (master).
+Stand: 13.12.2026, Beginn im Arbeitszweig `endausbau` (Worktree `<Arbeitsordner>/goose-workspace.wt/endausbau`), Basiscommit `c11e40a` (master).
 
 ## Erledigt (aus früheren Bauschritten)
 - Bauschritt 1: Machbarkeit – Werkzeuge je Sitzung mit eigenem Bereich (abgenommen).

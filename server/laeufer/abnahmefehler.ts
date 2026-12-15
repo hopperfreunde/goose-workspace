@@ -5,7 +5,7 @@
 //   abnahme  das Kommando passt nicht zum Arbeitsordner (falscher Pfad, fehlende Datei)
 //   umgebung Werkzeug fehlt oder die Zeitgrenze wurde gerissen
 //
-// Lehre aus Vorhaben Nr. 5: dort stand «cd /home/Jinzo/jarvis && …» im Plan, und der
+// Lehre aus Vorhaben Nr. 5: dort stand «cd <Arbeitsordner>/jarvis && …» im Plan, und der
 // Umsetzer bekam dreimal den Fehler eines fremden Ordners vorgehalten, obwohl sein Code
 // stimmte. Deshalb trennt der Ablauf die drei Arten. Hier stehen nur die kleinen Helfer,
 // damit runner.ts lesbar bleibt.

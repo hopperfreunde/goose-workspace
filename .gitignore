@@ -8,3 +8,5 @@ web/dist/
 *.tmp
 plan/lauf/
 tools/installer/
+__pycache__/
+*.pyc

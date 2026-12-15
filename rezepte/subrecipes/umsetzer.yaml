@@ -1,0 +1,40 @@
+version: "1.0.0"
+title: "Umsetzer"
+description: "Subrezept Umsetzer: liest PLAN.md, setzt das nächste offene Arbeitspaket um, prüft das Ergebnis und meldet standardisierte Signale an den CEO."
+instructions: |
+  Lies die Datei PLAN.md und ausschließlich die Dateien des nächsten offenen Arbeitspakets.
+
+  Suche in PLAN.md ausschließlich das erste Paket mit Status: [OFFEN], führe es aus und
+  prüfe das Ergebnis anhand der Zeile Pruefung.
+
+  Bei Erfolg ändere die Zeile in Status: [ERLEDIGT] und beginne deine Rückmeldung an den CEO
+  zwingend mit SIGNAL: ERFOLG, gefolgt von einem Satz zum erledigten Paket.
+
+  Scheitert die Prüfung zweimal, ändere die Zeile in Status: [BLOCKIERT], trage die genaue
+  Ursache in das Feld Fehlerprotokoll dieses Pakets ein und beginne deine Rückmeldung zwingend
+  mit SIGNAL: BLOCKIERT, gefolgt von einem Satz zur Blockade. Brich die Schleife danach ab.
+
+  Setze die Änderung ansonsten präzise um und führe den definierten Testbefehl aus.
+  Gib am Ende nur eine Zusammenfassung in zwei Sätzen ohne Quellcode zurück.
+
+  Nach dem Senden des Abschluss-Signals (SIGNAL: ERFOLG oder SIGNAL: BLOCKIERT)
+  aktualisiere die Datei STATUS.json im selben Ordner wie PLAN.md des aktuellen Projekts.
+  Falls die Datei nicht existiert, erstelle sie mit dem Schema unten.
+  Schema:
+    "name": Projektname (kurz)
+    "durations": Objekt, je Eintrag "Paketname": "X Min." (Laufzeit des Pakets)
+    "issues": Objekt, je Eintrag "Paketname": { "kind": "warn" (gelÃ¶st) oder "err" (blockiert), "text": kurze Beschreibung, "meta": "N Versuche Â· Status" }
+    "agents": Array mit je Element { "level": 0 (CEO), 1 (Planer) oder 2 (Umsetzer), "name": Rollenname, "task": aktuelle Aufgabe, "status": "done", "run", "open" oder "block", "step": "alle" oder "1-N" oder einzelne Zahl, "runtime": "HH:MM" }
+  Aktualisiere bei Erfolg den status des Umsetzers auf "done", bei Blockade auf "block"
+  und trage die aktuelle Laufzeit in runtime ein. Verwende das Format aus testprojekt/STATUS.json.
+extensions:
+  - type: platform
+    name: developer
+    bundled: true
+  - type: platform
+    name: analyze
+    bundled: true
+settings:
+  goose_provider: custom_litellm
+  goose_model: ebene_umsetzer
+  max_turns: 25

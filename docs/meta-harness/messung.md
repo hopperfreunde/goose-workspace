@@ -1,6 +1,6 @@
 # Fehleranalyse (Aufgabe 9)
 
-Quelle: /home/Jinzo/goose-workspace/data/pruefstand und /home/Jinzo/GooseProjekte/blubber/plan/leiter.jsonl. Erstellt am 2026-12-12 18:47. Kein Modellaufruf, keine Daten verändert.
+Quelle: <Arbeitsordner>/goose-workspace/data/pruefstand und <Arbeitsordner>/blubber/plan/leiter.jsonl. Erstellt am 2026-12-12 18:47. Kein Modellaufruf, keine Daten verändert.
 
 Gelesen: 554 Versuchsergebnisse aus 194 Läufen. Fehlschläge in den Ablagen: 108;
 ausgewertet werden je Modellstand die jüngsten 20, also 20 Fehlschläge.

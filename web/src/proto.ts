@@ -264,7 +264,7 @@ export class Component extends Proto {
     };
   }
   activityVals(s, set) {
-    const P = 'C:\\Users\\dschu\\Downloads\\Cowork\\Code Projekte\\Gooes erweiterung\\STATUS.json';
+    const P = '<Beispielordner>\\Gooes erweiterung\\STATUS.json';
     const shell = 'type "' + P + '"';
     const edit = 'Edit after: "agents": [ { "level": 0, "name": "Orchestrator", "task": "Fehleranalyse und…';
     const base = [
@@ -302,7 +302,7 @@ export class Component extends Proto {
   projectVals(s, set) {
     const isNew = s.projMode === 'new';
     const slug = (s.projName || 'projektname').toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'projektname';
-    const path = 'C:\\Users\\dschu\\GooseProjekte\\' + slug;
+    const path = '<Beispielordner>\\' + slug;
     const done = s.projStep === 'done';
     const texts = [];
     texts.push(isNew ? 'Projektordner anlegen: ' + path : 'Ordner als Projekt verknüpfen, vorhandene Dateien bleiben unverändert');
@@ -439,11 +439,11 @@ export class Component extends Proto {
       .sort((a, b) => s.porder.indexOf(a.id) - s.porder.indexOf(b.id))
       .map((p) => ({ ...p, ids: allIds.filter((id) => chatProj[id] === p.id && exists(id)).sort(byOrder) }));
     const slugOf = (n) => (n || 'projektname').toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'projektname';
-    const looseDefault = 'C:\\Users\\dschu\\GooseProjekte\\_lose';
+    const looseDefault = '<Beispielordner>\\_lose';
     const folderOf = (pid) => {
-      if (pid === 'p1') return 'C:\\Users\\dschu\\Downloads\\Cowork\\Code Projekte\\Gooes erweiterung';
+      if (pid === 'p1') return '<Beispielordner>\\Gooes erweiterung';
       const pr = projDefs0.find((p) => p.id === pid);
-      return 'C:\\Users\\dschu\\GooseProjekte\\' + slugOf(pr ? pr.name : '');
+      return '<Beispielordner>\\' + slugOf(pr ? pr.name : '');
     };
     s.extra.forEach((x) => { chatDefs[x.id] = { t: x.t, p: '', recipe: x.recipe }; });
     const pnameOf = (pid) => (projDefs0.find((p) => p.id === pid) || {}).name || 'Lose Chats';
@@ -690,7 +690,7 @@ export class Component extends Proto {
     const lcVals = {
       lcOpen: s.lc, lcDefault: !s.lcCustom, lcCustomOn: s.lcCustom,
       setLcDefault: set({ lcCustom: false, lcRecipe: false }), setLcCustom: set({ lcCustom: true }),
-      pickFolder: set({ lcFolder: 'C:\\Users\\dschu\\Downloads\\Cowork\\Code Projekte\\Neuer Ordner (Beispiel)', lcCustom: true }),
+      pickFolder: set({ lcFolder: '<Beispielordner>\\Neuer Ordner (Beispiel)', lcCustom: true }),
       lcFolderShown: s.lcFolder || 'Noch kein Ordner gewählt', lcFolderLocal: looseDefault,
       lcRecipe: s.lcRecipe && lcRecipeOk, lcRecipeDisabled: !lcRecipeOk, toggleLcRecipe: set({ lcRecipe: !s.lcRecipe }),
       lcRecipeNote: lcRecipeOk ? 'Der gewählte Ordner wird als repo an das Rezept übergeben. Auch hier läuft pro Ordner nur ein Auftrag.' : 'Ein Rezept braucht einen eigenen Ordner mit Git Repository. Im allgemeinen Ordner gibt es keinen Auftrag.',

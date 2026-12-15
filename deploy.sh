@@ -2,7 +2,7 @@
 # deploy.sh - Stand sauber in die laufende Goose-Weboberflaeche einspielen.
 #
 # Warum es das gibt: Quelle (Entwicklungsstand) und Ziel (laufende App unter
-# /home/Jinzo/goose-workspace, Port 4777) duerfen nie derselbe Ordner sein.
+# <Arbeitsordner>/goose-workspace, Port 4777) duerfen nie derselbe Ordner sein.
 # Sonst reisst das Einspielen den eigenen Server ab oder ueberschreibt
 # unfertige Arbeit. Dieses Skript holt den Stand aus einem Worktree je Zweig,
 # prueft Typpruefung und Build und startet dann den verzoegerten Helfer.
@@ -16,8 +16,8 @@
 # (--anstupsen). Die App startet nach der Wartezeit neu.
 set -euo pipefail
 
-REPO="/home/Jinzo/goose-workspace"
-WT="/home/Jinzo/goose-workspace.wt"
+REPO="<Arbeitsordner>/goose-workspace"
+WT="<Arbeitsordner>/goose-workspace.wt"
 BRANCH="${1:-$(git -C "$REPO" rev-parse --abbrev-ref HEAD)}"
 WAIT="${2:-30}"
 # Worktree-Name ohne Schraegstriche, damit der Pfad flach bleibt.

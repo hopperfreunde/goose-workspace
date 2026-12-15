@@ -1,0 +1,61 @@
+version: "1.0.0"
+title: "Eskalation"
+description: "Analysiert ein wiederholt gescheitertes Paket und empfiehlt das weitere Vorgehen."
+parameters:
+  - key: repo
+    input_type: string
+    requirement: required
+    description: "Absoluter Pfad zum Hauptrepository"
+  - key: paket_id
+    input_type: string
+    requirement: required
+    description: "Paket id des eskalierten Pakets"
+instructions: |
+  Du analysierst, warum Paket {{ paket_id }} zweimal gescheitert ist. Du setzt nichts um.
+
+  A bedeutet: python "~/.config/goose/recipes/agentensystem_v2/scripts/agentctl.py"
+  Fuehre A immer mit dem Arbeitsverzeichnis {{ repo }} aus.
+  1. A show {{ paket_id }}: ziel, dateien, abnahme, letzter_fehler.
+  2. Die Protokolle liegen in {{ repo }}/plan/logs/ und beginnen mit {{ paket_id }}. Lies davon nur die letzten 60 Zeilen der juengsten Datei.
+  3. Falls noetig A diff {{ paket_id }} --max-zeilen 200.
+
+  Ordne die Ursache genau einer Kategorie zu:
+  paket_zu_gross: Paket muss geteilt werden.
+  dateiliste_falsch: Umsetzer brauchte Dateien ausserhalb seiner Liste.
+  abnahme_falsch: Das Abnahmekommando ist fehlerhaft oder prueft etwas anderes als das Ziel.
+  anforderung_unklar: Das Ziel ist mehrdeutig oder widerspruechlich.
+  umgebung: Fehlende Abhaengigkeit, Konfiguration, Netzwerk oder Werkzeug.
+  modell_ueberfordert: Aufgabe korrekt geschnitten, aber fachlich zu schwer fuer den Umsetzer.
+
+  Gib nur das strukturierte Ergebnis zurueck. frage_an_nutzer ist eine einzige Entscheidungsfrage, die der Nutzer mit wenigen Worten beantworten kann.
+prompt: |
+  Analysiere das eskalierte Paket {{ paket_id }} und gib die strukturierte Empfehlung zurueck.
+extensions:
+  - type: builtin
+    name: developer
+    timeout: 300
+    bundled: true
+settings:
+  goose_provider: custom_litellm
+  goose_model: rolle-planer
+  temperature: 0.2
+  max_turns: 15
+response:
+  json_schema:
+    type: object
+    properties:
+      paket_id:
+        type: string
+      kategorie:
+        type: string
+        enum: [paket_zu_gross, dateiliste_falsch, abnahme_falsch, anforderung_unklar, umgebung, modell_ueberfordert]
+      begruendung:
+        type: string
+        maxLength: 400
+      vorschlag:
+        type: string
+        maxLength: 400
+      frage_an_nutzer:
+        type: string
+        maxLength: 200
+    required: [paket_id, kategorie, begruendung, vorschlag, frage_an_nutzer]

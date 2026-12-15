@@ -1,0 +1,772 @@
+#!/usr/bin/env python3
+"""agentctl: deterministische Zustandsverwaltung fuer das Goose Agentensystem.
+
+Alle Statuswechsel, Worktrees, Abnahmen und Merges laufen ueber dieses Skript,
+damit kein Sprachmodell Buchhaltung oder Git selbst erledigen muss.
+Schreibende Befehle sind nur aus dem Hauptrepository erlaubt, nie aus einem Worktree.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import fnmatch
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+try:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+except Exception:
+    pass
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+AGENTS_DIR = SCRIPT_DIR.parent
+
+
+def finde_repo() -> Path:
+    """Hauptrepository: AGENTCTL_REPO, sonst aus dem aktuellen Ordner ermittelt (auch aus einem Worktree)."""
+    env = os.environ.get("AGENTCTL_REPO")
+    if env:
+        return Path(env).resolve()
+    r = subprocess.run(["git", "rev-parse", "--absolute-git-dir"], capture_output=True, text=True,
+                       encoding="utf-8", errors="replace")
+    if r.returncode != 0:
+        print("FEHLER: Kein Git Repository im aktuellen Ordner. Im Projektordner ausfuehren.")
+        sys.exit(1)
+    d = Path(r.stdout.strip())
+    if d.parent.name == "worktrees":
+        d = d.parent.parent
+    return d.parent.resolve()
+
+
+REPO = finde_repo()
+PLAN_DIR = REPO / "plan"
+LOG_DIR = PLAN_DIR / "logs"
+STATE = PLAN_DIR / "state.json"
+LOG = PLAN_DIR / "agentlog.jsonl"
+PLAN_MD = REPO / "PLAN.md"
+CONFIG_GLOBAL = AGENTS_DIR / "config.json"
+CONFIG_REPO = REPO / ".goose-agents" / "config.json"
+LOCK = PLAN_DIR / ".lock"
+
+DEFAULT_CONFIG = {
+    "worktree_root": "../{repo_name}.wt",
+    "setup_befehl": None,
+    "integrations_abnahme": [],
+    "max_parallel": 3,
+    "max_versuche": 2,
+    "max_revisionen": 2,
+    "max_umsetzer_laeufe": 60,
+    "stillstand_nach_laeufen": 4,
+    "pruefer_ab_diff_zeilen": 150,
+    "ausgabe_zeilen": 40,
+    "befehl_timeout_sek": 900,
+    "ignoriere_muster": [
+        "__pycache__/*", "*/__pycache__/*", "*.pyc", ".pytest_cache/*", "node_modules/*",
+        "*/node_modules/*", "dist/*", "build/*", "coverage/*", ".coverage", "*.log",
+    ],
+    "geschuetzte_muster": [
+        "package.json", "*/package.json", "package-lock.json", "*/package-lock.json",
+        "pnpm-lock.yaml", "yarn.lock", "requirements*.txt", "*/requirements*.txt",
+        "pyproject.toml", "poetry.lock", "Pipfile", "Pipfile.lock", "*.csproj",
+        "go.mod", "go.sum", "Cargo.toml", "Cargo.lock", ".github/*",
+        "migrations/*", "*/migrations/*", ".env*",
+    ],
+}
+
+ID_RE = re.compile(r"^P\d{2,3}$")
+WILDCARDS = set("*?[")
+
+
+# ---------------------------------------------------------------- Hilfen
+
+def fehler(msg: str, code: int = 1) -> None:
+    print(f"FEHLER: {msg}")
+    sys.exit(code)
+
+
+def jetzt() -> str:
+    return dt.datetime.now().isoformat(timespec="seconds")
+
+
+def erkenne_setup() -> str:
+    for datei, befehl in (("pnpm-lock.yaml", "pnpm install --frozen-lockfile"),
+                          ("yarn.lock", "yarn install --frozen-lockfile"),
+                          ("package-lock.json", "npm ci")):
+        if (REPO / datei).exists():
+            return befehl
+    return ""
+
+
+def lade_config() -> dict:
+    cfg = dict(DEFAULT_CONFIG)
+    for pfad in (CONFIG_GLOBAL, CONFIG_REPO):  # Projektkonfiguration ueberschreibt die globale
+        if pfad.exists():
+            cfg.update(json.loads(pfad.read_text(encoding="utf-8-sig")))
+    if cfg["setup_befehl"] is None:
+        cfg["setup_befehl"] = erkenne_setup()
+    return cfg
+
+
+def wt_root(cfg: dict) -> Path:
+    raw = cfg["worktree_root"].replace("{repo_name}", REPO.name)
+    p = Path(raw)
+    return (p if p.is_absolute() else (REPO / p)).resolve()
+
+
+def posix(p: str) -> str:
+    p = p.replace("\\", "/")
+    return p[2:] if p.startswith("./") else p
+
+
+def run(cmd, cwd: Path, check: bool = True, timeout: int | None = None, shell: bool = False):
+    env = dict(os.environ, CI="true", GIT_TERMINAL_PROMPT="0")
+    r = subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True, encoding="utf-8",
+                       errors="replace", timeout=timeout, shell=shell, env=env)
+    if check and r.returncode != 0:
+        fehler(f"Befehl fehlgeschlagen ({r.returncode}): {cmd if isinstance(cmd, str) else ' '.join(cmd)}\n"
+               f"{tail(r.stdout + r.stderr, 20)}")
+    return r
+
+
+def git(args: list[str], cwd: Path = REPO, check: bool = True):
+    return run(["git", *args], cwd, check=check)
+
+
+def tail(text: str, n: int) -> str:
+    lines = text.rstrip().splitlines()
+    return "\n".join(lines[-n:])
+
+
+def atomar_schreiben(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".tmp_")
+    with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+    for _ in range(20):  # Windows: Datei kann kurz vom Dashboard geoeffnet sein
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            time.sleep(0.1)
+    os.replace(tmp, path)
+
+
+class Sperre:
+    def __enter__(self):
+        PLAN_DIR.mkdir(parents=True, exist_ok=True)
+        start = time.time()
+        while True:
+            try:
+                self.fd = os.open(str(LOCK), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                return self
+            except FileExistsError:
+                if time.time() - LOCK.stat().st_mtime > 120:
+                    LOCK.unlink(missing_ok=True)
+                elif time.time() - start > 15:
+                    fehler("Zustandsdatei gesperrt (plan/.lock).")
+                time.sleep(0.2)
+
+    def __exit__(self, *exc):
+        os.close(self.fd)
+        LOCK.unlink(missing_ok=True)
+
+
+def lade_state() -> dict:
+    if not STATE.exists():
+        fehler("Kein Auftrag initialisiert. Zuerst: agentctl init --auftrag <name>")
+    return json.loads(STATE.read_text(encoding="utf-8"))
+
+
+def speichere_state(state: dict, befehl: str, paket: str | None, ergebnis: str) -> None:
+    atomar_schreiben(STATE, json.dumps(state, ensure_ascii=False, indent=2))
+    LOG.parent.mkdir(parents=True, exist_ok=True)
+    with LOG.open("a", encoding="utf-8") as f:
+        f.write(json.dumps({"zeit": jetzt(), "befehl": befehl, "paket": paket,
+                            "ergebnis": ergebnis}, ensure_ascii=False) + "\n")
+    rendere(state)
+
+
+def nur_orchestrator(cfg: dict) -> None:
+    cwd = Path.cwd().resolve()
+    root = wt_root(cfg)
+    if cwd == root or root in cwd.parents:
+        fehler("Schreibende Befehle sind nur aus dem Hauptrepository erlaubt.", 3)
+
+
+def paket(state: dict, pid: str) -> dict:
+    for p in state["pakete"]:
+        if p["id"] == pid:
+            return p
+    fehler(f"Unbekanntes Paket {pid}")
+
+
+def ist_geschuetzt(datei: str, cfg: dict) -> bool:
+    return any(fnmatch.fnmatchcase(posix(datei), m) for m in cfg["geschuetzte_muster"])
+
+
+def ist_exklusiv(p: dict, cfg: dict) -> bool:
+    return bool(p.get("geteilte_ressourcen")) or any(ist_geschuetzt(d, cfg) for d in p["dateien"])
+
+
+def praefix(muster: str) -> str:
+    for i, c in enumerate(muster):
+        if c in WILDCARDS:
+            return muster[:i]
+    return muster
+
+
+def kann_ueberlappen(a: str, b: str) -> bool:
+    a, b = posix(a).casefold(), posix(b).casefold()
+    if not (WILDCARDS & set(a)) and not (WILDCARDS & set(b)):
+        return a == b
+    if fnmatch.fnmatchcase(a, b) or fnmatch.fnmatchcase(b, a):
+        return True
+    pa, pb = praefix(a), praefix(b)
+    return pa.startswith(pb) or pb.startswith(pa)
+
+
+def konflikt(p: dict, q: dict) -> bool:
+    return any(kann_ueberlappen(a, b) for a in p["dateien"] for b in q["dateien"])
+
+
+# ---------------------------------------------------------------- Validierung
+
+def validiere(pakete: list, cfg: dict, erledigte: set[str]) -> list[str]:
+    fehlerliste = []
+    ids = set()
+    for i, p in enumerate(pakete):
+        ort = p.get("id", f"#{i}")
+        fehlend = [f for f in ("id", "ziel", "dateien", "abnahme") if f not in p]
+        if fehlend:
+            fehlerliste.append(f"{ort}: Felder fehlen: {', '.join(fehlend)}")
+            continue
+        if not ID_RE.match(p["id"]):
+            fehlerliste.append(f"{ort}: id muss dem Muster P01 entsprechen")
+        if p["id"] in ids or p["id"] in erledigte:
+            fehlerliste.append(f"{ort}: id doppelt oder bereits erledigt")
+        ids.add(p["id"])
+        if not isinstance(p["dateien"], list) or not p["dateien"]:
+            fehlerliste.append(f"{ort}: dateien muss eine nicht leere Liste sein")
+        else:
+            for d in p["dateien"]:
+                if ".." in Path(d).parts or Path(d).is_absolute():
+                    fehlerliste.append(f"{ort}: Pfad '{d}' muss relativ und innerhalb des Repos sein")
+        if not isinstance(p["abnahme"], list) or not p["abnahme"]:
+            fehlerliste.append(f"{ort}: abnahme braucht mindestens ein ausfuehrbares Kommando")
+        if p.get("risiko", "niedrig") not in ("niedrig", "hoch"):
+            fehlerliste.append(f"{ort}: risiko muss 'niedrig' oder 'hoch' sein")
+    alle = ids | erledigte
+    graph = {}
+    for p in pakete:
+        deps = p.get("abhaengig_von", [])
+        graph[p.get("id")] = deps
+        for d in deps:
+            if d not in alle:
+                fehlerliste.append(f"{p.get('id')}: Abhaengigkeit {d} existiert nicht")
+            if d == p.get("id"):
+                fehlerliste.append(f"{d}: haengt von sich selbst ab")
+    farbe = {}
+
+    def besuche(n: str) -> bool:
+        farbe[n] = 1
+        for m in graph.get(n, []):
+            if m in graph and (farbe.get(m) == 1 or (farbe.get(m) is None and besuche(m))):
+                return True
+        farbe[n] = 2
+        return False
+
+    for n in graph:
+        if farbe.get(n) is None and besuche(n):
+            fehlerliste.append("Zyklische Abhaengigkeiten im Plan")
+            break
+    return fehlerliste
+
+
+def normalisiere(p: dict) -> dict:
+    return {
+        "id": p["id"], "ziel": p["ziel"], "dateien": [posix(d) for d in p["dateien"]],
+        "akzeptanz": p.get("akzeptanz", []), "abnahme": p["abnahme"],
+        "abhaengig_von": p.get("abhaengig_von", []),
+        "geteilte_ressourcen": p.get("geteilte_ressourcen", []),
+        "risiko": p.get("risiko", "niedrig"),
+        "status": "OFFEN", "versuche": 0, "worktree": None, "branch": None,
+        "start_commit": None, "letzter_fehler": None, "check_ok": None,
+    }
+
+
+# ---------------------------------------------------------------- Git Analyse
+
+def geaenderte_dateien(p: dict) -> list[str]:
+    wt = Path(p["worktree"])
+    out = git(["diff", "--name-only", "-z", p["start_commit"]], wt).stdout
+    neu = git(["ls-files", "--others", "--exclude-standard", "-z"], wt).stdout
+    dateien = {x for x in (out + neu).split("\0") if x}
+    cfg = lade_config()
+    return sorted(d for d in dateien
+                  if not any(fnmatch.fnmatchcase(d, m) for m in cfg["ignoriere_muster"]))
+
+
+def fingerabdruck(p: dict, dateien: list[str]) -> str:
+    wt = Path(p["worktree"])
+    h = hashlib.sha256()
+    for d in dateien:
+        h.update(d.encode())
+        f = wt / d
+        h.update(f.read_bytes() if f.is_file() else b"<geloescht>")
+    return h.hexdigest()
+
+
+def diff_zeilen(p: dict) -> int:
+    wt = Path(p["worktree"])
+    summe = 0
+    for zeile in git(["diff", "--numstat", p["start_commit"]], wt).stdout.splitlines():
+        teile = zeile.split("\t")
+        if len(teile) >= 2 and teile[0].isdigit() and teile[1].isdigit():
+            summe += int(teile[0]) + int(teile[1])
+    for f in git(["ls-files", "--others", "--exclude-standard", "-z"], wt).stdout.split("\0"):
+        if f:
+            try:
+                summe += len((wt / f).read_text(encoding="utf-8").splitlines())
+            except Exception:
+                pass
+    return summe
+
+
+def ausserhalb(p: dict, dateien: list[str]) -> list[str]:
+    erlaubt = p["dateien"]
+    return [d for d in dateien
+            if not any(fnmatch.fnmatchcase(d.casefold(), m.casefold()) for m in erlaubt)]
+
+
+def fuehre_abnahme(befehle: list[str], cwd: Path, cfg: dict, logname: str) -> tuple[bool, str]:
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    protokoll = []
+    for b in befehle:
+        try:
+            r = run(b, cwd, check=False, timeout=cfg["befehl_timeout_sek"], shell=True)
+            ausgabe, code = r.stdout + r.stderr, r.returncode
+        except subprocess.TimeoutExpired:
+            ausgabe, code = f"Zeitueberschreitung nach {cfg['befehl_timeout_sek']} s", 124
+        protokoll.append(f"$ {b}\n{ausgabe}\n[exit {code}]\n")
+        if code != 0:
+            (LOG_DIR / logname).write_text("\n".join(protokoll), encoding="utf-8")
+            return False, f"Kommando fehlgeschlagen: {b} (exit {code})\n{tail(ausgabe, cfg['ausgabe_zeilen'])}"
+    (LOG_DIR / logname).write_text("\n".join(protokoll), encoding="utf-8")
+    return True, ""
+
+
+def pruefe_paket(p: dict, cfg: dict, logname: str) -> dict:
+    if p["status"] != "IN_ARBEIT" or not p["worktree"]:
+        fehler(f"{p['id']} ist nicht in Arbeit")
+    dateien = geaenderte_dateien(p)
+    if not dateien:
+        return {"ok": False, "grund": "Keine Aenderungen im Worktree", "zeilen": 0}
+    fremd = ausserhalb(p, dateien)
+    if fremd:
+        return {"ok": False, "grund": "Dateien ausserhalb des Pakets geaendert: " + ", ".join(fremd[:10]),
+                "zeilen": 0}
+    abdruck = fingerabdruck(p, dateien)
+    ok, grund = fuehre_abnahme(p["abnahme"], Path(p["worktree"]), cfg, logname)
+    return {"ok": ok, "grund": grund, "zeilen": diff_zeilen(p), "dateien": dateien, "abdruck": abdruck}
+
+
+# ---------------------------------------------------------------- Darstellung
+
+def rendere(state: dict) -> None:
+    eskaliert = {p["id"] for p in state["pakete"] if p["status"] == "ESKALIERT"}
+    zeilen = [f"# PLAN: {state['auftrag']}", "",
+              f"Integrationsbranch: `{state['integrations_branch']}` | Revisionen: {state['revisionen']} | "
+              f"Umsetzerlaeufe: {state['umsetzer_laeufe']}", "", "## Arbeitspakete", ""]
+    for p in state["pakete"]:
+        s = p["status"]
+        if s == "ERLEDIGT":
+            marke, zusatz = "[ERLEDIGT]", ""
+        elif s == "ESKALIERT":
+            marke, zusatz = "[BLOCKIERT]", " (eskaliert)"
+        elif set(p["abhaengig_von"]) & eskaliert:
+            marke, zusatz = "[BLOCKIERT]", " (wartet auf eskaliertes Paket)"
+        elif s == "IN_ARBEIT":
+            marke, zusatz = "[OFFEN]", f" (in Arbeit, Versuch {p['versuche'] + 1})"
+        else:
+            marke, zusatz = "[OFFEN]", f" (Versuche: {p['versuche']})" if p["versuche"] else ""
+        deps = f" | haengt ab von {', '.join(p['abhaengig_von'])}" if p["abhaengig_von"] else ""
+        zeilen.append(f"- {marke} **{p['id']}**: {p['ziel']}{zusatz}{deps}")
+    zeilen += ["", "## Agentenverlauf", ""]
+    if LOG.exists():
+        for z in LOG.read_text(encoding="utf-8").splitlines()[-30:]:
+            e = json.loads(z)
+            zeilen.append(f"- {e['zeit']} {e['befehl']} {e['paket'] or ''}: {e['ergebnis']}")
+    atomar_schreiben(PLAN_MD, "\n".join(zeilen) + "\n")
+
+
+def ausgabe(obj) -> None:
+    # Zeilenumbruch am Ende: goose haengt seine strukturierte Antwort ohne Umbruch an die letzte
+    # Werkzeugausgabe. Ohne Umbruch klebt das Ergebnis an diesem JSON und ist nicht mehr lesbar.
+    print(json.dumps(obj, ensure_ascii=False))
+
+
+# ---------------------------------------------------------------- Befehle
+
+def cmd_init(a, cfg):
+    nur_orchestrator(cfg)
+    if STATE.exists():
+        fehler("Es existiert bereits ein Auftrag. Fortsetzen mit 'status' oder Ordner plan/ archivieren.")
+    git(["rev-parse", "--is-inside-work-tree"])
+    slug = re.sub(r"[^a-z0-9]+", "-", a.auftrag.lower()).strip("-")[:40] or "auftrag"
+    basis_branch = a.basis or git(["rev-parse", "--abbrev-ref", "HEAD"]).stdout.strip()
+    basis_commit = git(["rev-parse", basis_branch]).stdout.strip()
+    branch = f"agent/{slug}"
+    if git(["rev-parse", "--verify", "--quiet", branch], check=False).returncode == 0:
+        fehler(f"Branch {branch} existiert bereits")
+    dirty = git(["status", "--porcelain"]).stdout.strip()
+    common = Path(git(["rev-parse", "--git-common-dir"]).stdout.strip())
+    exclude = (common if common.is_absolute() else REPO / common) / "info" / "exclude"
+    exclude.parent.mkdir(parents=True, exist_ok=True)
+    vorhanden = exclude.read_text(encoding="utf-8") if exclude.exists() else ""
+    neu = [z for z in ("plan/", "PLAN.md") if z not in vorhanden.splitlines()]
+    if neu:
+        with exclude.open("a", encoding="utf-8") as f:
+            f.write("\n" + "\n".join(neu) + "\n")
+    root = wt_root(cfg)
+    root.mkdir(parents=True, exist_ok=True)
+    integ = root / "_integration"
+    git(["worktree", "add", "-b", branch, str(integ), basis_commit])
+    if cfg["setup_befehl"]:
+        ok, grund = fuehre_abnahme([cfg["setup_befehl"]], integ, cfg, "integration-setup.log")
+        if not ok:
+            fehler("Setup im Integrationsworktree fehlgeschlagen:\n" + grund)
+    state = {"version": 1, "auftrag": a.auftrag, "slug": slug, "basis_branch": basis_branch,
+             "basis_commit": basis_commit, "integrations_branch": branch,
+             "integrations_worktree": str(integ), "revisionen": 0, "umsetzer_laeufe": 0,
+             "laeufe_seit_fortschritt": 0, "pakete": []}
+    with Sperre():
+        speichere_state(state, "init", None, f"Branch {branch} ab {basis_branch}")
+    ausgabe({"ok": True, "integrations_branch": branch, "warnung":
+             "Uncommittete Aenderungen im Hauptordner sind NICHT enthalten" if dirty else None})
+
+
+def lade_entwurf(datei: str) -> list:
+    pfad = Path(datei)
+    pfad = pfad if pfad.is_absolute() else REPO / pfad
+    try:
+        daten = json.loads(pfad.read_text(encoding="utf-8-sig"))
+    except Exception as e:
+        fehler(f"Entwurf nicht lesbar: {e}")
+    pakete = daten.get("pakete") if isinstance(daten, dict) else None
+    if not isinstance(pakete, list) or not pakete:
+        fehler("Entwurf braucht die Form {\"pakete\": [...]} mit mindestens einem Paket")
+    return pakete
+
+
+def cmd_validate(a, cfg):
+    pakete = lade_entwurf(a.datei)
+    erledigte = set()
+    if STATE.exists():
+        erledigte = {p["id"] for p in lade_state()["pakete"] if p["status"] == "ERLEDIGT"}
+    f = validiere(pakete, cfg, erledigte)
+    ausgabe({"ok": not f, "fehler": f, "exklusiv": [p["id"] for p in pakete if not f and ist_exklusiv(normalisiere(p), cfg)]})
+    sys.exit(0 if not f else 1)
+
+
+def cmd_import(a, cfg):
+    nur_orchestrator(cfg)
+    pakete = lade_entwurf(a.datei)
+    with Sperre():
+        state = lade_state()
+        erledigte = {p["id"] for p in state["pakete"] if p["status"] == "ERLEDIGT"}
+        if state["pakete"] and not a.revision:
+            fehler("Plan existiert bereits. Fuer eine Planaenderung --revision verwenden.")
+        if a.revision:
+            if state["revisionen"] >= cfg["max_revisionen"]:
+                fehler(f"Maximal {cfg['max_revisionen']} Planrevisionen erreicht. Nutzer entscheiden lassen.", 4)
+            if any(p["status"] == "IN_ARBEIT" for p in state["pakete"]):
+                fehler("Revision nicht moeglich, solange Pakete in Arbeit sind.")
+        f = validiere(pakete, cfg, erledigte)
+        if f:
+            ausgabe({"ok": False, "fehler": f})
+            sys.exit(1)
+        if a.revision:
+            for alt in state["pakete"]:
+                if alt["status"] != "ERLEDIGT" and alt["worktree"]:
+                    entferne_worktree(alt)
+            state["pakete"] = [p for p in state["pakete"] if p["status"] == "ERLEDIGT"]
+            state["revisionen"] += 1
+        state["pakete"] += [normalisiere(p) for p in pakete]
+        state["laeufe_seit_fortschritt"] = 0
+        speichere_state(state, "import", None, f"{len(pakete)} Pakete, Revision {state['revisionen']}")
+    ausgabe({"ok": True, "pakete": len(pakete), "exklusiv": [p["id"] for p in pakete if ist_exklusiv(normalisiere(p), cfg)]})
+
+
+def cmd_next(a, cfg):
+    state = lade_state()
+    pk = state["pakete"]
+    if not pk:
+        ausgabe({"aktion": "PLANEN"}); return
+    if all(p["status"] == "ERLEDIGT" for p in pk):
+        ausgabe({"aktion": "FERTIG"}); return
+    in_arbeit = [p for p in pk if p["status"] == "IN_ARBEIT"]
+    if state["umsetzer_laeufe"] >= cfg["max_umsetzer_laeufe"] and not in_arbeit:
+        ausgabe({"aktion": "STOPP", "grund": "Budget an Umsetzerlaeufen erschoepft"}); return
+    if state["laeufe_seit_fortschritt"] >= cfg["stillstand_nach_laeufen"] and not in_arbeit:
+        ausgabe({"aktion": "STOPP", "grund": f"Stillstand: {state['laeufe_seit_fortschritt']} Laeufe ohne erledigtes Paket"}); return
+    fertig = {p["id"] for p in pk if p["status"] == "ERLEDIGT"}
+    bereit = [p for p in pk if p["status"] == "OFFEN" and set(p["abhaengig_von"]) <= fertig]
+    gewaehlt: list[dict] = []
+    slots = cfg["max_parallel"] - len(in_arbeit)
+    laufend_exklusiv = any(ist_exklusiv(p, cfg) for p in in_arbeit)
+    for p in bereit:
+        if slots <= 0 or laufend_exklusiv:
+            break
+        aktiv = in_arbeit + gewaehlt
+        if ist_exklusiv(p, cfg):
+            if not aktiv:
+                gewaehlt = [p]
+                break
+            continue
+        if any(ist_exklusiv(q, cfg) for q in gewaehlt):
+            break
+        if any(konflikt(p, q) for q in aktiv):
+            continue
+        gewaehlt.append(p)
+        slots -= 1
+    if gewaehlt:
+        ausgabe({"aktion": "STARTEN", "pakete": [p["id"] for p in gewaehlt]}); return
+    if in_arbeit:
+        ausgabe({"aktion": "WARTEN", "in_arbeit": [p["id"] for p in in_arbeit]}); return
+    esk = [p["id"] for p in pk if p["status"] == "ESKALIERT"]
+    ausgabe({"aktion": "ESKALATION", "pakete": esk} if esk else
+            {"aktion": "STOPP", "grund": "Keine startbaren Pakete, Abhaengigkeiten pruefen"})
+
+
+def cmd_start(a, cfg):
+    nur_orchestrator(cfg)
+    with Sperre():
+        state = lade_state()
+        p = paket(state, a.id)
+        if p["status"] != "OFFEN":
+            fehler(f"{a.id} hat Status {p['status']}, erwartet OFFEN")
+        fertig = {q["id"] for q in state["pakete"] if q["status"] == "ERLEDIGT"}
+        if not set(p["abhaengig_von"]) <= fertig:
+            fehler(f"{a.id}: Abhaengigkeiten noch nicht erledigt")
+        if not p["worktree"] or not Path(p["worktree"]).exists():
+            wt = wt_root(cfg) / a.id
+            branch = f"{state['integrations_branch']}-{a.id}"
+            git(["branch", "-D", branch], check=False)
+            git(["worktree", "add", "-b", branch, str(wt), state["integrations_branch"]])
+            p["worktree"], p["branch"] = str(wt), branch
+            p["start_commit"] = git(["rev-parse", "HEAD"], wt).stdout.strip()
+            if cfg["setup_befehl"]:
+                ok, grund = fuehre_abnahme([cfg["setup_befehl"]], wt, cfg, f"{a.id}-setup.log")
+                if not ok:
+                    fehler("Setup fehlgeschlagen:\n" + grund, 2)
+        p["status"], p["check_ok"] = "IN_ARBEIT", None
+        state["umsetzer_laeufe"] += 1
+        state["laeufe_seit_fortschritt"] += 1
+        speichere_state(state, "start", a.id, f"Versuch {p['versuche'] + 1}")
+    ausgabe({"id": a.id, "worktree": p["worktree"], "versuch": p["versuche"] + 1})
+
+
+def cmd_show(a, cfg):
+    p = paket(lade_state(), a.id)
+    ausgabe({k: p[k] for k in ("id", "ziel", "dateien", "akzeptanz", "abnahme", "abhaengig_von",
+                                "geteilte_ressourcen", "risiko", "status", "versuche", "worktree",
+                                "letzter_fehler")})
+
+
+def cmd_selbsttest(a, cfg):
+    p = paket(lade_state(), a.id)
+    r = pruefe_paket(p, cfg, f"{a.id}-selbsttest.log")
+    print("ERGEBNIS=" + ("PASS" if r["ok"] else "FAIL"))
+    if not r["ok"]:
+        print(r["grund"])
+
+
+def cmd_check(a, cfg):
+    nur_orchestrator(cfg)
+    with Sperre():
+        state = lade_state()
+        p = paket(state, a.id)
+        r = pruefe_paket(p, cfg, f"{a.id}-check-v{p['versuche'] + 1}.log")
+        p["letzter_fehler"] = None if r["ok"] else r["grund"][:2000]
+        p["check_ok"] = r.get("abdruck") if r["ok"] else None
+        speichere_state(state, "check", a.id, "PASS" if r["ok"] else "FAIL")
+    print("ERGEBNIS=" + ("PASS" if r["ok"] else "FAIL"))
+    if r["ok"]:
+        pruefer = p["risiko"] == "hoch" or r["zeilen"] >= cfg["pruefer_ab_diff_zeilen"]
+        print(f"DIFF_ZEILEN={r['zeilen']}")
+        print("PRUEFER=" + ("JA" if pruefer else "NEIN"))
+    else:
+        print(r["grund"])
+
+
+def cmd_diff(a, cfg):
+    p = paket(lade_state(), a.id)
+    if not p["worktree"]:
+        fehler(f"{a.id} hat keinen Worktree")
+    wt = Path(p["worktree"])
+    text = git(["diff", "--stat", p["start_commit"]], wt).stdout
+    text += git(["diff", p["start_commit"]], wt).stdout
+    for f in git(["ls-files", "--others", "--exclude-standard", "-z"], wt).stdout.split("\0"):
+        if f:
+            try:
+                inhalt = (wt / f).read_text(encoding="utf-8")
+            except Exception:
+                inhalt = "(nicht lesbar oder binaer)"
+            text += f"\n+++ NEUE DATEI {f}\n" + "\n".join("+" + z for z in inhalt.splitlines())
+    zeilen = text.splitlines()
+    print("\n".join(zeilen[: a.max_zeilen]))
+    if len(zeilen) > a.max_zeilen:
+        print(f"... gekuerzt, {len(zeilen) - a.max_zeilen} weitere Zeilen")
+
+
+def registriere_fehlschlag(state: dict, p: dict, grund: str, cfg: dict) -> str:
+    p["versuche"] += 1
+    p["check_ok"] = None
+    p["letzter_fehler"] = grund[:2000]
+    p["status"] = "ESKALIERT" if p["versuche"] >= cfg["max_versuche"] else "OFFEN"
+    return p["status"]
+
+
+def cmd_fail(a, cfg):
+    nur_orchestrator(cfg)
+    with Sperre():
+        state = lade_state()
+        p = paket(state, a.id)
+        if p["status"] != "IN_ARBEIT":
+            fehler(f"{a.id} ist nicht in Arbeit")
+        vorher = p.get("letzter_fehler") or ""
+        grund = a.grund if not vorher or a.grund in vorher else f"{a.grund}\n{vorher}"
+        neu = registriere_fehlschlag(state, p, grund, cfg)
+        speichere_state(state, "fail", a.id, f"{neu}: {a.grund[:120]}")
+    ausgabe({"id": a.id, "status": neu, "versuche": p["versuche"]})
+
+
+def entferne_worktree(p: dict) -> None:
+    if p.get("worktree"):
+        git(["worktree", "remove", "--force", p["worktree"]], check=False)
+    if p.get("branch"):
+        git(["branch", "-D", p["branch"]], check=False)
+    p["worktree"] = p["branch"] = p["start_commit"] = None
+
+
+def cmd_merge(a, cfg):
+    nur_orchestrator(cfg)
+    with Sperre():
+        state = lade_state()
+        p = paket(state, a.id)
+        if p["status"] != "IN_ARBEIT":
+            fehler(f"{a.id} ist nicht in Arbeit")
+        wt, integ = Path(p["worktree"]), Path(state["integrations_worktree"])
+        dateien = geaenderte_dateien(p)
+        if not p.get("check_ok") or ausserhalb(p, dateien) or fingerabdruck(p, dateien) != p["check_ok"]:
+            fehler(f"{a.id}: kein bestandener check fuer den aktuellen Stand. Zuerst 'check {a.id}'.")
+        git(["add", "-A", "--", *dateien], wt)
+        if git(["diff", "--cached", "--quiet"], wt, check=False).returncode != 0:
+            r = git(["commit", "-m", f"{a.id}: {p['ziel']}"], wt, check=False)
+            if r.returncode != 0:
+                neu = registriere_fehlschlag(state, p, "Commit fehlgeschlagen (Hook?):\n" + tail(r.stdout + r.stderr, cfg["ausgabe_zeilen"]), cfg)
+                speichere_state(state, "merge", a.id, f"FAIL Commit, {neu}")
+                print(f"ERGEBNIS=FAIL\nSTATUS={neu}\n{p['letzter_fehler']}"); return
+        r = git(["merge", "--no-ff", "-m", f"Merge {a.id}: {p['ziel']}", p["branch"]], integ, check=False)
+        if r.returncode != 0:
+            git(["merge", "--abort"], integ, check=False)
+            grund = "Mergekonflikt mit Integrationsstand, Paket wird auf aktuellem Stand neu begonnen:\n" + tail(r.stdout + r.stderr, 15)
+            entferne_worktree(p)
+            neu = registriere_fehlschlag(state, p, grund, cfg)
+            speichere_state(state, "merge", a.id, f"FAIL Konflikt, {neu}")
+            print(f"ERGEBNIS=FAIL\nSTATUS={neu}\n{grund}"); return
+        if cfg["setup_befehl"] and ist_exklusiv(p, cfg):
+            fuehre_abnahme([cfg["setup_befehl"]], integ, cfg, f"{a.id}-integration-setup.log")
+        ok, grund = fuehre_abnahme(cfg["integrations_abnahme"] + p["abnahme"], integ, cfg, f"{a.id}-integration.log")
+        if not ok:
+            git(["reset", "--hard", "ORIG_HEAD"], integ)
+            neu = registriere_fehlschlag(state, p, "Integrationstest fehlgeschlagen:\n" + grund, cfg)
+            speichere_state(state, "merge", a.id, f"FAIL Integration, {neu}")
+            print(f"ERGEBNIS=FAIL\nSTATUS={neu}\n{grund}"); return
+        entferne_worktree(p)
+        p["status"], p["letzter_fehler"] = "ERLEDIGT", None
+        state["laeufe_seit_fortschritt"] = 0
+        speichere_state(state, "merge", a.id, "ERLEDIGT")
+    print("ERGEBNIS=PASS\nSTATUS=ERLEDIGT")
+
+
+def cmd_status(a, cfg):
+    state = lade_state()
+    zaehler: dict[str, int] = {}
+    for p in state["pakete"]:
+        zaehler[p["status"]] = zaehler.get(p["status"], 0) + 1
+    ausgabe({"auftrag": state["auftrag"], "zaehler": zaehler, "revisionen": state["revisionen"],
+             "umsetzer_laeufe": state["umsetzer_laeufe"],
+             "offen": [{"id": p["id"], "status": p["status"], "versuche": p["versuche"]}
+                       for p in state["pakete"] if p["status"] != "ERLEDIGT"]})
+
+
+def cmd_abschluss(a, cfg):
+    nur_orchestrator(cfg)
+    state = lade_state()
+    offen = [p["id"] for p in state["pakete"] if p["status"] != "ERLEDIGT"]
+    if offen and not a.teilweise:
+        fehler("Nicht erledigt: " + ", ".join(offen) + " (mit --teilweise trotzdem abschliessen)")
+    integ, br = Path(state["integrations_worktree"]), state["integrations_branch"]
+    commits = git(["rev-list", "--count", f"{state['basis_commit']}..{br}"]).stdout.strip()
+    stat = tail(git(["diff", "--stat", state["basis_commit"], br]).stdout, 1)
+    erg = {"branch": br, "basis": state["basis_branch"], "commits": commits, "aenderungen": stat,
+           "nicht_erledigt": offen}
+    if a.push:
+        git(["push", "-u", "origin", br], integ)
+        body = PLAN_DIR / "pr_body.md"
+        body.write_text(f"Automatisch erzeugt fuer Auftrag: {state['auftrag']}\n\n" + "\n".join(
+            f"- {p['id']}: {p['ziel']} [{p['status']}]" for p in state["pakete"]), encoding="utf-8")
+        r = run(["gh", "pr", "create", "--draft", "--base", state["basis_branch"], "--head", br,
+                 "--title", f"Agent: {state['auftrag']}", "--body-file", str(body)], integ, check=False)
+        erg["pr"] = (r.stdout or r.stderr).strip()[-300:]
+    with Sperre():
+        speichere_state(state, "abschluss", None, "Push und Draft PR" if a.push else "Zusammenfassung")
+    ausgabe(erg)
+
+
+def cmd_aufraeumen(a, cfg):
+    nur_orchestrator(cfg)
+    with Sperre():
+        state = lade_state()
+        for p in state["pakete"]:
+            if p["status"] != "ERLEDIGT":
+                entferne_worktree(p)
+                if p["status"] == "IN_ARBEIT":
+                    p["status"] = "OFFEN"
+        if a.alles:
+            git(["worktree", "remove", "--force", state["integrations_worktree"]], check=False)
+        git(["worktree", "prune"], check=False)
+        speichere_state(state, "aufraeumen", None, "alles" if a.alles else "Paketworktrees")
+    ausgabe({"ok": True})
+
+
+def main() -> None:
+    cfg = lade_config()
+    ap = argparse.ArgumentParser(prog="agentctl")
+    sp = ap.add_subparsers(dest="cmd", required=True)
+    x = sp.add_parser("init"); x.add_argument("--auftrag", required=True); x.add_argument("--basis")
+    x = sp.add_parser("validate"); x.add_argument("datei")
+    x = sp.add_parser("import"); x.add_argument("datei"); x.add_argument("--revision", action="store_true")
+    sp.add_parser("next")
+    for name in ("start", "show", "selbsttest", "check", "merge"):
+        sp.add_parser(name).add_argument("id")
+    x = sp.add_parser("diff"); x.add_argument("id"); x.add_argument("--max-zeilen", type=int, default=400)
+    x = sp.add_parser("fail"); x.add_argument("id"); x.add_argument("--grund", required=True)
+    sp.add_parser("status")
+    x = sp.add_parser("abschluss"); x.add_argument("--push", action="store_true"); x.add_argument("--teilweise", action="store_true")
+    x = sp.add_parser("aufraeumen"); x.add_argument("--alles", action="store_true")
+    a = ap.parse_args()
+    globals()["cmd_" + a.cmd](a, cfg)
+
+
+if __name__ == "__main__":
+    main()
